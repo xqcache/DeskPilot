@@ -24,3 +24,15 @@ python3 Media/Promo/Source/book.py
 ## 0.4.0 原生界面预览
 
 Native-0.4.0 归档开发期间用独立示例配置渲染的原生窗口，包括浅色、深色、快捷面板和编辑器。保留的预览早于本轮访达诊断和置顶恢复调整。实际系统授权、选窗和置顶动作请以实机录制为准。
+## README 操作指南
+
+[Guide](Guide) 收录 14 段 GIF 和默认打开方式的原生示例图。动画用已有设计稿和本地绘制的指针、菜单、键盘输入模拟操作，不会更改系统设置。GIF 每 160 毫秒取一帧，宽度最多 672 像素，末帧多停留片刻。静态图通过 WebP 缩略图链接到原始 PNG，保留宣传用原图的分辨率。
+
+在 macOS 上安装 Swift、FFmpeg 和 libwebp 后，从项目根目录执行下面的命令。单独更新某段动画时，可在第一条命令后加上文件名，省略扩展名，例如 `03-finder`。
+
+```sh
+bash Media/Guide/Source/render.sh
+bash Media/Guide/Source/thumbnails.sh
+```
+
+[动画脚本](Guide/Source) 复用了 Promo 的 AppKit 绘制函数。更新截图后，请确认画面中的按钮位置和动图指针仍然对应。
