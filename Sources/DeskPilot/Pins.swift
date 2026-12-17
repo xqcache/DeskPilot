@@ -1,0 +1,512 @@
+import AVFoundation
+import AppKit
+import ScreenCaptureKit
+
+final class Mirror: NSObject, SCStreamOutput, SCStreamDelegate, NSWindowDelegate {
+  let panel: NSPanel
+  let source: SCWindow
+  private let position: PinPlacement
+  private var video: CALayer { view.video }
+  var pictureFrame: CGRect { PinFrame.picture(panel.frame) }
+  private var stream: SCStream?
+  private var watching: Timer?
+  private var parked = false
+  private var beforeZoom: CGRect?
+  private static let transparent = CGColor.clear
+  private var geometryWork: DispatchWorkItem?
+  private var queuedResize: (target: CGRect, edge: PinBorder, verified: AXUIElement?)?
+  private lazy var panelPlacement = PinPlacement(id: CGWindowID(panel.windowNumber), pid: getpid())
+  let view = PinnedSurface()
+  var pointerLocation: () -> CGPoint = { NSEvent.mouseLocation }
+  private var passTimer: Timer?
+  private var through = false
+  private var configuration: SCStreamConfiguration?
+  private var pixelScale: CGFloat = 1
+  private var refreshSize: DispatchWorkItem?
+  private var measuredSize: CGSize = .zero
+  private var sourceSize: CGSize = .zero
+  private var firstFrame = false
+  private(set) var samples = 0
+  var independent: Bool { parked }
+  private var timeout: DispatchWorkItem?
+  var closed: (() -> Void)?
+  var issue: ((String) -> Void)?
+  var title: String { panel.title }
+  init(_ source: SCWindow) {
+    self.source = source
+    position = PinPlacement(id: source.windowID, pid: source.owningApplication?.processID ?? -1)
+    let frame = PinGeometry.appKit(source.frame, top: PinGeometry.top)
+    panel = PinPanel(
+      contentRect: PinFrame.outer(frame),
+      styleMask: [.borderless, .nonactivatingPanel, .closable, .miniaturizable], backing: .buffered,
+      defer: false)
+    super.init()
+    panel.isReleasedWhenClosed = false
+    panel.hidesOnDeactivate = false
+    panel.level = .floating
+    panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+    panel.title =
+      source.title?.trimmed.isEmpty == false
+      ? source.title! : source.owningApplication?.applicationName ?? "置顶"
+    panel.minSize =
+      PinFrame.outer(
+        CGRect(x: 0, y: 0, width: min(144, frame.width), height: min(90, frame.height))
+      ).size
+    panel.isOpaque = false
+    panel.backgroundColor = .clear
+    panel.hasShadow = true
+    panel.animationBehavior = .none
+    panel.delegate = self
+    view.frame = CGRect(origin: .zero, size: panel.frame.size)
+    view.autoresizingMask = [.width, .height]
+    panel.contentView = view
+    view.install(title: panel.title)
+    view.pointerChanged = { [weak self] point in self?.updatePassThrough(at: point) }
+    view.frameRequested = { [weak self] rect, edge in
+      guard let self else { return }
+      self.beforeZoom = nil
+      self.requestFrame(PinGeometry.appKit(rect, top: PinGeometry.top), edge: edge)
+    }
+    view.controlPressed = { [weak self] kind in self?.operateSource(kind) }
+    panel.acceptsMouseMovedEvents = true
+    panel.setFrame(PinFrame.outer(frame), display: false)
+  }
+  @MainActor func start(_ window: SCWindow) async throws {
+    let filter = SCContentFilter(desktopIndependentWindow: window)
+    let config = SCStreamConfiguration()
+    let scale = CGFloat(filter.pointPixelScale)
+    pixelScale = scale
+    configuration = config
+    sourceSize = window.frame.size
+    config.width = max(2, Int((window.frame.width * scale).rounded()))
+    config.height = max(2, Int((window.frame.height * scale).rounded()))
+    // Keep the original per-pixel alpha, including the system's continuous corners.
+    config.pixelFormat = kCVPixelFormatType_32BGRA
+    // Prefer an unpadded surface. Still crop each frame using its metadata
+    // because the stream can deliver the old surface size during a resize.
+    config.scalesToFit = true
+    config.preservesAspectRatio = false
+    config.shouldBeOpaque = false
+    config.backgroundColor = Self.transparent
+    config.ignoreShadowsSingleWindow = true
+    config.ignoreGlobalClipSingleWindow = true
+    config.minimumFrameInterval = CMTime(value: 1, timescale: 30)
+    config.showsCursor = false
+    config.capturesAudio = false
+    config.queueDepth = 3
+    let stream = SCStream(filter: filter, configuration: config, delegate: self)
+    self.stream = stream
+    try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: .main)
+    try await stream.startCapture()
+    if self.stream == nil {
+      try? await stream.stopCapture()
+      return
+    }
+    if !firstFrame {
+      let timeout = DispatchWorkItem { [weak self] in
+        guard let self, !self.firstFrame, self.stream != nil else { return }
+        self.issue?("没有收到窗口画面，已取消置顶。")
+        self.end()
+      }
+      self.timeout = timeout
+      DispatchQueue.main.asyncAfter(deadline: .now() + 5, execute: timeout)
+    }
+  }
+  func stream(
+    _ stream: SCStream, didOutputSampleBuffer buffer: CMSampleBuffer, of type: SCStreamOutputType
+  ) {
+    guard stream === self.stream, type == .screen, buffer.isValid,
+      let image = buffer.imageBuffer,
+      let surface = CVPixelBufferGetIOSurface(image)?.takeUnretainedValue()
+    else { return }
+    let info =
+      (CMSampleBufferGetSampleAttachmentsArray(buffer, createIfNecessary: false)
+      as? [[SCStreamFrameInfo: Any]])?.first
+    if let raw = info?[.status] as? Int, raw != SCFrameStatus.complete.rawValue {
+      return
+    }
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    samples += 1
+    let size = CGSize(width: CVPixelBufferGetWidth(image), height: CVPixelBufferGetHeight(image))
+    let content = (info?[.contentRect] as? NSDictionary).flatMap {
+      CGRect(dictionaryRepresentation: $0)
+    }
+    let scale = (info?[.scaleFactor] as? NSNumber).map { CGFloat($0.doubleValue) } ?? pixelScale
+    let crop = PinFrame.contentsRect(content, pixels: size, scale: scale)
+    video.contentsRect = crop
+    if size != measuredSize && crop == PinFrame.full {
+      measuredSize = size
+      view.updateCorners(.measure(image, scale: pixelScale))
+    }
+    video.contents = surface
+    CATransaction.commit()
+    if !firstFrame {
+      firstFrame = true
+      timeout?.cancel()
+      let original = position.current ?? source.frame
+      syncPanel(original)
+      panel.orderFrontRegardless()
+      parked = position.park()
+      if !parked && !AXIsProcessTrusted() { issue?("开启辅助功能后可同步移动和调整原窗口大小。") }
+      updatePassThrough()
+      watching = Timer.scheduledTimer(withTimeInterval: parked ? 0.25 : 0.08, repeats: true) {
+        [weak self] _ in
+        self?.checkSource()
+      }
+    }
+  }
+  func setPassThrough(_ enabled: Bool) {
+    guard through != enabled else { return }
+    through = enabled
+    passTimer?.invalidate()
+    passTimer = nil
+    if enabled {
+      passTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
+        self?.updatePassThrough()
+      }
+    }
+    updatePassThrough()
+  }
+  // Do not intercept mouse events in the unused clear animation margin.
+  func updatePassThrough(at screenPoint: CGPoint? = nil) {
+    let p = panel.convertPoint(fromScreen: screenPoint ?? pointerLocation())
+    let inside = view.chrome.outline.contains(p) || view.picture.contains(p)
+    view.hover(inside)
+    let pass =
+      !view.dragging
+      && ((through && view.picture.insetBy(dx: 9, dy: 9).contains(p))
+        || (!inside && view.bounds.contains(p)))
+    if panel.ignoresMouseEvents != pass { panel.ignoresMouseEvents = pass }
+  }
+  private func displayFrame(_ frame: CGRect) {
+    let next = PinGeometry.appKit(frame, top: PinGeometry.top)
+    guard pictureFrame != next else { return }
+    panel.setFrame(PinFrame.outer(next), display: true)
+    view.layoutSubtreeIfNeeded()
+    view.updatePlacement()
+  }
+  private func syncPanel(_ frame: CGRect) {
+    displayFrame(frame)
+    guard sourceSize != frame.size else { return }
+    sourceSize = frame.size
+    refreshSize?.cancel()
+    let work = DispatchWorkItem { [weak self] in
+      guard let self, let stream = self.stream, let config = self.configuration else { return }
+      config.width = max(2, Int((self.sourceSize.width * self.pixelScale).rounded()))
+      config.height = max(2, Int((self.sourceSize.height * self.pixelScale).rounded()))
+      stream.updateConfiguration(config, completionHandler: nil)
+    }
+    refreshSize = work
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: work)
+  }
+  // An AX setter returning success does not imply that the new frame has
+  // reached WindowServer. Wait without blocking AppKit. Coalesce new drag
+  // events until both windows have committed the previous operation.
+  private func afterCommit(_ work: @escaping (Mirror) -> Void) {
+    let job = DispatchWorkItem { [weak self] in
+      guard let self, self.firstFrame else { return }
+      self.geometryWork = nil
+      work(self)
+    }
+    geometryWork = job
+    DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(3), execute: job)
+  }
+
+  private func requestFrame(_ target: CGRect, edge: PinBorder, verified: AXUIElement? = nil) {
+    guard firstFrame, stream != nil, panel.isVisible else { return }
+    if geometryWork != nil {
+      queuedResize = (target, edge, verified)
+      return
+    }
+    if parked {
+      let size = position.resizeParked(target.size) ?? target.size
+      syncPanel(
+        CGRect(
+          origin: PinGeometry.anchoredOrigin(target: target, actual: size, edge: edge), size: size))
+      return
+    }
+    guard let current = position.current else { return }
+    guard AXIsProcessTrusted() else { return }
+    if edge.isEmpty && verified == nil {
+      syncPanel(position.follow(target, edge: edge) ?? current)
+      return
+    }
+    // Keep the previous bounds covered on contraction and cover growth
+    // BEFORE moving the original. Mixed-axis corner drags require both.
+    let cover = current.union(target)
+    displayFrame(cover)
+    CATransaction.flush()
+    applyResize(target, edge: edge, verified: verified, attempt: 0)
+  }
+  private func applyResize(_ target: CGRect, edge: PinBorder, verified: AXUIElement?, attempt: Int)
+  {
+    guard let current = position.current else { return }
+    guard let bounds = panelPlacement.current,
+      PinFrame.picture(bounds).insetBy(dx: -0.5, dy: -0.5).contains(target.union(current))
+    else {
+      if attempt < 24 {
+        afterCommit { $0.applyResize(target, edge: edge, verified: verified, attempt: attempt + 1) }
+      } else {
+        finishResize(current)
+      }
+      return
+    }
+    guard let result = position.follow(target, edge: edge, verified: verified) else {
+      finishResize(current)
+      if verified != nil { issue?("原窗口不支持调整大小。") }
+      return
+    }
+    settleResize(result, attempt: 0)
+  }
+  private func settleResize(_ accepted: CGRect, attempt: Int) {
+    guard let current = position.current else { return }
+    if !PinGeometry.near(accepted, current), attempt < 24 {
+      afterCommit { $0.settleResize(accepted, attempt: attempt + 1) }
+      return
+    }
+    finishResize(current)
+  }
+  private func finishResize(_ current: CGRect) {
+    if let next = queuedResize {
+      queuedResize = nil
+      requestFrame(next.target, edge: next.edge, verified: next.verified)
+    } else {
+      syncPanel(current)
+    }
+  }
+  private func checkSource() {
+    if !through && !panel.isMiniaturized { updatePassThrough() }
+    guard !view.dragging, !panel.inLiveResize, geometryWork == nil else { return }
+    guard let frame = position.current else {
+      end()
+      return
+    }
+    guard PinGeometry.overlaps(frame, displays: PinGeometry.displays) else { return }
+    if parked {
+      position.restore()
+      parked = false
+      if let restored = position.current { syncPanel(restored) }
+    } else {
+      syncPanel(frame)
+    }
+  }
+  func stream(_ stream: SCStream, didStopWithError error: Error) {
+    DispatchQueue.main.async { [weak self] in
+      guard let self, self.stream === stream else { return }
+      self.end()
+    }
+  }
+  private func operateSource(_ kind: NSWindow.ButtonType) {
+    guard firstFrame, stream != nil, panel.isVisible else { return }
+    do {
+      let window = try position.sourceWindow()
+      let target = PinGeometry.appKit(pictureFrame, top: PinGeometry.top)
+      if kind == .zoomButton {
+        guard position.supportsResizing(window) else { throw Issue("原窗口不支持调整大小。") }
+        guard var visible = panel.screen?.visibleFrame else { return }
+        // Reserve room for the hover controls so Restore remains reachable.
+        visible.size.height -= PinFrame.end
+        let destination = beforeZoom ?? PinGeometry.appKit(visible, top: PinGeometry.top)
+        beforeZoom = beforeZoom == nil ? target : nil
+        requestFrame(destination, edge: [], verified: window)
+        return
+      }
+      guard kind == .closeButton || kind == .miniaturizeButton else { return }
+      let attribute = kind == .closeButton ? kAXCloseButtonAttribute : kAXMinimizeButtonAttribute
+      guard let button = position.button(attribute, on: window) else {
+        throw Issue(kind == .closeButton ? "原窗口的关闭按钮不可用。" : "原窗口的最小化按钮不可用。")
+      }
+      // Show the original first so that a save sheet or a refusal stays visible.
+      panel.close()
+      let status = AXUIElementPerformAction(button, kAXPressAction as CFString)
+      guard status == .success else { throw Issue("原应用未确认操作，请在原窗口中检查。") }
+    } catch {
+      issue?(error.localizedDescription)
+      if CommandLine.arguments.contains("--check-pin") {
+        print("window action failed", error)
+        return
+      }
+      let alert = NSAlert()
+      alert.messageText = "无法操作原窗口"
+      alert.informativeText = error.localizedDescription
+      alert.runModal()
+    }
+  }
+  func windowWillClose(_ notification: Notification) {
+    stop(reveal: true)
+    closed?()
+  }
+  private func end() {
+    stop()
+    closed?()
+  }
+  func stop(reveal: Bool = false, activate: Bool = true) {
+    let show = reveal && firstFrame && stream != nil
+    firstFrame = false
+    geometryWork?.cancel()
+    geometryWork = nil
+    queuedResize = nil
+    view.stop()
+    passTimer?.invalidate()
+    passTimer = nil
+    refreshSize?.cancel()
+    timeout?.cancel()
+    watching?.invalidate()
+    watching = nil
+    stream?.stopCapture(completionHandler: nil)
+    stream = nil
+    if show {
+      position.unpin(at: PinGeometry.appKit(pictureFrame, top: PinGeometry.top), activate: activate)
+    } else {
+      position.restore()
+    }
+    panel.orderOut(nil)
+    video.contents = nil
+  }
+}
+
+final class Pins: ObservableObject {
+  @Published var windows: [SCWindow] = []
+  @Published var pinned = [CGWindowID: Mirror]()
+  @Published var issue = ""
+  private var epoch = 0
+  let picker = WindowPicker()
+
+  func select(_ target: PickTarget, _ prefs: Preferences) {
+    guard prefs.pin else { return }
+    if target.unpin {
+      pinned.removeValue(forKey: target.source)?.stop(reveal: true)
+      return
+    }
+    guard CGPreflightScreenCaptureAccess() else {
+      issue = "请在权限管理中允许录屏。"
+      return
+    }
+    let token = epoch
+    Task { @MainActor in
+      do {
+        let content = try await SCShareableContent.excludingDesktopWindows(
+          true, onScreenWindowsOnly: true)
+        guard token == epoch, pinned[target.source] == nil else { return }
+        guard
+          let window = content.windows.first(where: {
+            $0.windowID == target.source && $0.owningApplication?.processID == target.pid
+              && $0.windowLayer == 0 && $0.frame.width > 40 && $0.frame.height > 40
+          })
+        else {
+          issue = "所选窗口已关闭或无法置顶，请重新点选。"
+          return
+        }
+        issue = ""
+        toggle(window, prefs)
+      } catch {
+        if token == epoch { issue = error.localizedDescription }
+      }
+    }
+  }
+  func mirrorWindows() -> [CGWindowID: CGWindowID] {
+    var result = [CGWindowID: CGWindowID]()
+    for (id, mirror) in pinned where mirror.panel.isVisible {
+      if let number = CGWindowID(exactly: mirror.panel.windowNumber) { result[number] = id }
+    }
+    return result
+  }
+  func top(_ pid: pid_t, _ prefs: Preferences) {
+    let token = epoch
+    let ids =
+      (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+      as? [[String: Any]] ?? []).compactMap { d -> CGWindowID? in
+        guard d[kCGWindowOwnerPID as String] as? pid_t == pid,
+          d[kCGWindowLayer as String] as? Int == 0
+        else { return nil }
+        return d[kCGWindowNumber as String] as? CGWindowID
+      }
+    Task { @MainActor in
+      do {
+        let content = try await SCShareableContent.excludingDesktopWindows(
+          true, onScreenWindowsOnly: true)
+        guard token == epoch else { return }
+        let options = content.windows.filter {
+          $0.owningApplication?.processID == pid && $0.windowLayer == 0 && $0.frame.width > 40
+            && $0.frame.height > 40
+        }
+        if let w = ids.compactMap({ id in options.first { $0.windowID == id } }).first
+          ?? options.first
+        {
+          toggle(w, prefs)
+        } else {
+          issue = "当前应用没有可置顶的窗口。"
+        }
+      } catch { issue = error.localizedDescription }
+    }
+  }
+  func refresh() {
+    guard CGPreflightScreenCaptureAccess() else {
+      issue = "请在权限管理中允许录屏。"
+      windows = []
+      return
+    }
+    let token = epoch
+    Task { @MainActor in
+      do {
+        let content = try await SCShareableContent.excludingDesktopWindows(
+          true, onScreenWindowsOnly: true)
+        guard token == epoch else { return }
+        let visible = content.windows.filter {
+          $0.windowLayer == 0 && $0.frame.width > 40 && $0.frame.height > 40
+            && $0.owningApplication != nil && $0.owningApplication?.processID != getpid()
+        }
+        let ids = Set(visible.map(\.windowID))
+        windows = visible + pinned.values.map(\.source).filter { !ids.contains($0.windowID) }
+        issue = ""
+      } catch { issue = error.localizedDescription }
+    }
+  }
+  func toggle(_ w: SCWindow, _ prefs: Preferences) {
+    let id = w.windowID
+    if let pin = pinned.removeValue(forKey: id) {
+      pin.stop(reveal: true)
+      return
+    }
+    guard prefs.pin else { return }
+    issue = ""
+    let pin = Mirror(w)
+    pin.issue = { [weak self] message in self?.issue = message }
+    pin.closed = { [weak self, weak pin] in
+      if self?.pinned[id] === pin { self?.pinned[id] = nil }
+    }
+    pinned[id] = pin
+    update(prefs)
+    Task { @MainActor in
+      do {
+        guard pinned[id] === pin else { return }
+        try await pin.start(w)
+      } catch {
+        if pinned[id] === pin {
+          pinned[id] = nil
+          issue = error.localizedDescription
+        }
+        pin.stop()
+      }
+    }
+  }
+  func update(_ prefs: Preferences) {
+    for pin in pinned.values {
+      pin.setPassThrough(prefs.clickThrough)
+      pin.panel.alphaValue = prefs.opacity
+    }
+  }
+  func stop(reveal: Bool = false) {
+    picker.cancel()
+    epoch += 1
+    windows = []
+    let order = NSApp.orderedWindows.map(\.windowNumber)
+    let ordered = pinned.values.sorted {
+      (order.firstIndex(of: $0.panel.windowNumber) ?? Int.max)
+        > (order.firstIndex(of: $1.panel.windowNumber) ?? Int.max)
+    }
+    for pin in ordered { pin.stop(reveal: reveal, activate: pin === ordered.last) }
+    pinned.removeAll()
+  }
+}

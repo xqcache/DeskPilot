@@ -1,0 +1,445 @@
+import ServiceManagement
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct RuleImage: View {
+  let rule: Rule
+  let size: CGFloat
+  var body: some View {
+    if rule.kind == .app, let url = rule.appURL {
+      Image(nsImage: NSWorkspace.shared.icon(forFile: url.path)).resizable().frame(
+        width: size, height: size)
+    } else {
+      Image(systemName: rule.kind.icon).font(.system(size: size * 0.48, weight: .medium))
+        .foregroundStyle(.white)
+        .frame(width: size, height: size).background(
+          (rule.kind == .appleScript ? Color.indigo : Color.teal).gradient,
+          in: RoundedRectangle(cornerRadius: size * 0.24))
+    }
+  }
+}
+
+struct EditSession: Identifiable {
+  let id = UUID()
+  var item: MenuEntry
+  var finder: Bool = true
+}
+struct Editor: View {
+  @ObservedObject var store: Store
+  @ObservedObject var runner: Runner
+  @ObservedObject var model: Model
+  @StateObject private var editor = RuleEditor()
+  @State var item: MenuEntry
+  let finder: Bool
+  @Environment(\.dismiss) var dismiss
+  @State private var warning = ""
+  @State private var monitor: Any?
+  @State private var active = false
+  @State private var scenario = SceneKind.background
+  private var title: String {
+    let newItem = item.name.trimmed.isEmpty
+    if item.group { return newItem ? "新建菜单分组" : "编辑菜单分组" }
+    if finder { return newItem ? "添加菜单项" : "编辑菜单项" }
+    return newItem ? "新增快捷键" : "编辑快捷键"
+  }
+  private var desiredHeight: CGFloat {
+    if item.group { return 304 }
+    if item.ext != nil { return 520 }
+    switch editor.draft.kind {
+    case .app: return finder ? 524 : editor.draft.needsCustom ? 605 : 462
+    case .builtin: return 404
+    case .appleScript: return finder ? 610 : 525
+    case .shell: return finder ? 676 : 633
+    }
+  }
+  var body: some View {
+    VStack(spacing: 0) {
+      HStack(spacing: 13) {
+        PageIcon(page: finder ? .finder : .keys, size: 30)
+        Text(title).font(.system(size: 18, weight: .semibold))
+        Spacer()
+        Text("启用").font(.system(size: 13)).foregroundStyle(Color.quiet)
+        Toggle("启用", isOn: $editor.draft.enabled).toggleStyle(PilotSwitch(small: true))
+      }.frame(height: 72).padding(.horizontal, 30)
+      Hairline()
+      ScrollView {
+        VStack(alignment: .leading, spacing: finder ? 12 : 15) {
+          if finder { menuForm } else { general }
+          if !item.group && item.ext == nil { actions }
+        }.padding(.horizontal, 30).padding(.vertical, 20)
+          .textFieldStyle(.roundedBorder).controlSize(.large).buttonStyle(Pill())
+      }
+      Hairline()
+      if !warning.isEmpty {
+        ScrollView {
+          Text(warning).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+            .foregroundStyle(.orange).font(.callout).padding(.horizontal, 30)
+        }
+        .frame(height: warning.contains("\n") ? 60 : 32).padding(.top, 7)
+      }
+      if !runner.output.isEmpty && !finder {
+        ScrollView {
+          Text(runner.output).textSelection(.enabled).monospaced().frame(
+            maxWidth: .infinity, alignment: .leading)
+        }.frame(height: 58).padding(.horizontal)
+      }
+      HStack {
+        if finder && !item.group {
+          Choice("测试场景", $scenario, SceneKind.allCases, width: 118) { $0.rawValue }
+          Button("预览参数") {
+            var copy = item
+            copy.rule = editor.draft
+            warning =
+              (item.scenes.contains(scenario)
+                ? "仅预览，不执行动作。\n" + copy.describe(scenario) : "此场景未勾选。")
+          }
+        }
+        if !finder {
+          if runner.jobs[editor.draft.id] != nil {
+            Button("停止") { runner.stop(editor.draft.id) }
+          } else {
+            Button("测试运行", systemImage: "play") { runner.perform(editor.draft, test: true) }
+              .disabled(store.recording)
+          }
+        }
+        Spacer()
+        Button("取消") {
+          stopRecording()
+          dismiss()
+        }.keyboardShortcut(.cancelAction)
+        Button("保存") { save() }.buttonStyle(Pill(primary: true)).keyboardShortcut(.defaultAction)
+          .disabled(
+            store.recording || !active)
+      }.buttonStyle(Pill()).padding(.horizontal, 30).frame(height: 68)
+    }.font(.system(size: 14)).foregroundStyle(Color.textInk).background(Color.paper).tint(
+      Color.action
+    )
+    .frame(
+      width: 620,
+      height: min(
+        desiredHeight + (finder ? 48 : 0) + (!warning.isEmpty || !runner.output.isEmpty ? 65 : 0),
+        max(360, (NSScreen.main?.visibleFrame.height ?? 780) - 90))
+    )
+    .onAppear {
+      var r = item.rule
+      if finder {
+        r.name = item.name
+        r.enabled = item.enabled
+      }
+      editor.select(r, in: store.rules)
+      runner.clearTest()
+      active = true
+    }
+    .onDisappear { stopRecording() }
+  }
+  private var actionType: Binding<String> {
+    Binding(
+      get: { item.ext == nil ? editor.draft.kind.rawValue : "file" },
+      set: { value in
+        if let k = Kind(rawValue: value) {
+          item.ext = nil
+          editor.draft.kind = k
+        } else {
+          item.ext = "txt"
+          if editor.draft.name.isEmpty { editor.draft.name = "创建 TXT" }
+        }
+      })
+  }
+  private var fileFormat: Binding<String> {
+    Binding(
+      get: { item.ext ?? "txt" },
+      set: { value in
+        if editor.draft.name == MenuEntry.title(item.ext ?? "") {
+          editor.draft.name = MenuEntry.title(value)
+        }
+        item.ext = value
+      })
+  }
+  var menuDraft: MenuEntry {
+    var draft = item
+    draft.rule = editor.draft
+    return draft
+  }
+  @ViewBuilder var menuForm: some View {
+    row("名称") { TextField("菜单名称", text: $editor.draft.name) }
+    row("菜单图标") { MenuIconPicker(selection: $item.customIcon, draft: menuDraft) }
+    if !item.group {
+      row("所属菜单") {
+        let groups = model.tree.entries.filter(\.group)
+        Choice("所属菜单", $item.parent, [nil] + groups.map { Optional($0.id) }, width: nil) { id in
+          groups.first(where: { $0.id == id })?.name ?? "一级菜单"
+        }
+      }
+    }
+    row("显示位置") {
+      HStack {
+        ForEach(SceneKind.allCases, id: \.self) { k in
+          Toggle(
+            k.rawValue,
+            isOn: Binding(
+              get: { item.scenes.contains(k) },
+              set: { on in if on { item.scenes.insert(k) } else { item.scenes.remove(k) } })
+          ).toggleStyle(.checkbox).frame(maxWidth: .infinity, alignment: .leading)
+        }
+      }.controlSize(.regular)
+    }
+    if item.group {
+      Text("保存后可在分组下添加菜单项或文件类型。").font(.callout).foregroundStyle(Color.quiet).padding(.leading, 114)
+    } else {
+      row("动作类型") {
+        Picker("动作类型", selection: actionType) {
+          ForEach(Kind.allCases.filter { $0 != .builtin }, id: \.self) {
+            Text($0.title).tag($0.rawValue)
+          }
+          Text("创建文件").tag("file")
+        }.pickerStyle(.segmented).labelsHidden()
+      }
+      if let ext = item.ext {
+        row("文件类型") {
+          Choice("文件类型", fileFormat, MenuEntry.formats, width: nil) {
+            $0 == "md" ? "Markdown" : $0.uppercased()
+          }
+        }
+        row("默认文件名") {
+          HStack {
+            TextField("文件名", text: $item.base)
+            Text("." + ext).foregroundStyle(Color.quiet)
+          }
+        }
+        Text(
+          model.access
+            ? "同名时自动编号。创建单个文件后选中文件名，保留扩展名。"
+            : "同名时自动编号。开启「辅助功能」后可自动进入重命名。"
+        ).font(.callout).foregroundStyle(Color.quiet).padding(.leading, 114)
+      } else {
+        row("传入路径") {
+          Picker("传入路径", selection: $item.directories) {
+            Text("所选项目本身").tag(false)
+            Text("文件所在目录").tag(true)
+          }.labelsHidden().pickerStyle(.segmented).frame(width: 290)
+        }
+        if editor.draft.kind == .shell {
+          Toggle("工作目录跟随右键位置", isOn: $item.follow).toggleStyle(.checkbox).controlSize(.regular)
+        }
+      }
+    }
+  }
+  func save() {
+    stopRecording()
+    editor.draft.name = editor.draft.name.trimmed
+    if finder {
+      item.rule = editor.draft
+      item.enabled = item.rule.enabled
+      item.name = item.rule.name
+      item.rule.behavior = .activate
+      if item.follow { item.rule.directory = "~" }
+      do { try item.validate(model.tree.entries) } catch {
+        warning = error.localizedDescription
+        return
+      }
+      model.commit { tree in
+        if let i = tree.entries.firstIndex(where: { $0.id == item.id }),
+          tree.entries[i].parent == item.parent
+        {
+          tree.entries[i] = item
+        } else {
+          tree.entries.removeAll { $0.id == item.id }
+          tree.entries.append(item)
+        }
+      }
+      if !model.message.isEmpty {
+        warning = model.message
+        return
+      }
+    } else if let error = store.save(editor.draft) {
+      warning = error
+      return
+    }
+    dismiss()
+  }
+  func row<C: View>(_ label: String, @ViewBuilder content: () -> C) -> some View {
+    HStack(spacing: 12) {
+      Text(label).frame(width: 102, alignment: .leading)
+      content().frame(maxWidth: .infinity, alignment: .leading)
+    }.frame(minHeight: 34)
+  }
+  @ViewBuilder var general: some View {
+    row("名称") { TextField("例如，打开终端", text: $editor.draft.name) }
+    row("组合键") {
+      HStack {
+        if store.recording {
+          Text("按下组合键…").foregroundStyle(Color.action)
+        } else if let combo = editor.draft.combo {
+          KeyCaps(combo: combo)
+        } else {
+          Text("尚未录制").foregroundStyle(Color.quiet)
+        }
+        Spacer()
+        Button(
+          store.recording ? "Esc 取消" : editor.draft.combo == nil ? "录制快捷键" : "重新录制",
+          systemImage: "keyboard"
+        ) {
+          if store.recording { stopRecording() } else { record() }
+        }
+      }
+    }
+    row("动作类型") {
+      Picker("动作类型", selection: $editor.draft.kind) {
+        ForEach(Kind.allCases, id: \.self) { Text($0.title).tag($0) }
+      }.labelsHidden().pickerStyle(.segmented)
+    }
+  }
+  @ViewBuilder var actions: some View {
+    switch editor.draft.kind {
+    case .builtin:
+      row("内部动作") {
+        Choice(
+          "内部动作",
+          Binding(get: { editor.draft.builtin ?? .pin }, set: { editor.draft.builtin = $0 }),
+          Builtin.allCases, width: nil
+        ) { $0.rawValue }
+      }
+    case .app:
+      row("应用") {
+        HStack {
+          if let url = editor.draft.appURL {
+            RuleImage(rule: editor.draft, size: 37)
+            Text(FileManager.default.displayName(atPath: url.path)).lineLimit(1).truncationMode(
+              .middle
+            ).help(url.path)
+          } else {
+            Text("未选择").foregroundStyle(Color.quiet)
+          }
+          Spacer()
+          Button("选择应用…") { chooseApp() }
+        }
+      }
+      if !finder {
+        row("已在运行时") {
+          Choice("已在运行时", $editor.draft.behavior, Behavior.allCases, width: nil) { $0.title }
+        }
+        if editor.draft.needsCustom {
+          Text("新建窗口的 AppleScript").font(.callout)
+          code($editor.draft.customWindow, apple: true, height: 132)
+        } else if editor.draft.behavior == .newWindow {
+          Text("每次按下快捷键都会打开新的应用窗口。").font(.callout).foregroundStyle(Color.quiet).padding(
+            .leading, 114)
+        }
+      }
+    case .shell, .appleScript: scriptOptions
+    }
+  }
+  @ViewBuilder var scriptOptions: some View {
+    let apple = editor.draft.kind == .appleScript
+    HStack {
+      Picker("脚本来源", selection: $editor.draft.fromFile) {
+        Text("直接输入").tag(false)
+        Text("选择脚本文件").tag(true)
+      }.labelsHidden().pickerStyle(.segmented).frame(width: 240)
+      Spacer()
+      if finder {
+        Text(apple ? "用 on run argv 接收路径" : "用 \"$@\" 读取全部路径，\"$1\" 读取首项").foregroundStyle(
+          Color.quiet
+        ).font(.callout)
+      } else {
+        Text(editor.draft.kind.title).foregroundStyle(Color.quiet).font(.callout)
+      }
+    }
+    if editor.draft.fromFile {
+      row("脚本文件") {
+        HStack {
+          TextField("脚本路径", text: $editor.draft.file)
+          Button("浏览…") { chooseFile(false) }
+        }
+      }
+    } else {
+      code($editor.draft.script, apple: apple, height: apple ? 130 : finder ? 78 : 100)
+    }
+    if !apple {
+      row("运行方式") {
+        Picker("运行方式", selection: $editor.draft.terminal) {
+          Text("后台执行").tag(false)
+          Text("新终端窗口").tag(true)
+        }.labelsHidden().pickerStyle(.segmented).frame(width: 240)
+      }
+      row("解释器") {
+        HStack(spacing: 24) {
+          Choice("解释器", $editor.draft.shell, ["/bin/zsh", "/bin/bash", "/bin/sh"], width: 182) {
+            $0
+          }
+          Toggle(
+            editor.draft.shell == "/bin/zsh" ? "加载 ~/.zshrc" : "加载登录配置", isOn: $editor.draft.startup
+          ).controlSize(.regular).toggleStyle(.checkbox)
+        }
+      }
+      if !finder || !item.follow {
+        row("工作目录") {
+          HStack {
+            TextField("~", text: $editor.draft.directory)
+            Button("浏览…") { chooseFile(true) }
+          }
+        }
+      }
+    }
+  }
+  func code(_ text: Binding<String>, apple: Bool, height: CGFloat) -> some View {
+    ScriptEditor(text: text, syntax: apple ? .appleScript : .shell).id(
+      "\(editor.draft.id)-\(editor.draft.kind.rawValue)"
+    )
+    .frame(height: height).background(Color.canvas).clipShape(RoundedRectangle(cornerRadius: 10))
+    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.strokeLine))
+  }
+  func chooseApp() {
+    let panel = NSOpenPanel()
+    panel.allowedContentTypes = [.applicationBundle]
+    panel.directoryURL = URL(fileURLWithPath: "/Applications")
+    guard panel.runModal() == .OK, let url = panel.url, let id = Bundle(url: url)?.bundleIdentifier
+    else { return }
+    if editor.draft.name.isEmpty {
+      editor.draft.name = "打开" + FileManager.default.displayName(atPath: url.path)
+    }
+    if id != editor.draft.appID { editor.draft.customWindow = "" }
+    editor.draft.appID = id
+    editor.draft.appPath = url.path
+  }
+  func chooseFile(_ directory: Bool) {
+    let panel = NSOpenPanel()
+    panel.canChooseDirectories = directory
+    panel.canChooseFiles = !directory
+    if !directory {
+      panel.allowedContentTypes =
+        (editor.draft.kind == .appleScript ? ["scpt", "applescript"] : ["sh", "zsh", "bash"])
+        .compactMap { UTType(filenameExtension: $0) }
+    }
+    guard panel.runModal() == .OK, let path = panel.url?.path else { return }
+    if directory { editor.draft.directory = path } else { editor.draft.file = path }
+  }
+  func record() {
+    warning = ""
+    store.recording = true
+    monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+      guard store.recording else { return event }
+      if event.keyCode == 53 {
+        warning = ""
+        stopRecording()
+        return nil
+      }
+      let combo = Combo(event: event)
+      if combo.valid {
+        warning = ""
+        editor.draft.combo = combo
+        stopRecording()
+      } else {
+        warning = "请同时按住 ⌘、⌥ 或 ⌃。"
+      }
+      return nil
+    }
+  }
+  func stopRecording() {
+    if let monitor {
+      NSEvent.removeMonitor(monitor)
+      self.monitor = nil
+    }
+    if store.recording { store.recording = false }
+  }
+}

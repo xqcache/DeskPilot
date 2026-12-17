@@ -1,0 +1,28 @@
+name: DeskPilot macOS
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: swift --version
+      - run: swift test
+      - run: SIGN_IDENTITY=- ./build.sh
+      - run: ./test-xpc.sh
+      - name: Verify native settings
+        run: |
+          mkdir -p .build/preview
+          build/DeskPilot.app/Contents/MacOS/DeskPilot --render "$PWD/.build/preview"
+          test -s .build/preview/访达增强.png
+          test -s .build/preview/概览.png
+          codesign --verify --deep --strict build/DeskPilot.app
+          test -z "$(find build/DeskPilot.app -iname '*.html' -print)"

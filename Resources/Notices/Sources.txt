@@ -1,0 +1,21 @@
+DeskPilot · 项目与致谢
+
+代码改编
+MonitorControl 7cfe64500d19cbbcbf82121a91c826f658a403bd
+https://github.com/MonitorControl/MonitorControl
+Copyright © MonitorControl. @JoniVR, @theOneyouseek, @waydabber and others
+基于 Support/Arm64DDC.swift 修改了动态加载、服务匹配和对象释放。许可见 MonitorControl.txt。
+
+ScrollToZoom 3397be4d1707f17c219e8903a2f14e921aa74816
+https://github.com/alphaArgon/ScrollToZoom
+Copyright © 2025–2026 alphaArgon.
+根据 STZStateManager.c、CGEventSPI.h 用 Swift 实现滚轮转捏合事件。许可见 ScrollToZoom.txt。未使用原应用图标。
+
+功能参考
+Mos 05d3f97fbaa1df4e8047c5537657a4549489c745
+https://github.com/Caldis/Mos
+
+Topit 5c804cec25e2e2e172152f3a0ffe7b82a3313a56
+https://github.com/lihaoyun6/Topit
+
+滚动和悬浮窗口使用本地平滑算法及 ScreenCaptureKit、IOSurface 和 AppKit 独立实现。未打包上述两个项目的源文件、图标或应用。

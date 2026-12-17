@@ -1,0 +1,96 @@
+import AppKit
+import Security
+
+@main final class Service: NSObject, NSXPCListenerDelegate, Bridge {
+  static let server = Service()
+  private let diagnostics = DispatchQueue(label: "DeskPilot.Finder.receipts", qos: .utility)
+  private func report(menu: Bool, failed: Bool) {
+    diagnostics.async { FinderReceipt.report(menu: menu, failed: failed) }
+  }
+  static func main() {
+    let listener = NSXPCListener.service()
+    listener.delegate = server
+    listener.resume()
+  }
+  // Pin the peer to the signed Finder extension that contains this service.
+  func listener(_ listener: NSXPCListener, shouldAcceptNewConnection connection: NSXPCConnection)
+    -> Bool
+  {
+    guard connection.effectiveUserIdentifier == geteuid() else { return false }
+    let appex = Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
+      .deletingLastPathComponent()
+    var code: SecStaticCode?
+    var info: CFDictionary?
+    guard appex.pathExtension == "appex",
+      SecStaticCodeCreateWithPath(appex as CFURL, [], &code) == errSecSuccess, let code,
+      SecCodeCopySigningInformation(code, [], &info) == errSecSuccess,
+      let hash = (info as NSDictionary?)?[kSecCodeInfoUnique] as? Data
+    else { return false }
+    connection.setCodeSigningRequirement(
+      "cdhash H\"" + hash.map { String(format: "%02x", $0) }.joined() + "\"")
+    connection.exportedInterface = NSXPCInterface(with: Bridge.self)
+    connection.exportedObject = self
+    connection.resume()
+    return true
+  }
+  func request(_ data: Data, reply: @escaping (Data) -> Void) {
+    let finish: (Response) -> Void = { reply((try? JSONEncoder().encode($0)) ?? Data()) }
+    var discovery = false
+    var warmup = false
+    do {
+      let req = try JSONDecoder().decode(Request.self, from: data)
+      discovery = req.action == nil
+      warmup = discovery && req.warmup == true
+      let tree = try MenuTree.load()
+      if warmup {
+        finish(Response())
+        report(menu: false, failed: false)
+        return
+      }
+      let scene: SceneKind
+      if discovery, let key = req.scene, let kind = SceneKind(rawValue: key) {
+        scene = kind
+      } else {
+        let urls = try MenuEntry.targets(req.paths, dirs: false)
+        scene = SceneKind.classify(urls, background: req.background)
+      }
+      guard let id = req.action else {
+        func choices(_ parent: UUID?) -> [Choice] {
+          tree.children(parent, scene).map {
+            Choice(
+              id: $0.id, name: $0.name, icon: $0.icon, children: $0.group ? choices($0.id) : [],
+              iconPNG: $0.iconPNG)
+          }
+        }
+        finish(Response(choices: choices(nil)))
+        report(menu: true, failed: false)
+        return
+      }
+      guard let item = tree.visible(scene).first(where: { $0.id == id }) else {
+        throw Issue("该菜单已停用。")
+      }
+      try item.validate(tree.entries)
+      let targets = try MenuEntry.targets(req.paths, dirs: item.directories || item.ext != nil)
+      if item.ext != nil {
+        let files = try targets.map { try item.create(in: $0) }
+        FinderReveal.show(files, app: FinderReceipt.containingApp) { finish(Response()) }
+        return
+      }
+      var rule = item.rule
+      if rule.kind == .app {
+        guard let url = rule.appURL else { throw Issue("找不到应用。") }
+        NSWorkspace.shared.open(targets, withApplicationAt: url, configuration: .init()) {
+          _, error in finish(Response(failure: error?.localizedDescription))
+        }
+      } else {
+        if item.follow { rule.directory = try MenuEntry.targets(req.paths, dirs: true)[0].path }
+        Job().run(.forRule(rule, paths: targets.map(\.path)), capture: false) { ok, msg in
+          finish(Response(failure: ok ? nil : msg))
+        }
+      }
+    } catch {
+      finish(Response(failure: error.localizedDescription))
+      if discovery { report(menu: !warmup, failed: true) }
+    }
+  }
+}

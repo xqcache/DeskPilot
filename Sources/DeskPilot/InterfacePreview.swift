@@ -1,0 +1,194 @@
+import SwiftUI
+
+// Offline previews exercise the production views with a separate rule store and
+// no global input hooks, display writes, screen capture or automation requests.
+extension Pilot {
+  private func savePreview(_ window: NSWindow, name: String) {
+    guard let view = window.contentView else { return }
+    view.layoutSubtreeIfNeeded()
+    window.displayIfNeeded()
+    guard let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+    view.cacheDisplay(in: view.bounds, to: image)
+    let url = URL(fileURLWithPath: CommandLine.arguments.last!).appending(path: name + ".png")
+    try! image.representation(using: .png, properties: [:])!.write(to: url)
+  }
+  private func previewWindow(_ content: AnyView, dark: Bool) -> NSWindow {
+    let root = content.environment(\.colorScheme, dark ? .dark : .light)
+    let view = NSHostingView(rootView: root)
+    let w = NSWindow(
+      contentRect: NSRect(origin: .zero, size: view.fittingSize), styleMask: [.borderless],
+      backing: .buffered, defer: false)
+    w.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+    w.contentView = view
+    return w
+  }
+  func render() {
+    guard model.smoke else { return }
+    let w = makeWindow()
+    window = w
+    let m = model!
+    m.prefs.mouse = true
+    m.prefs.zoom = true
+    m.prefs.pin = true
+    m.prefs.side = true
+    m.prefs.exceptions = ["com.apple.Preview", "com.apple.Notes"]
+    m.front = TargetApp("com.apple.Safari")
+    m.screen = true
+    m.access = true
+    m.extensionOn = true
+    m.monitors.list = [
+      Monitors.Display(
+        id: 1, name: "外接显示器", maxBright: 100, maxVolume: 100, brightness: 72, volume: 36,
+        software: false), Monitors.Display(id: 2, name: "macrdp", dim: 94),
+    ]
+    let example = Rule.defaults()[0]
+    let shell = Rule(
+      name: "打开项目目录", combo: Combo(35, Combo.ctrl | Combo.opt), kind: .shell,
+      script: "# 在访达中打开项目目录\nopen \"$HOME/Workspace/projects\"")
+    let script = Rule(
+      name: "播放或暂停音乐", combo: Combo(46, Combo.cmd | Combo.opt), kind: .appleScript,
+      script: "tell application \"Music\"\n    playpause\nend tell")
+    let group = MenuEntry.defaults[2]
+    let sessions = [
+      EditSession(item: MenuEntry(name: example.name, rule: example), finder: false),
+      EditSession(item: MenuEntry(name: shell.name, rule: shell), finder: false),
+      EditSession(item: MenuEntry(name: script.name, rule: script), finder: false),
+      EditSession(item: MenuEntry.defaults[4]),
+      EditSession(item: group),
+      EditSession(
+        item: MenuEntry(
+          name: "在编辑器中打开", rule: Rule(kind: .shell, script: "open -a \"Visual Studio Code\" \"$@\"")
+        )),
+      EditSession(item: MenuEntry(name: "苹果脚本", rule: script)),
+      EditSession(
+        item: MenuEntry(name: "内置动作", rule: Rule(kind: .builtin, builtin: .pin)), finder: false),
+      EditSession(item: MenuEntry.defaults[0]),
+    ]
+    var shots: [(String, () -> NSWindow)] = []
+    for dark in [false, true] {
+      let suffix = dark ? "-dark" : ""
+      for page in Page.allCases {
+        shots.append(
+          (
+            page.rawValue + suffix,
+            {
+              w.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+              m.page = page
+              return w
+            }
+          ))
+      }
+      shots.append(
+        (
+          "Quick-" + (dark ? "dark" : "light"),
+          {
+            self.previewWindow(
+              AnyView(Quick(model: m, pins: m.pins, monitors: m.monitors)), dark: dark)
+          }
+        ))
+      shots.append(
+        (
+          "默认打开方式" + suffix,
+          {
+            let view = Root(
+              model: m, store: m.keys, pins: m.pins, monitors: m.monitors, finderTab: 1)
+            m.page = .finder
+            return self.previewWindow(AnyView(view.frame(width: 1020, height: 720)), dark: dark)
+          }
+        ))
+      if let item = FileAssociation.list(custom: [], current: DefaultAppClient.system.current)
+        .first(where: { $0.suffixes.contains("md") })
+      {
+        shots.append(
+          (
+            "更改默认应用" + suffix,
+            {
+              let view = DefaultAppPicker(
+                edit: AssociationEdit(rows: [item]), client: .system, remove: {},
+                onChange: { _, _ in })
+              return self.previewWindow(AnyView(view.background(Color.canvas)), dark: dark)
+            }
+          ))
+      }
+      let pictures = FileAssociation.list(custom: [], current: DefaultAppClient.system.current)
+        .filter(ExtensionGroup.images.includes)
+      shots.append(
+        (
+          "图片分组" + suffix,
+          {
+            let view = DefaultAppsSettings(group: .images)
+              .frame(width: 738, height: 580, alignment: .topLeading).clipped().padding(20)
+              .font(.system(size: 14)).foregroundStyle(Color.textInk).background(Color.canvas)
+            return self.previewWindow(AnyView(view), dark: dark)
+          }
+        ))
+      shots.append(
+        (
+          "批量设置默认应用" + suffix,
+          {
+            let view = DefaultAppPicker(
+              edit: AssociationEdit(rows: pictures, group: .images), client: .system, remove: {},
+              onChange: { _, _ in })
+            return self.previewWindow(AnyView(view.background(Color.canvas)), dark: dark)
+          }
+        ))
+      shots.append(
+        (
+          "添加后缀" + suffix,
+          {
+            let view = AddExtensions(
+              initial: ".md, .plist, .PLIST", existing: pictures, onAdd: { _, _ in })
+            return self.previewWindow(AnyView(view.background(Color.canvas)), dark: dark)
+          }
+        ))
+      for (i, label) in ["应用例外", "按键映射", "缩放应用", "高级"].enumerated() {
+        shots.append(
+          (
+            label + suffix,
+            {
+              let root = MouseSettings(model: m, zoom: i >= 2, tab: i % 2 + 1)
+                .frame(width: 738, height: 580, alignment: .topLeading).padding(20)
+                .font(.system(size: 14)).foregroundStyle(Color.textInk).background(Color.canvas)
+              return self.previewWindow(AnyView(root), dark: dark)
+            }
+          ))
+      }
+      shots.append(
+        (
+          "MenuSymbols" + suffix,
+          {
+            self.previewWindow(
+              AnyView(MenuSymbols(selected: "star") { _ in }.background(Color.paper)), dark: dark)
+          }
+        ))
+      for (i, session) in sessions.enumerated() {
+        shots.append(
+          (
+            "Editor-\(i+1)" + suffix,
+            {
+              let editor = Editor(
+                store: m.keys, runner: m.keys.runner, model: m, item: session.item,
+                finder: session.finder)
+              return self.previewWindow(AnyView(editor), dark: dark)
+            }
+          ))
+      }
+    }
+    if let app = PermissionApp() {
+      shots.append(("拖动浮窗", { m.permissionPanel.makePanel(app) }))
+    }
+    func next(_ i: Int) {
+      guard i < shots.count else {
+        NSApp.terminate(nil)
+        return
+      }
+      let (name, make) = shots[i]
+      let window = make()
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.13) {
+        self.savePreview(window, name: name)
+        next(i + 1)
+      }
+    }
+    next(0)
+  }
+}

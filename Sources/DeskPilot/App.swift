@@ -1,0 +1,412 @@
+import FinderSync
+import ScreenCaptureKit
+import ServiceManagement
+import SwiftUI
+import UniformTypeIdentifiers
+
+enum Page: String, CaseIterable, Identifiable {
+  case home = "概览"
+  case keys = "快捷键"
+  case finder = "访达增强"
+  case mouse = "鼠标与滚动"
+  case zoom = "滚动来缩放"
+  case display = "显示器"
+  case pin = "窗口置顶"
+  case general = "通用"
+  case privacy = "权限管理"
+  case about = "关于"
+  var id: Self { self }
+  static let modules: [Self] = [.keys, .finder, .mouse, .zoom, .display, .pin]
+  var color: Color {
+    switch self {
+    case .zoom: return .teal
+    case .pin: return .pink
+    case .mouse: return .purple
+    case .display: return .orange
+    case .privacy: return .green
+    case .general: return .gray
+    default: return .blue
+    }
+  }
+  var symbol: String {
+    switch self {
+    case .home: return "square.grid.2x2"
+    case .keys: return "command"
+    case .finder: return "folder"
+    case .mouse: return "computermouse"
+    case .zoom: return "plus.magnifyingglass"
+    case .display: return "display"
+    case .pin: return "pin.fill"
+    case .privacy: return "lock.shield"
+    case .general: return "gearshape"
+    case .about: return "info.circle"
+    }
+  }
+}
+struct TargetApp: Identifiable, Hashable {
+  var id: String
+  var name: String
+  var pid: pid_t?
+  init?(_ app: NSRunningApplication) {
+    guard let bid = app.bundleIdentifier, app.activationPolicy == .regular,
+      app.processIdentifier != getpid()
+    else { return nil }
+    id = bid
+    name = app.localizedName ?? bid
+    pid = app.processIdentifier
+  }
+  init(_ bid: String) {
+    id = bid
+    if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bid) {
+      name = FileManager.default.displayName(atPath: url.path)
+    } else {
+      name = bid
+    }
+  }
+}
+final class Model: ObservableObject {
+  @Published var page = Page.home
+  @Published var selected: TargetApp?
+  @Published var apps = [TargetApp]()
+  @Published var front: TargetApp?
+  @Published var access = false
+  @Published var screen = false
+  @Published var extensionOn = false
+  @Published var finderRegistration = FinderRegistration.unknown
+  @Published var finderBusy = false
+  @Published var finderNotice = ""
+  @Published var finderReceipt: FinderReceipt?
+  @Published var message = ""
+  @Published private(set) var suspended: Set<Page>?
+  func toggleAll() {
+    if let suspended {
+      self.suspended = nil
+      for page in suspended { enabled(page).wrappedValue = true }
+    } else {
+      let active = Set(Page.modules.filter { enabled($0).wrappedValue })
+      guard !active.isEmpty else { return }
+      suspended = active
+      for page in active { enabled(page).wrappedValue = false }
+    }
+  }
+  @Published var prefs = Preferences() {
+    didSet {
+      if !smoke {
+        UserDefaults.standard.set(try? JSONEncoder().encode(prefs), forKey: "preferences")
+      }
+      apply(oldValue)
+    }
+  }
+  @Published private(set) var tree = MenuTree()
+  let keys: Store
+  let permissionPanel = PermissionPanel()
+  let wheel = Wheel(), pins = Pins(), monitors = Monitors()
+  let smoke: Bool
+  var show: (Page) -> Void = { _ in }
+  var openQuick: () -> Void = {}
+  var pickWindow: () -> Void = {}
+  var target: TargetApp? { selected ?? front }
+  init(smoke: Bool) {
+    self.smoke = smoke
+    if smoke {
+      let url = URL(fileURLWithPath: CommandLine.arguments.last!).appending(path: "rules.json")
+      keys = Store(file: url, keys: InactiveKeys())
+    } else {
+      keys = Store()
+      if let data = UserDefaults.standard.data(forKey: "preferences"),
+        let p = try? JSONDecoder().decode(Preferences.self, from: data)
+      {
+        prefs = p
+      }
+      do {
+        tree = try MenuTree.load()
+        if !FileManager.default.fileExists(atPath: MenuTree.url.path) { try tree.save() }
+      } catch { message = error.localizedDescription }
+      keys.runner.internalAction = { [weak self] in self?.run($0) }
+      wheel.media = { [weak self] key, down in self?.monitors.adjust(key, execute: down) ?? false }
+      wheel.action = { [weak self] in _ = self?.run($0) }
+      refresh()
+      apply(nil)
+    }
+  }
+  @discardableResult func run(_ action: Builtin) -> String? {
+    switch action {
+    case .quick: openQuick()
+    case .smooth:
+      guard prefs.mouse else { return "请先启用鼠标与滚动。" }
+      prefs.smooth.toggle()
+    case .pin:
+      guard prefs.pin, screen else { return "请先开启窗口置顶和录屏权限。" }
+      let current = NSWorkspace.shared.frontmostApplication
+      guard
+        let pid = (current?.processIdentifier == getpid() ? front?.pid : current?.processIdentifier)
+      else { return "没有可用的前台应用。" }
+      pins.top(pid, prefs)
+    case .unpin:
+      pins.stop(reveal: true)
+      if prefs.pin { pins.refresh() }
+    case .up, .down, .mute:
+      guard prefs.display, monitors.adjust(action == .up ? 2 : action == .down ? 3 : 7) else {
+        return "没有支持此动作的显示器。"
+      }
+    }
+    return nil
+  }
+  func refresh() {
+    guard !smoke else { return }
+    access = AXIsProcessTrusted()
+    if access { PinPlacement.recover(excluding: Set(pins.pinned.keys)) }
+    screen = CGPreflightScreenCaptureAccess()
+    extensionOn = finderRegistration.enabled(system: FIFinderSyncController.isExtensionEnabled)
+    refreshFinder()
+    keys.refreshLogin()
+    if let app = NSWorkspace.shared.frontmostApplication, let a = TargetApp(app) { front = a }
+    if let pid = selected?.pid,
+      NSRunningApplication(processIdentifier: pid)?.bundleIdentifier != selected?.id,
+      let id = selected?.id
+    {
+      selected = TargetApp(id)
+    }
+    apps = NSWorkspace.shared.runningApplications.compactMap(TargetApp.init).sorted {
+      $0.name.localizedStandardCompare($1.name) == .orderedAscending
+    }
+    if prefs.pin && screen { pins.refresh() } else if !screen { pins.stop() }
+    if !access || !wheel.active { wheel.apply(prefs) }
+  }
+  func apply(_ old: Preferences?) {
+    if smoke { return }
+    keys.paused = !prefs.keys
+    wheel.apply(prefs)
+    if prefs.pin {
+      pins.update(prefs)
+      if old?.pin != true { pins.refresh() }
+    } else {
+      pins.stop(reveal: old?.pin == true)
+    }
+    if old?.display != prefs.display {
+      if prefs.display { monitors.scan(hardware: false) } else { monitors.reset() }
+    }
+    NSApp.appearance =
+      prefs.theme == "深色"
+      ? NSAppearance(named: .darkAqua) : prefs.theme == "浅色" ? NSAppearance(named: .aqua) : nil
+  }
+  func reloadTree(_ value: MenuTree) { tree = value }
+  func commit(_ change: (inout MenuTree) -> Void) {
+    var next = tree
+    change(&next)
+    do {
+      if !smoke { try next.save() }
+      tree = next
+      message = ""
+    } catch { message = "保存失败。" + error.localizedDescription }
+  }
+  func enabled(_ p: Page) -> Binding<Bool> {
+    Binding(
+      get: {
+        switch p {
+        case .keys: return self.prefs.keys
+        case .finder: return self.tree.enabled
+        case .mouse: return self.prefs.mouse
+        case .zoom: return self.prefs.zoom
+        case .display: return self.prefs.display
+        case .pin: return self.prefs.pin
+        default: return false
+        }
+      },
+      set: { v in
+        switch p {
+        case .keys: self.prefs.keys = v
+        case .finder: self.commit { $0.enabled = v }
+        case .mouse: self.prefs.mouse = v
+        case .zoom: self.prefs.zoom = v
+        case .display: self.prefs.display = v
+        case .pin: self.prefs.pin = v
+        default: break
+        }
+      })
+  }
+  func choose(_ complete: @escaping (TargetApp) -> Void) {
+    NSApp.activate(ignoringOtherApps: true)
+    let panel = NSOpenPanel()
+    panel.allowedContentTypes = [.applicationBundle]
+    panel.directoryURL = URL(fileURLWithPath: "/Applications")
+    if panel.runModal() == .OK, let url = panel.url, let id = Bundle(url: url)?.bundleIdentifier {
+      complete(TargetApp(id))
+    }
+  }
+  func settings(_ pane: String) {
+    // Open one destination. A second permission prompt or a floating helper can
+    // compete with the authentication sheet that System Settings presents.
+    permissionPanel.hide()
+    if pane == "Finder" {
+      FIFinderSyncController.showExtensionManagementInterface()
+      return
+    }
+    if let url = URL(
+      string: "x-apple.systempreferences:com.apple.preference.security?Privacy_" + pane)
+    {
+      NSWorkspace.shared.open(url)
+    }
+  }
+}
+private final class InactiveKeys: KeyRegistry {
+  var pressed: ((Combo) -> Void)?
+  func acquire(_ combo: Combo) -> String? { nil }
+  func retainOnly(_ keys: Set<Combo>) {}
+  func releaseHeld() {}
+}
+@main final class Pilot: NSObject, NSApplicationDelegate, NSPopoverDelegate {
+  static let delegate = Pilot()
+  static func main() {
+    let app = NSApplication.shared
+    app.delegate = delegate
+    app.setActivationPolicy(.accessory)
+    app.run()
+  }
+  var model: Model!
+  let pop = NSPopover()
+  var status: NSStatusItem?
+  var window: NSWindow?
+  func applicationDidFinishLaunching(_ notification: Notification) {
+    if CommandLine.arguments.dropFirst().first == FinderReveal.command {
+      Task { @MainActor in
+        if let file = FinderReveal.requestedFile() { await FinderRename.begin(file) }
+        exit(0)
+      }
+      return
+    }
+    if CommandLine.arguments.dropFirst().first == "--check-rename" {
+      Task { @MainActor in
+        do {
+          try await FinderRename.check()
+          exit(0)
+        } catch {
+          print(error.localizedDescription)
+          exit(1)
+        }
+      }
+      return
+    }
+    if CommandLine.arguments.dropFirst().first == "--pin-fixture" {
+      PinCheck.fixture()
+      return
+    }
+    if CommandLine.arguments.dropFirst().first == "--check-pin" {
+      Task { @MainActor in exit(await PinCheck.run()) }
+      return
+    }
+    let smoke = CommandLine.arguments.contains("--render") && CommandLine.arguments.count == 3
+    screenLayout = PinGeometry.displays
+    model = Model(smoke: smoke)
+    model.show = { [weak self] in self?.show($0) }
+    if smoke {
+      model.monitors.scan(hardware: false)
+      render()
+      return
+    }
+    model.openQuick = { [weak self] in self?.toggle() }
+    model.pickWindow = { [weak self] in self?.beginSelection() }
+    let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+    status = item
+    item.button?.image = NSImage(
+      systemSymbolName: "paperplane", accessibilityDescription: "DeskPilot")
+    item.button?.target = self
+    item.button?.action = #selector(toggle)
+    pop.behavior = .transient
+    pop.delegate = self
+    pop.contentViewController = NSHostingController(
+      rootView: Quick(model: model, pins: model.pins, monitors: model.monitors))
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(screens), name: NSApplication.didChangeScreenParametersNotification,
+      object: nil)
+    if CommandLine.arguments.contains("--permissions") {
+      show(.privacy)
+    } else if !UserDefaults.standard.bool(forKey: "welcomed") {
+      UserDefaults.standard.set(true, forKey: "welcomed")
+      show(.home)
+    }
+  }
+  private var screenLayout = [CGRect]()
+  @objc func screens() {
+    guard let model else { return }
+    let changed = screenLayout != PinGeometry.displays
+    screenLayout = PinGeometry.displays
+    model.pins.picker.cancel()
+    if changed && !model.pins.pinned.isEmpty {
+      model.pins.stop()
+      if model.prefs.pin { model.pins.refresh() }
+    }
+    if model.prefs.display { model.monitors.scan(hardware: false) }
+  }
+  private func beginSelection() {
+    guard model.prefs.pin, !model.pins.picker.active else { return }
+    guard CGPreflightScreenCaptureAccess() else {
+      show(.privacy)
+      return
+    }
+    guard window?.attachedSheet == nil else {
+      window?.makeKeyAndOrderFront(nil)
+      return
+    }
+    pop.close()
+    model.permissionPanel.hide()
+    let restore = window?.isVisible == true
+    if restore { window?.orderOut(nil) }
+    let pins = model.pins
+    pins.issue = ""
+    pins.picker.begin(
+      mirrors: { [weak pins] in pins?.mirrorWindows() ?? [:] },
+      pinned: { [weak pins] in pins.map { Set($0.pinned.keys) } ?? [] }
+    ) { [weak self] selection in
+      guard let self else { return }
+      if restore { self.window?.orderFront(nil) }
+      if let selection { self.model.pins.select(selection, self.model.prefs) }
+    }
+  }
+  func applicationDidBecomeActive(_ notification: Notification) { model?.refresh() }
+  func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool
+  {
+    guard let model else { return false }
+    show(model.page)
+    return true
+  }
+  @objc func toggle() {
+    if model.pins.picker.active {
+      model.pins.picker.cancel()
+      return
+    }
+    if pop.isShown {
+      pop.performClose(nil)
+      return
+    }
+    model.refresh()
+    if let button = status?.button {
+      pop.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+    }
+  }
+  func makeWindow() -> NSWindow {
+    let view = Root(model: model, store: model.keys, pins: model.pins, monitors: model.monitors)
+    let w = NSWindow(contentViewController: NSHostingController(rootView: view))
+    w.title = "DeskPilot"
+    w.titleVisibility = .hidden
+    w.styleMask.insert(.fullSizeContentView)
+    w.titlebarAppearsTransparent = true
+    w.setContentSize(NSSize(width: 1020, height: 720))
+    w.center()
+    w.isReleasedWhenClosed = false
+    return w
+  }
+  func show(_ page: Page) {
+    pop.performClose(nil)
+    model.page = page
+    if window == nil { window = makeWindow() }
+    NSApp.activate(ignoringOtherApps: true)
+    window?.makeKeyAndOrderFront(nil)
+  }
+  func applicationWillTerminate(_ notification: Notification) {
+    if model?.suspended != nil { model.toggleAll() }
+    model?.wheel.stop()
+    model?.pins.stop()
+    model?.monitors.reset()
+  }
+}
