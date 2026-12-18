@@ -1,5 +1,6 @@
 .build/
 build/
+/install/
 .DS_Store
 .swiftpm/
 .signing-identity*

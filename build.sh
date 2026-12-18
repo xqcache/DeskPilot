@@ -2,7 +2,14 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 export MACOSX_DEPLOYMENT_TARGET=14.0
-output="${APP_OUTPUT:-build/DeskPilot.app}"
+config="${1:-release}"
+case "$config" in
+  debug) flags=(-Onone -g) ;;
+  release) flags=(-O) ;;
+  *) echo "Usage: ./build.sh [debug|release]" >&2; exit 2 ;;
+esac
+build="$PWD/build/$config"
+output="${APP_OUTPUT:-$build/DeskPilot.app}"
 if [[ -f .signing-identity ]]; then
   identity="$(cat .signing-identity)"
   if [[ ! "$identity" =~ ^[[:xdigit:]]{40}$ ]] || [[ "${SIGN_IDENTITY:-$identity}" != "$identity" ]]; then
@@ -28,14 +35,22 @@ if [[ "$identity" != "-" ]]; then
 fi
 
 # Sign a fresh bundle so previous files or failed signing cannot affect a running copy.
-mkdir -p build/DeskPilot.iconset "$(dirname "$output")"
-stage="$(mktemp -d build/.package.XXXXXXXX)"
+mkdir -p "$build" "$(dirname "$output")"
+stage="$(mktemp -d "$build/.package.XXXXXXXX")"
+cleanup() {
+  if [[ -d "$stage/previous" && ! -e "$output" ]]; then
+    mv "$stage/previous" "$output" || return
+  fi
+  rm -rf "$stage"
+}
+trap cleanup EXIT
 app="$stage/DeskPilot.app"
 ext="$app/Contents/PlugIns/DeskFinder.appex"
 xpc="$ext/Contents/XPCServices/Launcher.xpc"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$ext/Contents/MacOS" "$xpc/Contents/MacOS"
-swift build -c release
-bin="$(swift build -c release --show-bin-path)"
+swift_args=(--configuration "$config" --scratch-path "$build/swiftpm")
+swift build "${swift_args[@]}" --product DeskPilot
+bin="$(swift build "${swift_args[@]}" --show-bin-path)"
 cp "$bin/DeskPilot" "$app/Contents/MacOS/"
 cp Resources/Info.plist "$app/Contents/"
 cp Resources/DeskFinder.plist "$ext/Contents/Info.plist"
@@ -43,11 +58,23 @@ cp Resources/Launcher.plist "$xpc/Contents/Info.plist"
 cp -R Resources/Artwork "$app/Contents/Resources/"
 cp -R Resources/Notices "$app/Contents/Resources/"
 cp LICENSE "$app/Contents/Resources/Notices/DeskPilot.txt"
-swiftc -O -parse-as-library -application-extension -Xlinker -e -Xlinker _NSExtensionMain Finder/{Bridge,Extension}.swift Sources/DeskPilot/{MenuIcon,SceneKind}.swift -o "$ext/Contents/MacOS/DeskFinder"
-swiftc -O -parse-as-library Finder/{Bridge,Service}.swift Sources/DeskPilot/{Rule,Runner,Menus,MenuIcon,SceneKind,FinderReveal}.swift -o "$xpc/Contents/MacOS/Launcher"
-swiftc -parse-as-library Resources/Icon.swift -o build/icon
-build/icon
-iconutil -c icns build/DeskPilot.iconset -o "$app/Contents/Resources/DeskPilot.icns"
+# Keep swiftc-generated debug symbols outside the signed plug-in bundles.
+swiftc "${flags[@]}" -parse-as-library -application-extension -Xlinker -e -Xlinker _NSExtensionMain \
+  Finder/{Bridge,Extension}.swift Sources/DeskPilot/{MenuIcon,SceneKind}.swift -o "$stage/DeskFinder"
+swiftc "${flags[@]}" -parse-as-library Finder/{Bridge,Service}.swift \
+  Sources/DeskPilot/{Rule,Runner,Menus,MenuIcon,SceneKind,FinderReveal}.swift -o "$stage/Launcher"
+mv "$stage/DeskFinder" "$ext/Contents/MacOS/"
+mv "$stage/Launcher" "$xpc/Contents/MacOS/"
+if [[ "$config" == debug ]]; then
+  mkdir -p "$build/symbols"
+  for symbols in "$stage"/*.dSYM; do
+    if [[ -d "$symbols" ]]; then ditto "$symbols" "$build/symbols/$(basename "$symbols")"; fi
+  done
+fi
+mkdir "$stage/DeskPilot.iconset"
+swiftc -parse-as-library Resources/Icon.swift -o "$stage/icon"
+"$stage/icon" "$stage/DeskPilot.iconset"
+iconutil -c icns "$stage/DeskPilot.iconset" -o "$app/Contents/Resources/DeskPilot.icns"
 sign() {
   /usr/bin/codesign --force --options runtime --timestamp=none --sign "$identity" "$@"
 }
@@ -77,13 +104,6 @@ fi
 if [[ -e "$output" ]]; then
   [[ -d "$output" && ! -L "$output" && -f "$output/Contents/MacOS/DeskPilot" ]] || exit 1
   mv "$output" "$stage/previous"
-  if ! mv "$app" "$output"; then
-    mv "$stage/previous" "$output"
-    exit 1
-  fi
-  echo "Previous build retained at $stage/previous"
-else
-  mv "$app" "$output"
-  rmdir "$stage"
 fi
+mv "$app" "$output"
 echo "Built $output"

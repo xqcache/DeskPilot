@@ -83,7 +83,8 @@ import FinderSync
     let menu = NSMenu()
     for item in items {
       let row = NSMenuItem(title: item.name, action: nil, keyEquivalent: "")
-      row.image = MenuIcon.render(symbol: item.icon, png: item.iconPNG)
+      row.image = MenuIcon.render(
+        symbol: item.icon, png: item.iconPNG, background: item.iconBackground)
       if item.children.isEmpty {
         var request = req
         request.action = item.id

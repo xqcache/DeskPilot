@@ -32,7 +32,7 @@ guard let img=NSImage(systemSymbolName:name,accessibilityDescription:nil)?.withS
 let s=d/max(img.size.width,img.size.height);let w=img.size.width*s,h=img.size.height*s;draw(img,x-w/2,y-h/2,w,h)}
 var icons=[String:NSImage]()
 func app(_ name:String,_ x:F,_ y:F,_ d:F=38){
-let path=["DP":"build/DeskPilot.app","Finder":"/System/Library/CoreServices/Finder.app","Terminal":"/System/Applications/Utilities/Terminal.app","Script":"/System/Applications/Utilities/Script Editor.app","Notes":"/System/Applications/Notes.app","Preview":"/System/Applications/Preview.app","Maps":"/System/Applications/Maps.app","Photos":"/System/Applications/Photos.app","Music":"/System/Applications/Music.app","Settings":"/System/Applications/System Settings.app"][name] ?? "/Applications/"+name+".app"
+let path=["DP":"build/release/DeskPilot.app","Finder":"/System/Library/CoreServices/Finder.app","Terminal":"/System/Applications/Utilities/Terminal.app","Script":"/System/Applications/Utilities/Script Editor.app","Notes":"/System/Applications/Notes.app","Preview":"/System/Applications/Preview.app","Maps":"/System/Applications/Maps.app","Photos":"/System/Applications/Photos.app","Music":"/System/Applications/Music.app","Settings":"/System/Applications/System Settings.app"][name] ?? "/Applications/"+name+".app"
 if icons[name]==nil {let f=["DP":"DeskPilot","Finder":"Finder","Terminal":"Terminal","Visual Studio Code":"Code","Safari":"AppIconUpdated","IINA":"iina","Google Chrome":"app"][name] ?? "AppIcon";icons[name]=NSImage(contentsOfFile:path+"/Contents/Resources/"+f+".icns")}
 draw(icons[name]!,x-d/2,y-d/2,d,d)}
 func card(_ x:F,_ y:F,_ w:F,_ h:F,_ r:F=16){shadow(0.035,5,2){rect(x,y,w,h,r,white)};rect(x,y,w,h,r,.clear,c(0x263858,0.085),0.9)}

@@ -18,8 +18,15 @@ struct MenuEntry: Identifiable, Codable, Equatable {
     "创建 " + (type == "md" ? "Markdown" : type.uppercased())
   }
   var canFollowApp: Bool { !group && ext == nil && rule.kind == .app }
+  var usesSystemIcon: Bool {
+    switch customIcon {
+    case .symbol: return true
+    case .picture: return false
+    case nil: return !canFollowApp
+    }
+  }
   var icon: String {
-    if case .symbol(let name) = customIcon { return name }
+    if case .symbol(let name, _) = customIcon { return name }
     if group { return "folder" }
     if ext != nil { return "doc.badge.plus" }
     if canFollowApp {
@@ -63,7 +70,7 @@ struct MenuEntry: Identifiable, Codable, Equatable {
   }()
   func validate(_ list: [Self]) throws {
     switch customIcon {
-    case .symbol(let name) where name.isEmpty || name.count > 128: throw Issue("系统图标名称无效。")
+    case .symbol(let name, _) where name.isEmpty || name.count > 128: throw Issue("系统图标名称无效。")
     case .picture(let data) where MenuIcon.pictureImage(data, size: 16) == nil:
       throw Issue("图标图片无效，请重新选择。")
     default: break

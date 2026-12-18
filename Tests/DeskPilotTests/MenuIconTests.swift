@@ -4,6 +4,79 @@ import XCTest
 @testable import DeskPilot
 
 final class MenuIconTests: XCTestCase {
+  func testExistingSymbolsAndInvalidBackgrounds() throws {
+    let old = Data(#"{"symbol":{"_0":"star.fill"}}"#.utf8)
+    let icon = try JSONDecoder().decode(MenuIcon.self, from: old)
+    XCTAssertEqual(icon, .symbol("star.fill"))
+    XCTAssertNil(icon.background)
+    XCTAssertEqual(try JSONEncoder().encode(icon), old)
+    let invalid = Data(
+      #"{"symbol":{"_0":"star.fill","background":{"red":256,"green":0,"blue":0}}}"#.utf8)
+    XCTAssertThrowsError(try JSONDecoder().decode(MenuIcon.self, from: invalid))
+  }
+
+  func testSymbolBackgroundsArePerItemAndSurviveBackups() throws {
+    var archive = Archive(prefs: Preferences(), tree: MenuTree(), rules: [])
+    let colors = [
+      SymbolBackground(0x13293D), SymbolBackground(0xFDCA40), SymbolBackground(0x6346C5),
+    ]
+    for (i, index) in [0, 2, 3].enumerated() {
+      var item = archive.tree.entries[index]
+      XCTAssertEqual(item.usesSystemIcon, !item.canFollowApp)
+      item.customIcon = .symbol("star.fill", background: colors[i])
+      XCTAssertTrue(item.usesSystemIcon)
+      XCTAssertNil(item.iconPNG)
+      archive.tree.entries[index] = item
+    }
+    let data = try JSONEncoder().encode(archive)
+    let copy = try JSONDecoder().decode(Archive.self, from: data)
+    try copy.validate()
+    let top = copy.tree.children(nil)
+    let child = try XCTUnwrap(copy.tree.children(top[2].id).first)
+    XCTAssertEqual([top[0], top[2], child].compactMap { $0.customIcon?.background }, colors)
+    var entry = top[0]
+    entry.customIcon = .symbol("heart", background: entry.customIcon?.background)
+    XCTAssertEqual(entry.customIcon?.background, colors[0])
+    entry.customIcon = .symbol(entry.icon)
+    XCTAssertNil(entry.customIcon?.background)
+    XCTAssertEqual(entry.icon, "heart")
+    entry.customIcon = nil
+    XCTAssertFalse(entry.usesSystemIcon)
+    XCTAssertNotNil(entry.iconPNG)
+  }
+
+  func testColoredSymbolsContainContrastingGlyphAndRoundedBackground() throws {
+    for (fill, ink) in [
+      (SymbolBackground(0x17327D), UInt8.max), (SymbolBackground(0xFFED91), UInt8.min),
+    ] {
+      XCTAssertEqual(SymbolBackground(fill.color), fill)
+      let image = try XCTUnwrap(MenuIcon.render(symbol: "circle.fill", png: nil, background: fill))
+      XCTAssertEqual(image.size, NSSize(width: 16, height: 16))
+      XCTAssertFalse(image.isTemplate)
+      // Read the rendered sRGB bytes directly, without another color-space conversion.
+      let context = try XCTUnwrap(
+        CGContext(
+          data: nil, width: 32, height: 32, bitsPerComponent: 8, bytesPerRow: 0,
+          space: try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)),
+          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            | CGBitmapInfo.byteOrder32Big.rawValue))
+      NSGraphicsContext.saveGraphicsState()
+      NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+      context.scaleBy(x: 2, y: 2)
+      image.draw(in: NSRect(origin: .zero, size: image.size))
+      NSGraphicsContext.restoreGraphicsState()
+      let bytes = Data(
+        bytes: try XCTUnwrap(context.data), count: context.bytesPerRow * context.height)
+      func pixel(_ x: Int, _ y: Int) -> [UInt8] {
+        let start = context.bytesPerRow * y + x * 4
+        return Array(bytes[start..<start + 4])
+      }
+      XCTAssertEqual(pixel(0, 0)[3], 0)
+      XCTAssertEqual(pixel(16, 1), [fill.red, fill.green, fill.blue, 255])
+      XCTAssertEqual(pixel(16, 16), [ink, ink, ink, 255])
+    }
+  }
+
   func testDefaultAndLegacyEntries() throws {
     let tree = MenuTree()
     let data = try JSONEncoder().encode(tree)
@@ -53,6 +126,7 @@ final class MenuIconTests: XCTestCase {
     XCTAssertGreaterThan(rep.colorAt(x: 32, y: 32)?.alphaComponent ?? 0, 0.9)
     var archive = Archive(prefs: Preferences(), tree: MenuTree(), rules: [])
     archive.tree.entries[0].customIcon = .picture(png)
+    XCTAssertFalse(archive.tree.entries[0].usesSystemIcon)
     archive.tree.entries[2].customIcon = .symbol("star.fill")
     archive.tree.entries[3].customIcon = .picture(png)
     let data = try JSONEncoder().encode(archive)

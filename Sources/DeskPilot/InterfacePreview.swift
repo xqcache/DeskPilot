@@ -48,7 +48,8 @@ extension Pilot {
     let script = Rule(
       name: "播放或暂停音乐", combo: Combo(46, Combo.cmd | Combo.opt), kind: .appleScript,
       script: "tell application \"Music\"\n    playpause\nend tell")
-    let group = MenuEntry.defaults[2]
+    var group = MenuEntry.defaults[2]
+    group.customIcon = .symbol("folder.fill", background: SymbolBackground(0x5856D6))
     let sessions = [
       EditSession(item: MenuEntry(name: example.name, rule: example), finder: false),
       EditSession(item: MenuEntry(name: shell.name, rule: shell), finder: false),

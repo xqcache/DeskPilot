@@ -10,7 +10,7 @@
 
 ## 重新出图
 
-在项目根目录运行以下命令会更新 Promo，原始归档不受影响。渲染使用本机的应用图标、系统字体和 SF Symbols，需要先构建本地应用。生成 PDF 和压缩包需要 Python 环境中已有 reportlab 和 pypdf。
+在项目根目录运行以下命令会更新 Promo，原始归档不受影响。渲染使用本机的应用图标、系统字体和 SF Symbols，请先[构建 Release 应用](../README.md#本机构建)以生成 `build/release/DeskPilot.app`。生成 PDF 和压缩包需要 Python 环境中已有 reportlab 和 pypdf。
 
 ```sh
 mkdir -p .build Media/Promo/PNG

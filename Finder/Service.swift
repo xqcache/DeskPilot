@@ -59,7 +59,7 @@ import Security
           tree.children(parent, scene).map {
             Choice(
               id: $0.id, name: $0.name, icon: $0.icon, children: $0.group ? choices($0.id) : [],
-              iconPNG: $0.iconPNG)
+              iconPNG: $0.iconPNG, iconBackground: $0.customIcon?.background)
           }
         }
         finish(Response(choices: choices(nil)))

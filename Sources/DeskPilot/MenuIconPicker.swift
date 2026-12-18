@@ -4,16 +4,25 @@ import UniformTypeIdentifiers
 struct MenuItemIcon: View {
   let item: MenuEntry
   var compact = false
+  var editing = false
   private var symbol: String {
     NSImage(systemSymbolName: item.icon, accessibilityDescription: nil) == nil ? "app" : item.icon
   }
   var body: some View {
     let size: CGFloat = compact ? 16 : 30
-    if let png = item.iconPNG, let image = MenuIcon.pictureImage(png, size: size) {
-      Image(nsImage: image).resizable().interpolation(.high).frame(width: size, height: size)
+    let png = item.iconPNG
+    let background = item.customIcon?.background
+    if png != nil || background != nil,
+      let image = MenuIcon.render(symbol: item.icon, png: png, background: background, size: size)
+    {
+      Image(nsImage: image).renderingMode(.original).resizable().interpolation(.high)
+        .frame(width: size, height: size)
         .accessibilityHidden(true)
     } else if compact {
       Image(systemName: symbol).frame(width: size, height: size).accessibilityHidden(true)
+    } else if editing || item.customIcon != nil {
+      Image(systemName: symbol).font(.system(size: 18, weight: .medium))
+        .frame(width: size, height: size).accessibilityHidden(true)
     } else {
       Badge(
         symbol: symbol,
@@ -39,7 +48,7 @@ struct MenuIconPicker: View {
 
   var body: some View {
     HStack(spacing: 10) {
-      MenuItemIcon(item: draft)
+      MenuItemIcon(item: draft, editing: true)
       if draft.canFollowApp {
         Button("跟随应用") { selection = nil }
           .buttonStyle(Pill(primary: selection == nil, small: true))
@@ -49,7 +58,7 @@ struct MenuIconPicker: View {
         .buttonStyle(Pill(primary: systemSelected, small: true))
         .popover(isPresented: $symbols) {
           MenuSymbols(selected: draft.icon) { symbol in
-            selection = .symbol(symbol)
+            selection = .symbol(symbol, background: selection?.background)
             symbols = false
           }
         }
@@ -80,6 +89,52 @@ struct MenuIconPicker: View {
       return
     }
     selection = .picture(data)
+  }
+}
+
+struct SymbolBackgroundPicker: View {
+  @Binding var selection: SymbolBackground?
+  private static let presets: [(name: String, rgb: UInt32)] = [
+    ("蓝色", 0x2865E8), ("靛蓝", 0x5856D6), ("紫色", 0x9936CC), ("玫红", 0xDA255C),
+    ("橙色", 0xFF9500), ("黄色", 0xFFCC00), ("绿色", 0x34C759), ("青色", 0x0D9488),
+    ("石墨灰", 0x535965),
+  ]
+  private var color: Binding<Color> {
+    Binding(
+      get: { Color(nsColor: (selection ?? SymbolBackground(Self.presets[0].rgb)).color) },
+      set: { value in
+        if let background = SymbolBackground(NSColor(value)) { selection = background }
+      })
+  }
+  var body: some View {
+    HStack(spacing: 6) {
+      Button("无背景") { selection = nil }
+        .buttonStyle(Pill(primary: selection == nil, small: true))
+      ForEach(Self.presets, id: \.rgb) { preset in
+        let fill = SymbolBackground(preset.rgb)
+        let selected = selection == fill
+        Button {
+          selection = fill
+        } label: {
+          Circle().fill(Color(nsColor: fill.color)).frame(width: 21, height: 21)
+            .overlay {
+              if selected {
+                Image(systemName: "checkmark").font(.system(size: 11, weight: .bold))
+                  .foregroundStyle(Color(nsColor: fill.foreground))
+              }
+            }
+            .frame(width: 24, height: 28).contentShape(Rectangle())
+        }.buttonStyle(.plain).help(preset.name).accessibilityLabel(preset.name)
+          .accessibilityAddTraits(selected ? .isSelected : [])
+      }
+      Spacer(minLength: 0)
+      HStack(spacing: 2) {
+        Text("自定义").font(.system(size: 13))
+        ColorPicker("自定义图标背景色", selection: color, supportsOpacity: false)
+          .labelsHidden().fixedSize().clipShape(RoundedRectangle(cornerRadius: 5).inset(by: 3))
+          .help("选择自定义背景色")
+      }
+    }.controlSize(.regular)
   }
 }
 

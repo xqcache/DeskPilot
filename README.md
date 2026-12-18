@@ -191,12 +191,11 @@ DeskPilot 是一款原生 macOS 菜单栏工具，把全局快捷键、访达增
 
 ## 本机构建
 
-需要 macOS 14 或更高版本、Swift 5.10 或更高版本及 macOS SDK。主程序使用 SwiftUI、AppKit 和 Swift Package Manager，访达扩展及辅助进程也使用 Swift。
+需要 macOS 14 或更高版本、Swift 5.10 或更高版本以及 macOS SDK。主程序由 SwiftPM 编译，CMake 和 Ninja 负责构建、测试、安装和打包。使用预设需要 CMake 3.24 或更高版本和 Ninja，可用 `brew install cmake ninja` 安装。
 
 ```sh
 git clone https://github.com/xqcache/DeskPilot.git
 cd DeskPilot
-swift test
 ```
 
 首次运行 `./configure-signing.sh` 会创建本机签名身份 DeskPilot Local Code Signing，向登录钥匙串写入证书、私钥和备份密码。已有本地签名配置时请跳过这一步。生成的证书仅用于本机开发，不安装受信任的根证书。签名使用登录钥匙串中的私钥，构建脚本同时核对公开证书和本地指纹。此身份不用于对外发布或公证。
@@ -207,11 +206,53 @@ swift test
 
 首次从临时签名迁移后，系统可能仍显示旧授权。请在屏幕与系统音频录制的上方列表中移除旧的 DeskPilot，再从权限页拖入当前应用并启用，按提示重新启动。窗口置顶不需要开启「仅系统录音」。辅助功能若也未生效，按同样步骤处理。
 
+### 在 VS Code 中构建
+
+用 VS Code 打开仓库根目录，安装 CMake Tools。在命令面板执行 `CMake: Select Configure Preset`，选择 `debug` 或 `release`，执行 `CMake: Configure`。日常使用 `CMake: Build`，需要测试或打包时通过 `CMake: Build Target` 选择目标。若将 `dmg` 设为默认目标，打包后记得切回 `all`。
+
+| 目标 | Debug | Release |
+| --- | --- | --- |
+| `all` 或 `DeskPilot` | `build/debug/DeskPilot.app` | `build/release/DeskPilot.app` |
+| `check` | 编译、单测和访达通信测试 | 编译、单测和访达通信测试 |
+| `install` | `install/debug/DeskPilot.app` | `install/release/DeskPilot.app` |
+| `dmg` | 不提供 | 完整检查、安装和打包到 `build/release/` |
+| `clean` | 清理 Debug 编译产物 | 清理 Release 编译产物 |
+
+普通构建只更新对应配置的 App。选择 `CMake: Install` 或构建 `install` 目标才会更新项目内的安装副本。`dmg` 会自动执行 Release 安装。`clean` 保留安装副本、已生成的 DMG 和校验文件。以上操作都不会替换 `/Applications` 里的应用或主动注册访达扩展。
+
+### 命令行
+
 ```sh
-./build.sh
-./test-xpc.sh
-open build/DeskPilot.app
+# Debug，保留调试符号
+cmake --preset debug
+cmake --build --preset debug
+cmake --build --preset debug --target check
+cmake --install build/debug
+
+# Release，启用优化
+cmake --preset release
+cmake --build --preset release
+cmake --install build/release
 ```
+
+`cmake --install` 复制上次成功构建的应用。若想先编译再安装，可用 `cmake --build --preset debug --target install`。只想编译 App 时也可直接运行 `./build.sh`（默认 Release）或 `./build.sh debug`，无需 CMake。删除 `build/` 后重新执行对应的配置命令即可。
+
+### 制作本地 DMG
+
+```sh
+cmake --preset release
+cmake --build --preset release --target dmg
+```
+
+该目标依次完成 Release 构建、Swift 单测、只读访达通信测试和项目内安装，再从 `install/release/DeskPilot.app` 制作压缩镜像。镜像包含 DeskPilot 和指向「应用程序」的快捷方式。打包脚本会只读挂载镜像，核对主程序、访达扩展与 XPC 服务的签名、版本、架构和文件内容，然后弹出镜像。
+
+文件名来自实际版本、构建号和处理器架构，例如 `build/release/DeskPilot-0.4.8-16-macOS-arm64.dmg`。同目录的 `.dmg.sha256` 可用以下命令校验。
+
+```sh
+(cd build/release && shasum -a 256 -c DeskPilot-*.dmg.sha256)
+```
+
+镜像校验通过后才替换同名文件。制作过程使用仓库中的访达布局模板，不需要旧 DMG 或已安装的 App。安装包沿用本机签名，未经过 Apple 公证，构建过程不会上传安装包。
 
 ## 启动和切换
 
@@ -221,6 +262,7 @@ open build/DeskPilot.app
 - 访达增强需要在权限管理里点击访达扩展的「打开设置」，启用 DeskPilot。若 FinderOpenHere 仍在运行，两个扩展可能同时显示。访达扩展在主应用退出后也可能由系统加载。要停用菜单，请关闭访达增强开关或禁用扩展。
 - 在「权限管理」点击「打开设置」时，已有悬浮卡片会收起。请先在系统设置中完成解锁，需要时再点击「悬浮显示」。卡片不会接管键盘，拖放完成或取消后会自动收起。将图标拖到权限列表或「＋」打开的选取窗口，选择 DeskPilot 并打开开关。也可以点「在访达中显示」，或复制路径后在选取窗口按 ⇧⌘G 粘贴。
 - 在「访达增强」打开菜单项或分组的编辑窗口，用「菜单图标」选择系统图标或自定义图片。「打开应用」默认跟随目标应用的图标。手动选择的系统图标或图片优先，切换目标应用也会保留。系统图标支持输入完整的 SF Symbols 名称。自定义图片按比例缩放到 64 × 64 像素，保存在菜单配置和备份中。点击「恢复默认」并保存即可清除自定义选择，下次打开访达右键菜单时生效。
+- 使用系统图标时，在「图标背景」点选常用色，或点「自定义」旁的色块打开系统取色器。图案会根据底色自动切换为黑色或白色。更换系统图标会保留颜色，选「无背景」可单独去除底色。一级菜单、分组和子菜单分别设置，点击「保存」后生效。
 - 鼠标、缩放、媒体键及置顶默认关闭。使用鼠标处理或媒体键需要辅助功能权限。置顶需要录屏权限。切换前可先暂停原应用对应模块，防止重复处理。菜单栏可以选择前台应用、运行中的进程或本机应用包。鼠标和缩放规则按应用标识保存，置顶按进程筛选窗口。
 - 点击快捷面板「点选窗口」，移到任意应用窗口，蓝框点击置顶，橙框点击取消。也可以点悬浮镜像取消置顶。Esc 或右键退出选择。此模式不受当前应用筛选限制，「窗口列表」仍按应用筛选。
 - 置顶按源窗口的原始点尺寸和位置显示实时画面。首帧到达后，如辅助功能已授权且能唯一识别并移动该窗口，DeskPilot 将原窗暂移至显示器之外。支持移出屏幕的原窗可在屏幕外调整尺寸。若系统限制窗口位置，DeskPilot 会将原窗留在镜像下方。放大时先扩展镜像，缩小时先收缩原窗，按每帧的实际内容区域去除透明空白。应用的最小尺寸等限制仍然生效。缺少辅助功能权限或无法唯一定位原窗时仅跟随原窗。镜像支持鼠标穿透、透明度调节，不转发输入，不写入视频。
@@ -252,10 +294,10 @@ DeskFinder.appex 在展示菜单时只传递场景类型，点击动作后传递
 
 ## 验证
 
-- swift test 覆盖组合键注册逻辑、取消与恢复、菜单层级、上下文过滤、Shell 和 AppleScript 参数、同名保护、DOCX 压缩包、配置校验、DDC 校验和与平滑滚动。
-- ./test-xpc.sh 用独立沙盒进程读取菜单，不调用真实动作。
-- 已授权的本机构建可用 `open -W -n -g --stdout /dev/stdout build/DeskPilot.app --args --check-pin` 自测置顶。该模式只针对自建的测试窗口，检查浅色与深色外框、横竖缩放期间的透明区域、四边四角连续拖动、快速换向、应用最小尺寸、窗口覆盖、画面更新、鼠标穿透、三个窗口按钮和取消置顶后的位置恢复。
-- .github/workflows/macos.yml 在 macOS runner 上执行单测、签名构建、XPC 冒烟及 SwiftUI 页面渲染。需要在 GitHub 仓库中运行。
+- `swift test` 覆盖组合键注册逻辑、取消与恢复、菜单层级、上下文过滤、Shell 和 AppleScript 参数、同名保护、DOCX 压缩包、配置校验、DDC 校验和与平滑滚动。
+- `./test-xpc.sh` 使用已构建的 Release，`./test-xpc.sh debug` 使用 Debug。测试用独立沙盒进程读取菜单，不调用真实动作。
+- 已授权的本机构建可用 `open -W -n -g --stdout /dev/stdout build/release/DeskPilot.app --args --check-pin` 自测置顶。该模式只针对自建的测试窗口，检查浅色与深色外框、横竖缩放期间的透明区域、四边四角连续拖动、快速换向、应用最小尺寸、窗口覆盖、画面更新、鼠标穿透、三个窗口按钮和取消置顶后的位置恢复。
+- GitHub Actions 在 macOS 上分别验证 Debug 和 Release 的构建、临时签名、单测、访达通信和安装，并用 Release 渲染 SwiftUI 界面。云端不制作或发布 DMG。
 - 本机交互验收还需在系统授权后检查实际按键、真实访达菜单、多应用滚动与缩放、外接显示器、实时窗口镜像和重新登录。
 
 ## 设计文档与原型

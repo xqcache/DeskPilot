@@ -66,6 +66,8 @@ enum IconRenderer {
   }
 
   static func main() throws {
+    guard CommandLine.arguments.count == 2 else { throw CocoaError(.fileWriteInvalidFileName) }
+    let directory = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
     for points in [16, 32, 128, 256, 512] {
       for scale in [1, 2] {
         let n = points * scale
@@ -77,8 +79,7 @@ enum IconRenderer {
         draw(pixels: n)
         NSGraphicsContext.current = nil
         let suffix = scale == 1 ? "" : "@2x"
-        let url = URL(
-          fileURLWithPath: "build/DeskPilot.iconset/icon_\(points)x\(points)\(suffix).png")
+        let url = directory.appendingPathComponent("icon_\(points)x\(points)\(suffix).png")
         try rep.representation(using: .png, properties: [:])!.write(to: url)
       }
     }

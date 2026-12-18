@@ -43,7 +43,7 @@ struct Editor: View {
     return newItem ? "新增快捷键" : "编辑快捷键"
   }
   private var desiredHeight: CGFloat {
-    if item.group { return 304 }
+    if item.group { return 350 }
     if item.ext != nil { return 520 }
     switch editor.draft.kind {
     case .app: return finder ? 524 : editor.draft.needsCustom ? 605 : 462
@@ -163,6 +163,17 @@ struct Editor: View {
   @ViewBuilder var menuForm: some View {
     row("名称") { TextField("菜单名称", text: $editor.draft.name) }
     row("菜单图标") { MenuIconPicker(selection: $item.customIcon, draft: menuDraft) }
+    if menuDraft.usesSystemIcon {
+      row("图标背景") {
+        SymbolBackgroundPicker(
+          selection: Binding(
+            get: { item.customIcon?.background },
+            set: { color in
+              guard menuDraft.usesSystemIcon, color != item.customIcon?.background else { return }
+              item.customIcon = .symbol(menuDraft.icon, background: color)
+            }))
+      }
+    }
     if !item.group {
       row("所属菜单") {
         let groups = model.tree.entries.filter(\.group)

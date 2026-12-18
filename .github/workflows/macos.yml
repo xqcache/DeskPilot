@@ -10,19 +10,37 @@ jobs:
   native:
     runs-on: macos-latest
     timeout-minutes: 20
+    strategy:
+      matrix:
+        config: [debug, release]
+    env:
+      CONFIG: ${{ matrix.config }}
+      SIGN_IDENTITY: "-"
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - run: swift --version
-      - run: swift test
-      - run: SIGN_IDENTITY=- ./build.sh
-      - run: ./test-xpc.sh
-      - name: Verify native settings
+      - name: Check tools
         run: |
-          mkdir -p .build/preview
-          build/DeskPilot.app/Contents/MacOS/DeskPilot --render "$PWD/.build/preview"
-          test -s .build/preview/访达增强.png
-          test -s .build/preview/概览.png
-          codesign --verify --deep --strict build/DeskPilot.app
-          test -z "$(find build/DeskPilot.app -iname '*.html' -print)"
+          swift --version
+          cmake --version
+          command -v ninja >/dev/null || brew install ninja
+          ninja --version
+      - name: Build and test
+        run: |
+          cmake --preset "$CONFIG"
+          cmake --build --preset "$CONFIG" --target check
+          test ! -e "install/$CONFIG/DeskPilot.app"
+          cmake --install "build/$CONFIG"
+          diff -qr "build/$CONFIG/DeskPilot.app" "install/$CONFIG/DeskPilot.app"
+      - name: Verify native settings
+        if: matrix.config == 'release'
+        run: |
+          app="install/$CONFIG/DeskPilot.app"
+          preview="$PWD/build/$CONFIG/preview"
+          mkdir -p "$preview"
+          "$app/Contents/MacOS/DeskPilot" --render "$preview"
+          test -s "$preview/访达增强.png"
+          test -s "$preview/概览.png"
+          codesign --verify --deep --strict "$app"
+          test -z "$(find "$app" -iname '*.html' -print)"
