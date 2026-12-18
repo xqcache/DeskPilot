@@ -12,13 +12,16 @@ enum Page: String, CaseIterable, Identifiable {
   case zoom = "滚动来缩放"
   case display = "显示器"
   case pin = "窗口置顶"
+  case remote = "遥控器"
+  case status = "菜单栏增强"
   case general = "通用"
   case privacy = "权限管理"
   case about = "关于"
   var id: Self { self }
-  static let modules: [Self] = [.keys, .finder, .mouse, .zoom, .display, .pin]
+  static let modules: [Self] = [.keys, .finder, .mouse, .zoom, .display, .pin, .remote]
   var color: Color {
     switch self {
+    case .remote: return .indigo
     case .zoom: return .teal
     case .pin: return .pink
     case .mouse: return .purple
@@ -37,7 +40,9 @@ enum Page: String, CaseIterable, Identifiable {
     case .zoom: return "plus.magnifyingglass"
     case .display: return "display"
     case .pin: return "pin.fill"
+    case .remote: return "av.remote.fill"
     case .privacy: return "lock.shield"
+    case .status: return "menubar.rectangle"
     case .general: return "gearshape"
     case .about: return "info.circle"
     }
@@ -98,6 +103,16 @@ final class Model: ObservableObject {
     }
   }
   @Published private(set) var tree = MenuTree()
+  let statusController = StatusController()
+  var barPrefs: BarPreferences {
+    get { prefs.bar ?? BarPreferences() }
+    set { prefs.bar = newValue }
+  }
+  let remote = RemoteControl()
+  var remotePrefs: RemotePreferences {
+    get { prefs.remote ?? RemotePreferences() }
+    set { prefs.remote = newValue }
+  }
   let keys: Store
   let permissionPanel = PermissionPanel()
   let wheel = Wheel(), pins = Pins(), monitors = Monitors()
@@ -155,6 +170,7 @@ final class Model: ObservableObject {
   func refresh() {
     guard !smoke else { return }
     access = AXIsProcessTrusted()
+    if remotePrefs.enabled { remote.refresh() }
     if access { PinPlacement.recover(excluding: Set(pins.pinned.keys)) }
     screen = CGPreflightScreenCaptureAccess()
     extensionOn = finderRegistration.enabled(system: FIFinderSyncController.isExtensionEnabled)
@@ -175,6 +191,20 @@ final class Model: ObservableObject {
   }
   func apply(_ old: Preferences?) {
     if smoke { return }
+    if old?.bar != prefs.bar {
+      statusController.configure(barPrefs, model: self)
+      if var previous = old {
+        previous.bar = prefs.bar
+        if previous == prefs { return }
+      }
+    }
+    if old?.remote != prefs.remote {
+      remote.configure(remotePrefs, store: keys)
+      if var previous = old {
+        previous.remote = prefs.remote
+        if previous == prefs { return }
+      }
+    }
     keys.paused = !prefs.keys
     wheel.apply(prefs)
     if prefs.pin {
@@ -204,6 +234,7 @@ final class Model: ObservableObject {
     Binding(
       get: {
         switch p {
+        case .remote: return self.remotePrefs.enabled
         case .keys: return self.prefs.keys
         case .finder: return self.tree.enabled
         case .mouse: return self.prefs.mouse
@@ -215,6 +246,7 @@ final class Model: ObservableObject {
       },
       set: { v in
         switch p {
+        case .remote: self.remotePrefs.enabled = v
         case .keys: self.prefs.keys = v
         case .finder: self.commit { $0.enabled = v }
         case .mouse: self.prefs.mouse = v
@@ -405,6 +437,8 @@ private final class InactiveKeys: KeyRegistry {
   }
   func applicationWillTerminate(_ notification: Notification) {
     if model?.suspended != nil { model.toggleAll() }
+    model?.statusController.stop()
+    model?.remote.stop()
     model?.wheel.stop()
     model?.pins.stop()
     model?.monitors.reset()

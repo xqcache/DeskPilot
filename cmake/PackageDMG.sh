@@ -1,8 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 
-# The Release target calls this after check and install. Only copy the signed
-# application, never the rest of the installation or the build directory.
+# Copy only the signed application and the two optional driver packages.
 root="$(cd "$(dirname "$0")/.." && pwd)"
 app="$root/install/release/DeskPilot.app"
 out="$root/build/release"
@@ -56,6 +55,8 @@ verify_app() {
 verify_app "$app"
 mkdir "$payload" "$mountpoint"
 ditto "$app" "$payload/DeskPilot.app"
+mkdir "$payload/Optional"
+cp "$out/DeskPilotMic.pkg" "$out/Uninstall-DeskPilotMic.pkg" "$payload/Optional/"
 ln -s /Applications "$payload/Applications"
 cp "$layout" "$payload/.DS_Store"
 cp "$app/Contents/Resources/DeskPilot.icns" "$payload/.VolumeIcon.icns"
@@ -70,6 +71,7 @@ else
   hdiutil attach -quiet -readonly -nobrowse -noautoopen -mountpoint "$mountpoint" "$work/$file"
 fi
 [[ "$(readlink "$mountpoint/Applications")" == /Applications ]]
+for pkg in DeskPilotMic.pkg Uninstall-DeskPilotMic.pkg; do cmp "$out/$pkg" "$mountpoint/Optional/$pkg"; done
 cmp "$layout" "$mountpoint/.DS_Store"
 cmp "$payload/.VolumeIcon.icns" "$mountpoint/.VolumeIcon.icns"
 diff -qr "$app" "$mountpoint/DeskPilot.app"

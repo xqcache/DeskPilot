@@ -3,6 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
+    tags: ["v*"]
   pull_request:
 permissions:
   contents: read
@@ -42,5 +43,62 @@ jobs:
           "$app/Contents/MacOS/DeskPilot" --render "$preview"
           test -s "$preview/访达增强.png"
           test -s "$preview/概览.png"
+          for view in 菜单栏增强 Status-upload-download Status-cpuTemp Status-disk; do
+            test -s "$preview/$view.png"
+            test -s "$preview/$view-dark.png"
+          done
+          for tab in 0 1 2 3; do
+            test -s "$preview/Remote-$tab.png"
+            test -s "$preview/Remote-$tab-dark.png"
+          done
+          cmake --build --preset release --target pkg
+          lipo "$app/Contents/MacOS/DeskPilot" -verify_arch x86_64
+          lipo "$app/Contents/MacOS/DeskPilot" -verify_arch arm64
+          lipo "build/release/DeskPilotMic.driver/Contents/MacOS/DeskPilotMic" -verify_arch x86_64
+          lipo "build/release/DeskPilotMic.driver/Contents/MacOS/DeskPilotMic" -verify_arch arm64
           codesign --verify --deep --strict "$app"
           test -z "$(find "$app" -iname '*.html' -print)"
+      - name: Build and verify universal DMG
+        if: matrix.config == 'release' && github.ref_type == 'tag'
+        run: |
+          version=$(plutil -extract CFBundleShortVersionString raw Resources/Info.plist)
+          test "$GITHUB_REF_NAME" = "v$version"
+          cmake --build --preset release --target dmg
+          cd build/release
+          shasum -a 256 -c DeskPilot-*-macOS-universal.dmg.sha256
+      - uses: actions/upload-artifact@v4
+        if: matrix.config == 'release' && github.ref_type == 'tag'
+        with:
+          name: DeskPilot-DMG
+          path: |
+            build/release/DeskPilot-*-macOS-universal.dmg
+            build/release/DeskPilot-*-macOS-universal.dmg.sha256
+          if-no-files-found: error
+          compression-level: 0
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: native
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: DeskPilot-DMG
+      - name: Publish verified disk image
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum --check DeskPilot-*-macOS-universal.dmg.sha256
+          cat > notes.md <<'NOTES'
+          适用于 macOS 14 及以上的 Apple 芯片与 Intel Mac。
+
+          - 菜单栏增强支持双向网速、内存、CPU 和 GPU 占用及温度、系统盘剩余百分比，八项独立开关。点击可查看最近 60 秒趋势。
+          - 遥控器支持多套按键配置、应用例外和按住说话。小米遥控器的实机兼容性仍待验证。
+          - 可选虚拟麦克风安装包和卸载包位于镜像的 Optional 目录。
+
+          此版本由 GitHub Actions 构建，采用临时签名，未通过 Apple 公证。macOS 可能阻止打开。附 SHA-256 校验文件。
+          NOTES
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "DeskPilot $GITHUB_REF_NAME" --notes-file notes.md \
+            DeskPilot-*-macOS-universal.dmg DeskPilot-*-macOS-universal.dmg.sha256

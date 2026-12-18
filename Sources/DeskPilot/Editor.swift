@@ -31,12 +31,14 @@ struct Editor: View {
   @StateObject private var editor = RuleEditor()
   @State var item: MenuEntry
   let finder: Bool
+  var remoteSave: ((Rule) -> Void)? = nil
   @Environment(\.dismiss) var dismiss
   @State private var warning = ""
   @State private var monitor: Any?
   @State private var active = false
   @State private var scenario = SceneKind.background
   private var title: String {
+    if remoteSave != nil { return "遥控器动作" }
     let newItem = item.name.trimmed.isEmpty
     if item.group { return newItem ? "新建菜单分组" : "编辑菜单分组" }
     if finder { return newItem ? "添加菜单项" : "编辑菜单项" }
@@ -55,16 +57,24 @@ struct Editor: View {
   var body: some View {
     VStack(spacing: 0) {
       HStack(spacing: 13) {
-        PageIcon(page: finder ? .finder : .keys, size: 30)
+        PageIcon(page: remoteSave != nil ? .remote : finder ? .finder : .keys, size: 30)
         Text(title).font(.system(size: 18, weight: .semibold))
         Spacer()
-        Text("启用").font(.system(size: 13)).foregroundStyle(Color.quiet)
-        Toggle("启用", isOn: $editor.draft.enabled).toggleStyle(PilotSwitch(small: true))
+        if remoteSave == nil {
+          Text("启用").font(.system(size: 13)).foregroundStyle(Color.quiet)
+          Toggle("启用", isOn: $editor.draft.enabled).toggleStyle(PilotSwitch(small: true))
+        }
       }.frame(height: 72).padding(.horizontal, 30)
       Hairline()
       ScrollView {
         VStack(alignment: .leading, spacing: finder ? 12 : 15) {
-          if finder { menuForm } else { general }
+          if finder {
+            menuForm
+          } else if remoteSave != nil {
+            row("名称") { TextField("动作名称", text: $editor.draft.name) }
+          } else {
+            general
+          }
           if !item.group && item.ext == nil { actions }
         }.padding(.horizontal, 30).padding(.vertical, 20)
           .textFieldStyle(.roundedBorder).controlSize(.large).buttonStyle(Pill())
@@ -238,6 +248,21 @@ struct Editor: View {
   func save() {
     stopRecording()
     editor.draft.name = editor.draft.name.trimmed
+    if let remoteSave {
+      guard !editor.draft.name.isEmpty else {
+        warning = "请输入动作名称。"
+        return
+      }
+      if let problem = editor.draft.problem {
+        warning = problem
+        return
+      }
+      editor.draft.enabled = true
+      editor.draft.combo = nil
+      remoteSave(editor.draft)
+      dismiss()
+      return
+    }
     if finder {
       item.rule = editor.draft
       item.enabled = item.rule.enabled

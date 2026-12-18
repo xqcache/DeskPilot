@@ -4,6 +4,7 @@ import SwiftUI
 struct ProjectLinks: View {
   static let repositories = [
     "MonitorControl/MonitorControl", "alphaArgon/ScrollToZoom", "Caldis/Mos", "lihaoyun6/Topit",
+    "HD838A/remote-mic-app",
   ].map { URL(string: "https://github.com/\($0)")! }
 
   var body: some View {
@@ -11,7 +12,7 @@ struct ProjectLinks: View {
       ForEach(Self.repositories, id: \.self) { url in
         Link(destination: url) {
           HStack(spacing: 4) {
-            Text(url.lastPathComponent)
+            Text(url.lastPathComponent == "remote-mic-app" ? "SayAll" : url.lastPathComponent)
             Image(systemName: "arrow.up.right").font(.system(size: 10, weight: .semibold))
               .accessibilityHidden(true)
           }
@@ -51,6 +52,12 @@ struct Root: View {
             HStack {
               Text(page.rawValue).font(.system(size: 25, weight: .bold))
               Spacer()
+              if page == .status {
+                Text("刷新间隔").font(.system(size: 13)).foregroundStyle(Color.quiet)
+                Picker("刷新间隔", selection: $model.barPrefs.interval) {
+                  ForEach([1, 2, 5], id: \.self) { Text("\($0) 秒").tag($0) }
+                }.pickerStyle(.segmented).labelsHidden().frame(width: 174)
+              }
               if Page.modules.contains(page), !editingDefaults {
                 let binding = model.enabled(page)
                 Text(binding.wrappedValue ? "已启用" : "已关闭").foregroundStyle(Color.quiet).font(
@@ -62,7 +69,9 @@ struct Root: View {
               Text(model.message).foregroundStyle(.orange).padding(.vertical, 8).textSelection(
                 .enabled)
             }
-            if !model.smoke, !editingDefaults, let issue = problem(page) { warning(issue).padding(.vertical, 8) }
+            if !model.smoke, !editingDefaults, let issue = problem(page) {
+              warning(issue).padding(.vertical, 8)
+            }
             content
           }.frame(maxWidth: 850, alignment: .leading).padding(.horizontal, 34).padding(.bottom, 25)
             .frame(maxWidth: .infinity)
@@ -125,7 +134,7 @@ struct Root: View {
       if !heading.isEmpty && !found.isEmpty {
         Text(heading).font(.system(size: 12, weight: .medium)).foregroundStyle(Color.quiet).padding(
           .leading, 14
-        ).padding(.top, 12).padding(.bottom, 3)
+        ).padding(.top, 7).padding(.bottom, 2)
       }
       ForEach(found) { p in
         Button {
@@ -140,7 +149,7 @@ struct Root: View {
             {
               Circle().fill(.orange).frame(width: 7, height: 7)
             }
-          }.padding(.horizontal, 12).frame(height: 38).contentShape(Rectangle())
+          }.padding(.horizontal, 12).frame(height: 32).contentShape(Rectangle())
             .background {
               if page == p {
                 RoundedRectangle(cornerRadius: 12).fill(Color.paper).shadow(
@@ -156,7 +165,7 @@ struct Root: View {
       HStack(spacing: 7) {
         AppMark(size: 44)
         Text("DeskPilot").font(.system(size: 18, weight: .bold))
-      }.padding(.leading, 2).padding(.top, 55)
+      }.padding(.leading, 2).padding(.top, 49)
       HStack(spacing: 8) {
         Image(systemName: "magnifyingglass").foregroundStyle(Color.quiet)
         TextField("搜索设置", text: $query).textFieldStyle(.plain)
@@ -169,12 +178,12 @@ struct Root: View {
         }
       }.font(.system(size: 13)).padding(.horizontal, 11).frame(height: 32).background(
         Color.textInk.opacity(0.065), in: RoundedRectangle(cornerRadius: 10)
-      ).padding(.vertical, 15)
+      ).padding(.vertical, 12)
       ScrollView {
         VStack(alignment: .leading, spacing: 4) {
           section([.home])
           section(Page.modules, "功能")
-          section([.general, .privacy, .about], "系统")
+          section([.status, .general, .privacy, .about], "系统")
           if !query.isEmpty
             && !Page.allCases.contains(where: {
               ($0.rawValue + " " + $0.symbol + " " + keywords($0)).localizedCaseInsensitiveContains(
@@ -214,6 +223,8 @@ struct Root: View {
     case .mouse, .zoom: MouseSettings(model: model, zoom: page == .zoom)
     case .display: DisplaySettings(model: model, monitors: monitors, permissions: { go(.privacy) })
     case .pin: PinSettings(model: model, pins: pins, permissions: { go(.privacy) })
+    case .remote: RemoteSettings(model: model, remote: model.remote)
+    case .status: BarSettings(model: model, feed: model.statusController)
     case .general: general
     case .privacy: privacy
     case .about: about
@@ -222,7 +233,7 @@ struct Root: View {
   var overview: some View {
     VStack(alignment: .leading, spacing: 0) {
       ZStack(alignment: .leading) {
-        Art("Flight").frame(height: 142)
+        Art("Flight").frame(height: 118)
         VStack(alignment: .leading, spacing: 12) {
           Text("DeskPilot").font(.system(size: 24, weight: .bold))
           HStack {
@@ -250,7 +261,7 @@ struct Root: View {
         ) { model.toggleAll() }.buttonStyle(Pill(small: true))
       }.frame(height: 64)
       LazyVGrid(columns: [GridItem(.flexible(), spacing: 16), GridItem(.flexible())], spacing: 14) {
-        ForEach(Page.modules) { p in
+        ForEach(Page.modules.filter { $0 != .remote }) { p in
           Box(inset: 18) {
             HStack(spacing: 12) {
               Button {
@@ -270,10 +281,12 @@ struct Root: View {
                 }.frame(maxHeight: .infinity).contentShape(Rectangle())
               }.buttonStyle(.plain)
               Toggle(p.rawValue, isOn: model.enabled(p)).toggleStyle(PilotSwitch(small: true))
-            }.frame(height: 102)
+            }.frame(height: 84)
           }
         }
       }
+      RemoteOverview(remote: model.remote, enabled: model.enabled(.remote)) { go(.remote) }.padding(
+        .top, 14)
       if !model.smoke, let issue = Page.modules.compactMap(problem).first {
         warning(issue).padding(.top, 12)
       }
@@ -332,6 +345,13 @@ struct Root: View {
         permission(
           "辅助功能", "滚轮、侧键、媒体键、置顶时隐藏原窗和新文件重命名", "Accessibility", model.access, "accessibility", .blue,
           "隐私与安全性 › 辅助功能")
+        permission(
+          "蓝牙", "连接小米遥控器，接收语音和设备状态", "Bluetooth", model.smoke ? true : RemoteControl.bluetooth,
+          "antenna.radiowaves.left.and.right", .indigo, "隐私与安全性 › 蓝牙")
+        permission(
+          "输入监控", "识别小米遥控器的实体按键", "ListenEvent",
+          model.smoke ? false : CGPreflightListenEventAccess(), "keyboard", .orange, "隐私与安全性 › 输入监控"
+        )
         permission(
           "屏幕录制", "置顶窗口需要读取画面，无需开启「仅系统录音」", "ScreenCapture", model.screen,
           "rectangle.inset.filled.and.person.filled", .orange, "隐私与安全性 › 屏幕与系统音频录制")
@@ -426,11 +446,13 @@ struct Root: View {
   func keywords(_ page: Page) -> String {
     switch page {
     case .finder: return "Finder 分组 AppleScript 右键 创建文件 后缀名 扩展名 文件关联 默认打开方式 默认应用"
+    case .remote: return "小米 蓝牙 语音 麦克风 无线麦 按键映射 微信输入法"
     case .keys: return "Shell AppleScript 录制"
     case .pin: return "Topit 悬浮"
     case .display: return "MonitorControl 亮度 音量"
     case .mouse: return "Mos 平滑 滚轮"
     case .zoom: return "Scroll to Zoom"
+    case .status: return "监控 菜单栏 网速 上传 下载 CPU GPU 温度 内存 系统盘 硬盘 剩余空间"
     case .general: return "登录 主题 导出 备份 恢复"
     default: return "DeskPilot"
     }
@@ -453,6 +475,9 @@ struct Root: View {
   func problem(_ p: Page) -> String? {
     guard model.enabled(p).wrappedValue else { return nil }
     switch p {
+    case .remote
+    where !model.access || !CGPreflightListenEventAccess() || RemoteControl.bluetooth == false:
+      return "遥控器需要蓝牙、输入监控和辅助功能权限"
     case .finder: return model.finderProblem
     case .pin where !model.screen: return "窗口置顶需要录屏权限"
     case .pin where !model.access: return "隐藏原窗口需要辅助功能权限，当前仅支持在原位置同步置顶"

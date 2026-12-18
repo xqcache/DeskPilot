@@ -36,6 +36,8 @@ enum SideAction: String, CaseIterable, Codable {
   case pass = "无操作"
 }
 struct Preferences: Codable, Equatable {
+  var bar: BarPreferences?
+  var remote: RemotePreferences?
   var mouse = false, zoom = false, keys = true, pin = false, display = true
   var smooth = true, reverse = false, horizontal = false, vertical = true
   var speed = 52.0, duration = 190.0

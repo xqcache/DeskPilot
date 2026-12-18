@@ -35,7 +35,7 @@ add_custom_command(OUTPUT "${app}"
     WORKING_DIRECTORY "${src}" VERBATIM USES_TERMINAL)
 add_custom_target(DeskPilot ALL DEPENDS "${app}" SOURCES ${inputs})
 set_property(DIRECTORY APPEND PROPERTY ADDITIONAL_CLEAN_FILES
-    "${app}" "${out}/swiftpm" "${out}/symbols")
+    "${app}" "${out}/swiftpm" "${out}/symbols" "${out}/universal")
 
 enable_testing()
 add_test(NAME SwiftTests
@@ -49,6 +49,7 @@ add_custom_target(check
     DEPENDS DeskPilot USES_TERMINAL VERBATIM
     SOURCES test-xpc.sh Finder/Probe.swift)
 
+add_subdirectory(Drivers/DeskPilotMic)
 configure_file(cmake/Install.cmake "${out}/InstallDeskPilot.cmake" @ONLY)
 install(SCRIPT "${out}/InstallDeskPilot.cmake")
 
@@ -56,6 +57,6 @@ if(config STREQUAL "release")
     add_custom_target(dmg
         COMMAND "${CMAKE_COMMAND}" --install "${out}"
         COMMAND /bin/bash "${src}/cmake/PackageDMG.sh"
-        DEPENDS check USES_TERMINAL VERBATIM
+        DEPENDS check pkg USES_TERMINAL VERBATIM
         SOURCES cmake/PackageDMG.sh cmake/DMGLayout.dat cmake/Install.cmake)
 endif()

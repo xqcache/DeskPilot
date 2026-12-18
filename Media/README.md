@@ -21,6 +21,17 @@ python3 Media/Promo/Source/book.py
 (cd Media/Promo && shasum -a 256 PNG/*.png DeskPilot-Review.pdf > SHA256SUMS)
 ```
 
+## 0.4.9 原生界面预览
+
+[91 张原生截图](Native-0.4.9)包含菜单栏增强、指标详情、遥控器配置及其他设置页。使用示例配置和模拟读数。可在项目根目录重新渲染，仅复制 PNG，不提交渲染目录内的配置文件。
+
+```sh
+mkdir -p .build/preview
+build/release/DeskPilot.app/Contents/MacOS/DeskPilot --render "$PWD/.build/preview"
+cp .build/preview/*.png Media/Native-0.4.9/
+bash Media/Guide/Source/thumbnails.sh
+```
+
 ## 0.4.0 原生界面预览
 
 Native-0.4.0 归档开发期间用独立示例配置渲染的原生窗口，包括浅色、深色、快捷面板和编辑器。保留的预览早于本轮访达诊断和置顶恢复调整。实际系统授权、选窗和置顶动作请以实机录制为准。

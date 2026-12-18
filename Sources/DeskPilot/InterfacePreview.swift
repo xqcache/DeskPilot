@@ -27,10 +27,24 @@ extension Pilot {
     let w = makeWindow()
     window = w
     let m = model!
+    m.barPrefs.enabled = Set(Metric.allCases)
+    m.statusController.preview(.example)
     m.prefs.mouse = true
     m.prefs.zoom = true
     m.prefs.pin = true
     m.prefs.side = true
+    m.remotePrefs.enabled = true
+    let demo = RemoteDevice(id: UUID(), name: "Xiaomi Bluetooth Remote 2 Pro")
+    m.remote.active = demo
+    m.remote.saved = [demo, RemoteDevice(id: UUID(), name: "Xiaomi Bluetooth Remote 2")]
+    m.remote.keyStatus = "已接入"
+    m.remote.keysReady = true
+    m.remote.status = "已连接"
+    m.remote.battery = 86
+    m.remote.devices = [LoopDevice(id: LoopDevice.own, name: "DeskPilot Mic", device: 0)]
+    m.remotePrefs.addProfile("演示")
+    m.remotePrefs.addProfile("影音")
+    m.remotePrefs.bindings.apps["com.apple.Safari"] = [:]
     m.prefs.exceptions = ["com.apple.Preview", "com.apple.Notes"]
     m.front = TargetApp("com.apple.Safari")
     m.screen = true
@@ -68,12 +82,37 @@ extension Pilot {
     var shots: [(String, () -> NSWindow)] = []
     for dark in [false, true] {
       let suffix = dark ? "-dark" : ""
+      for group in m.barPrefs.groups + [[Metric.upload], [Metric.download]] {
+        shots.append(
+          (
+            "Status-" + StatusController.key(group) + suffix,
+            {
+              self.previewWindow(
+                AnyView(
+                  MetricPopover(feed: m.statusController, group: group, interval: 2, open: {})),
+                dark: dark)
+            }
+          ))
+      }
+      for i in 0...3 {
+        shots.append(
+          (
+            "Remote-\(i)" + suffix,
+            {
+              w.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+              m.page = .remote
+              m.remote.tab = i
+              return w
+            }
+          ))
+      }
       for page in Page.allCases {
         shots.append(
           (
             page.rawValue + suffix,
             {
               w.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+              m.remote.tab = 0
               m.page = page
               return w
             }

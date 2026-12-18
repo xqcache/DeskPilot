@@ -1,0 +1,10 @@
+#!/bin/sh
+set -eu
+# Only uninstall our own HAL bundle on the current startup volume.
+[ "$3" = "/" ] || exit 1
+bundle=/Library/Audio/Plug-Ins/HAL/DeskPilotMic.driver
+[ -d "$bundle" ] || exit 0
+[ ! -L "$bundle" ] && [ "$(cd "$bundle" && pwd -P)" = "$bundle" ] || exit 1
+[ "$(/usr/bin/plutil -extract CFBundleIdentifier raw "$bundle/Contents/Info.plist")" = "local.xqliang.DeskPilot.Mic" ] || exit 1
+/bin/rm -rf "$bundle"
+/usr/sbin/pkgutil --forget local.xqliang.DeskPilot.Mic.pkg || true

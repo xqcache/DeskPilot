@@ -49,6 +49,11 @@ ext="$app/Contents/PlugIns/DeskFinder.appex"
 xpc="$ext/Contents/XPCServices/Launcher.xpc"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$ext/Contents/MacOS" "$xpc/Contents/MacOS"
 swift_args=(--configuration "$config" --scratch-path "$build/swiftpm")
+archs=("$(uname -m)")
+if [[ "$config" == release ]]; then
+  archs=(arm64 x86_64)
+  swift_args=(--configuration release --scratch-path "$build/universal" --arch arm64 --arch x86_64)
+fi
 swift build "${swift_args[@]}" --product DeskPilot
 bin="$(swift build "${swift_args[@]}" --show-bin-path)"
 cp "$bin/DeskPilot" "$app/Contents/MacOS/"
@@ -59,15 +64,21 @@ cp -R Resources/Artwork "$app/Contents/Resources/"
 cp -R Resources/Notices "$app/Contents/Resources/"
 cp LICENSE "$app/Contents/Resources/Notices/DeskPilot.txt"
 # Keep swiftc-generated debug symbols outside the signed plug-in bundles.
-swiftc "${flags[@]}" -parse-as-library -application-extension -Xlinker -e -Xlinker _NSExtensionMain \
-  Finder/{Bridge,Extension}.swift Sources/DeskPilot/{MenuIcon,SceneKind}.swift -o "$stage/DeskFinder"
-swiftc "${flags[@]}" -parse-as-library Finder/{Bridge,Service}.swift \
-  Sources/DeskPilot/{Rule,Runner,Menus,MenuIcon,SceneKind,FinderReveal}.swift -o "$stage/Launcher"
+for arch in "${archs[@]}"; do
+  mkdir "$stage/$arch"
+  swiftc -target "$arch-apple-macosx14.0" "${flags[@]}" -parse-as-library -application-extension -Xlinker -e -Xlinker _NSExtensionMain \
+    Finder/{Bridge,Extension}.swift Sources/DeskPilot/{MenuIcon,SceneKind}.swift -o "$stage/$arch/DeskFinder"
+  swiftc -target "$arch-apple-macosx14.0" "${flags[@]}" -parse-as-library Finder/{Bridge,Service}.swift \
+    Sources/DeskPilot/{Rule,Runner,Menus,MenuIcon,SceneKind,FinderReveal}.swift -o "$stage/$arch/Launcher"
+done
+for part in DeskFinder Launcher; do
+  lipo -create "$stage"/*/"$part" -output "$stage/$part"
+done
 mv "$stage/DeskFinder" "$ext/Contents/MacOS/"
 mv "$stage/Launcher" "$xpc/Contents/MacOS/"
 if [[ "$config" == debug ]]; then
   mkdir -p "$build/symbols"
-  for symbols in "$stage"/*.dSYM; do
+  for symbols in "$stage"/*/*.dSYM; do
     if [[ -d "$symbols" ]]; then ditto "$symbols" "$build/symbols/$(basename "$symbols")"; fi
   done
 fi

@@ -11,7 +11,8 @@ struct Archive: Codable {
     // v1 was the complete DeskPilot archive before it had an application tag.
     guard (version == 1 && application == nil) || (version == 2 && application == "DeskPilot")
     else { throw Issue("请选择 DeskPilot 导出的备份。") }
-    guard rules.count < 1000, tree.entries.count < 1000,
+    guard prefs.bar?.valid != false, prefs.remote?.restorable != false, rules.count < 1000,
+      tree.entries.count < 1000,
       Set(rules.map(\.id)).count == rules.count,
       Set(tree.entries.map(\.id)).count == tree.entries.count,
       (0...10).contains(prefs.dead), (0.5...5).contains(prefs.rate),

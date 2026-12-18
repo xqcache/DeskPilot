@@ -43,7 +43,9 @@ struct Quick: View {
     PinRows(model: model, pins: pins, filtered: true).rows
   }
   private var hasWarning: Bool {
-    (model.prefs.pin && (!model.screen || !model.access))
+    (model.remotePrefs.enabled && !model.smoke
+      && (!model.access || !CGPreflightListenEventAccess() || RemoteControl.bluetooth == false))
+      || (model.prefs.pin && (!model.screen || !model.access))
       || (model.tree.enabled && model.finderProblem != nil)
       || ((model.prefs.mouse || model.prefs.zoom || (model.prefs.display && model.prefs.media))
         && !model.access)
@@ -64,6 +66,9 @@ struct Quick: View {
         }
       }
       if model.prefs.display, let display { monitor(display) }
+      if model.remotePrefs.enabled {
+        QuickCard { RemoteQuick(model: model, remote: model.remote) }
+      }
       HStack {
         Text("全局开关").font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
         Spacer()
@@ -91,6 +96,10 @@ struct Quick: View {
           GridRow {
             module(.display)
             module(.pin)
+          }
+          GridRow {
+            module(.remote)
+            Color.clear.frame(height: 1)
           }
         }
       }

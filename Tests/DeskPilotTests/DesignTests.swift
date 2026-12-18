@@ -40,6 +40,7 @@ final class DesignTests: XCTestCase {
         "https://github.com/MonitorControl/MonitorControl",
         "https://github.com/alphaArgon/ScrollToZoom",
         "https://github.com/Caldis/Mos", "https://github.com/lihaoyun6/Topit",
+        "https://github.com/HD838A/remote-mic-app",
       ])
     let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
       .deletingLastPathComponent().deletingLastPathComponent()
