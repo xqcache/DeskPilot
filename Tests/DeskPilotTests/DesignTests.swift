@@ -1,4 +1,5 @@
 import AppKit
+import ScreenCaptureKit
 import XCTest
 
 @testable import DeskPilot
@@ -73,6 +74,57 @@ final class DesignTests: XCTestCase {
     XCTAssertEqual(FinderRegistration.parse("", expected: url), .missing)
     XCTAssertEqual(FinderRegistration.parse("nonstandard output", expected: url), .unknown)
     XCTAssertTrue(FinderRegistration.unknown.enabled(system: true))
+  }
+  func testFinderRegistrationRecovery() {
+    let url = URL(fileURLWithPath: "/Applications/Desk Pilot.app/Contents/PlugIns/DeskFinder.appex")
+    let missing = "  (no matches)\n"
+    let current =
+      "    \(FinderRegistration.identifier)(0.4.9)\tUUID\t2026-12-18 13:41:40 +0000\t\(url.path)\n (1 plug-in)\n"
+    let other = current.replacingOccurrences(of: "/Applications/", with: "/Other/")
+    func check(
+      _ reports: [String?], _ expected: FinderRegistration, adds: Int = 0,
+      manual: Bool = false, repair: Bool = true, file: StaticString = #filePath, line: UInt = #line
+    ) {
+      var queue = reports
+      var added = 0
+      let result = FinderRegistration.resolve(
+        expected: url, register: manual, repairMissing: repair,
+        run: { args in
+          if args == ["-a", url.path] {
+            added += 1
+            return ""
+          }
+          XCTAssertEqual(args, ["-m", "-v", "-i", FinderRegistration.identifier])
+          guard !queue.isEmpty else {
+            XCTFail("Unexpected query")
+            return nil
+          }
+          return queue.removeFirst()
+        }, pause: {})
+      XCTAssertEqual(result, expected, file: file, line: line)
+      XCTAssertEqual(added, adds, file: file, line: line)
+      XCTAssertTrue(queue.isEmpty, file: file, line: line)
+    }
+    check([missing, "+" + current], .current(true))
+    check([missing, missing, missing, "+" + current], .current(true), adds: 1)
+    check([missing, missing, "-" + current], .current(false), adds: 1)
+    check([missing, missing], .missing, repair: false)
+    check([nil, nil], .unknown)
+    check([current], .current(nil))
+    check(["-" + current], .current(false))
+    check([other, other], .otherCopy)
+    check(["+" + current], .current(true), adds: 1, manual: true)
+  }
+  func testCaptureDenialAndRecheck() {
+    let pins = Pins()
+    pins.captureFailed(NSError(domain: "unrelated", code: -3801))
+    XCTAssertFalse(pins.captureDenied)
+    pins.captureFailed(NSError(domain: SCStreamErrorDomain, code: -3801))
+    XCTAssertTrue(pins.captureDenied)
+    XCTAssertTrue(pins.issue.contains("屏幕录制"))
+    pins.captureSucceeded()
+    XCTAssertFalse(pins.captureDenied)
+    XCTAssertEqual(pins.issue, "")
   }
   func testRestoreWhenDisplayWasUnplugged() {
     let screen = CGRect(x: 0, y: 0, width: 1280, height: 720)

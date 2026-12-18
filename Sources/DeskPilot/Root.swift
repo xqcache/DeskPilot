@@ -106,8 +106,15 @@ struct Root: View {
       Button {
         model.prefs.theme = scheme == .dark ? "浅色" : "深色"
       } label: {
-        Image(systemName: "circle.lefthalf.filled").frame(width: 22, height: 26)
-      }.help("切换浅色或深色外观")
+        Image(systemName: scheme == .dark ? "moon.fill" : "sun.max.fill")
+          .font(.system(size: 16, weight: .medium))
+          .foregroundStyle(
+            scheme == .dark ? Color.white : Color(red: 0.80, green: 0.39, blue: 0.02)
+          )
+          .frame(width: 24, height: 26).contentShape(Rectangle())
+      }.buttonStyle(.plain).focusEffectDisabled()
+        .accessibilityLabel(scheme == .dark ? "切换到浅色外观" : "切换到深色外观")
+        .help(scheme == .dark ? "切换到浅色外观" : "切换到深色外观")
       Button("快捷面板", systemImage: "switch.2") {
         model.refresh()
         quick.toggle()
@@ -183,7 +190,7 @@ struct Root: View {
         VStack(alignment: .leading, spacing: 4) {
           section([.home])
           section(Page.modules, "功能")
-          section([.status, .general, .privacy, .about], "系统")
+          section([.status, .energy, .general, .privacy, .about], "系统")
           if !query.isEmpty
             && !Page.allCases.contains(where: {
               ($0.rawValue + " " + $0.symbol + " " + keywords($0)).localizedCaseInsensitiveContains(
@@ -224,6 +231,7 @@ struct Root: View {
     case .display: DisplaySettings(model: model, monitors: monitors, permissions: { go(.privacy) })
     case .pin: PinSettings(model: model, pins: pins, permissions: { go(.privacy) })
     case .remote: RemoteSettings(model: model, remote: model.remote)
+    case .energy: EnergySettings(model: model, feed: model.statusController)
     case .status: BarSettings(model: model, feed: model.statusController)
     case .general: general
     case .privacy: privacy
@@ -353,7 +361,10 @@ struct Root: View {
           model.smoke ? false : CGPreflightListenEventAccess(), "keyboard", .orange, "隐私与安全性 › 输入监控"
         )
         permission(
-          "屏幕录制", "置顶窗口需要读取画面，无需开启「仅系统录音」", "ScreenCapture", model.screen,
+          "屏幕录制",
+          pins.captureDenied && model.screenPreflight
+            ? "系统拒绝捕捉窗口。若已开启，请退出并重新打开 DeskPilot，再点「重新检查」。"
+            : "置顶窗口需要读取画面，无需开启「仅系统录音」", "ScreenCapture", model.screen,
           "rectangle.inset.filled.and.person.filled", .orange, "隐私与安全性 › 屏幕与系统音频录制")
         permission(
           "访达扩展", model.smoke ? "在访达右键菜单中显示自定义动作" : model.finderNote, "Finder", model.extensionOn,
@@ -410,13 +421,25 @@ struct Root: View {
       let tone: Color = allowed == true ? .green : allowed == false ? .orange : .quiet
       HStack(spacing: 7) {
         if allowed != nil { Circle().fill(tone).frame(width: 7, height: 7) }
-        Text(
-          pane == "Finder" && model.finderRegistration.problem != nil
-            ? "需注册" : allowed == true ? "已开启" : allowed == false ? "待开启" : "按需授权")
+        if pane == "ScreenCapture", pins.captureDenied, model.screenPreflight {
+          Text("捕捉受限")
+        } else if pane == "Finder", model.finderUnconfirmed {
+          Text(model.finderBusy ? "检查中" : "未确认")
+        } else if pane == "Finder", model.finderRegistration.problem != nil {
+          Text("需注册")
+        } else {
+          Text(allowed == true ? "已开启" : allowed == false ? "待开启" : "按需授权")
+        }
       }.foregroundStyle(tone).font(.system(size: 13, weight: .medium)).fixedSize()
-      Button("打开设置", systemImage: "arrow.up.right") { model.settings(pane) }.buttonStyle(
-        Pill(primary: allowed == false, small: true)
-      ).help(path)
+      if pane == "Finder" && (model.finderRegistration.problem != nil || model.finderUnconfirmed) {
+        Button(model.finderUnconfirmed ? "重新检查" : "重新注册", systemImage: "arrow.clockwise") {
+          model.refreshFinder(register: !model.finderUnconfirmed)
+        }.buttonStyle(Pill(primary: true, small: true)).disabled(model.finderBusy)
+      } else {
+        Button("打开设置", systemImage: "arrow.up.right") { model.settings(pane) }.buttonStyle(
+          Pill(primary: allowed == false, small: true)
+        ).disabled(pane == "Finder" && model.finderBusy).help(path)
+      }
     }.padding(.horizontal, 12).frame(minHeight: 63).background(
       allowed == false ? Color.orange.opacity(0.06) : .clear, in: RoundedRectangle(cornerRadius: 12)
     ).padding(.vertical, 5).help(path)
@@ -452,7 +475,8 @@ struct Root: View {
     case .display: return "MonitorControl 亮度 音量"
     case .mouse: return "Mos 平滑 滚轮"
     case .zoom: return "Scroll to Zoom"
-    case .status: return "监控 菜单栏 网速 上传 下载 CPU GPU 温度 内存 系统盘 硬盘 剩余空间"
+    case .energy: return "用电 功率 功耗 电价 电费 统计 峰谷 能耗"
+    case .status: return "功率 电费 监控 菜单栏 网速 上传 下载 CPU GPU 温度 内存 系统盘 硬盘 剩余空间"
     case .general: return "登录 主题 导出 备份 恢复"
     default: return "DeskPilot"
     }
@@ -479,7 +503,7 @@ struct Root: View {
     where !model.access || !CGPreflightListenEventAccess() || RemoteControl.bluetooth == false:
       return "遥控器需要蓝牙、输入监控和辅助功能权限"
     case .finder: return model.finderProblem
-    case .pin where !model.screen: return "窗口置顶需要录屏权限"
+    case .pin where !model.screen: return pins.captureDenied ? "屏幕捕捉受限，请检查权限" : "窗口置顶需要录屏权限"
     case .pin where !model.access: return "隐藏原窗口需要辅助功能权限，当前仅支持在原位置同步置顶"
     case .mouse, .zoom:
       return !model.access

@@ -5,6 +5,17 @@ import IOKit.hid
 struct RemoteDevice: Identifiable, Codable, Equatable {
   let id: UUID
   var name: String
+  var modelNumber: String?
+  static func normalizedModel(_ value: String?) -> String? {
+    guard
+      let model = value?.trimmingCharacters(
+        in: CharacterSet.whitespacesAndNewlines.union(.controlCharacters)
+      ).uppercased(),
+      !model.isEmpty, model.count <= 32
+    else { return nil }
+    return model
+  }
+  var usesRC003Artwork: Bool { model == "RC003" }
   static func matches(_ name: String) -> Bool {
     [
       "mi rc", "xiaomi bluetooth remote 2", "xiaomi bluetooth remote 2 pro", "小米蓝牙语音遥控器",
@@ -19,6 +30,7 @@ struct RemoteDevice: Identifiable, Codable, Equatable {
     }
   }
   var model: String? {
+    if let reported = Self.normalizedModel(modelNumber) { return reported }
     switch name.trimmed.lowercased() {
     case "rc003", "xiaomi bluetooth remote 2 pro", "小米蓝牙遥控器 2 pro": return "RC003"
     case "rc001", "xiaomi bluetooth remote 2", "小米蓝牙遥控器 2": return "RC001"
@@ -30,19 +42,55 @@ struct RemoteDevice: Identifiable, Codable, Equatable {
   }
 }
 
-// Only the Xiaomi remote's keyboard collection. Do not listen to general keyboard events.
+// HID reports are limited to the Xiaomi remote keyboard collection.
 final class RemoteHID {
   private var manager: IOHIDManager?
   var report: (Set<RemoteKey>) -> Void = { _ in }
   var changed: (String, Bool) -> Void = { _, _ in }
   private var devices = Set<UInt64>()
+  private var exclusiveIDs = Set<UInt64>()
+  private let filterKeys = RemoteKeyFilter()
+  private var heldUsages = Set<UInt8>()
+  var testing = false
+  var clearsInput: (RemoteKey) -> Bool = { _ in false }
+  var modelRead: (String) -> Void = { _ in }
+  var canTest: Bool { seized || filterKeys.available }
+  private var preferExclusive = false
+  var seized: Bool { devices.count == 1 && devices == exclusiveIDs }
   private func update(_ device: IOHIDDevice, added: Bool) {
     let service = IOHIDDeviceGetService(device)
     var id: UInt64 = 0
     guard IORegistryEntryGetRegistryEntryID(service, &id) == KERN_SUCCESS else { return }
-    if added { devices.insert(id) } else { devices.remove(id) }
+    if added {
+      guard devices.insert(id).inserted else { return }
+      if preferExclusive {
+        IOHIDDeviceClose(device, 0)
+        let code = IOHIDDeviceOpen(device, IOOptionBits(kIOHIDOptionsTypeSeizeDevice))
+        if code == kIOReturnSuccess {
+          exclusiveIDs.insert(id)
+        } else if IOHIDDeviceOpen(device, 0) != kIOReturnSuccess {
+          devices.remove(id)
+          changed("遥控器按键接入失败", false)
+          return
+        }
+      }
+    } else {
+      exclusiveIDs.remove(id)
+      devices.remove(id)
+    }
+    if added && devices.count == 1 {
+      let number =
+        IOHIDDeviceGetProperty(device, "ModelNumber" as CFString) as? String
+        ?? IORegistryEntryCreateCFProperty(service, "ModelNumber" as CFString, nil, 0)?
+        .takeRetainedValue() as? String
+      if let value = RemoteDevice.normalizedModel(number) { modelRead(value) }
+    }
+    heldUsages = []
+    if !seized && devices.count == 1 { filterKeys.start() } else { filterKeys.stop() }
     changed(
-      devices.count == 1 ? "已接入" : devices.isEmpty ? "等待遥控器唤醒" : "请只连接一只小米遥控器", devices.count == 1)
+      devices.count == 1
+        ? (seized ? "已接入" : "已接入 · 兼容模式") : devices.isEmpty ? "等待遥控器唤醒" : "请只连接一只小米遥控器",
+      devices.count == 1)
   }
   func open(exclusive: Bool) {
     close()
@@ -78,13 +126,27 @@ final class RemoteHID {
         guard monitor.devices.count == 1,
           let keys = RemoteKey.report(identifier, Array(UnsafeBufferPointer(start: data, count: n)))
         else { return }
+        if !monitor.seized {
+          let usages = Set(UnsafeBufferPointer(start: data, count: n).suffix(6))
+          let new = usages.subtracting(monitor.heldUsages)
+          monitor.heldUsages = usages
+          // Suppress the native key too (e.g. Return would submit the field).
+          monitor.filterKeys.arm(
+            Set(
+              new.compactMap { usage -> Int64? in
+                guard let key = RemoteKey.usages[usage] else { return nil }
+                return RemoteNativeKey.code(
+                  usage, intercept: monitor.testing || monitor.clearsInput(key))
+              }))
+        }
         monitor.report(keys)
       }, ctx)
+    preferExclusive = exclusive
+    let status = IOHIDManagerOpen(m, 0)
     IOHIDManagerScheduleWithRunLoop(m, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)
-    let status = IOHIDManagerOpen(m, exclusive ? IOOptionBits(kIOHIDOptionsTypeSeizeDevice) : 0)
     if status != kIOReturnSuccess {
       close()
-      changed(exclusive ? "无法独占，请退出其他遥控器工具或选择兼容模式" : "按键接入失败，请检查输入监控", false)
+      changed("按键接入失败，请检查输入监控", false)
     }
   }
   func close() {
@@ -92,6 +154,9 @@ final class RemoteHID {
       IOHIDManagerUnscheduleFromRunLoop(m, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)
       IOHIDManagerClose(m, 0)
     }
+    filterKeys.stop()
+    heldUsages = []
+    exclusiveIDs.removeAll()
     manager = nil
     devices.removeAll()
   }
@@ -104,6 +169,9 @@ final class RemoteLink: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate
   }
   private let service = channel("1"), tx = channel("2"), voice = channel("3"),
     control = channel("4")
+  private let deviceInfo = CBUUID(string: "180A"), modelCharacteristic = CBUUID(string: "2A24")
+  private(set) var modelNumber: String?
+  var modelRead: (String) -> Void = { _ in }
   private let battery = CBUUID(string: "180F"), level = CBUUID(string: "2A19"),
     charge = CBUUID(string: "2BED")
   private var central: CBCentralManager?
@@ -253,6 +321,7 @@ final class RemoteLink: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate
       old.delegate = nil
       if central?.state == .poweredOn { central?.cancelPeripheralConnection(old) }
     }
+    modelNumber = nil
     channels.removeAll()
     requested = false
     decoder = RemoteStream()
@@ -287,7 +356,7 @@ final class RemoteLink: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate
   func centralManager(_ c: CBCentralManager, didConnect p: CBPeripheral) {
     guard c === central, p === current else { return }
     status("正在检查语音服务…")
-    p.discoverServices([service, battery])
+    p.discoverServices([service, battery, deviceInfo])
   }
   func centralManager(_ c: CBCentralManager, didFailToConnect p: CBPeripheral, error: Error?) {
     if c === central, p === current { recover("连接失败，请检查系统蓝牙配对") }
@@ -304,6 +373,7 @@ final class RemoteLink: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate
     }
     for s in services {
       if s.uuid == service { p.discoverCharacteristics([tx, voice, control], for: s) }
+      if s.uuid == deviceInfo { p.discoverCharacteristics([modelCharacteristic], for: s) }
       if s.uuid == battery { p.discoverCharacteristics([level, charge], for: s) }
     }
   }
@@ -311,7 +381,9 @@ final class RemoteLink: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate
     guard p === current else { return }
     for ch in s.characteristics ?? [] {
       channels[ch.uuid] = ch
-      if ch.uuid == level || ch.uuid == charge {
+      if ch.uuid == modelCharacteristic {
+        if ch.properties.contains(.read) { p.readValue(for: ch) }
+      } else if ch.uuid == level || ch.uuid == charge {
         if ch.properties.contains(.read) { p.readValue(for: ch) }
         if ch.properties.contains(.notify) { p.setNotifyValue(true, for: ch) }
       } else if ch.uuid == control || ch.uuid == voice {
@@ -346,6 +418,13 @@ final class RemoteLink: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate
   }
   func peripheral(_ p: CBPeripheral, didUpdateValueFor ch: CBCharacteristic, error: Error?) {
     guard p === current, error == nil, let data = ch.value, !data.isEmpty else { return }
+    if ch.uuid == modelCharacteristic {
+      if let model = RemoteDevice.normalizedModel(String(data: data, encoding: .utf8)) {
+        modelNumber = model
+        modelRead(model)
+      }
+      return
+    }
     if ch.uuid == level {
       if let b = data.first, b <= 100 { batteryValue(Int(b), nil) }
       return
@@ -372,7 +451,8 @@ final class RemoteLink: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate
       timeout?.cancel()
       retries = 0
       status("已连接")
-      connected(RemoteDevice(id: p.identifier, name: p.name ?? "小米蓝牙语音遥控器"))
+      connected(
+        RemoteDevice(id: p.identifier, name: p.name ?? "小米蓝牙语音遥控器", modelNumber: modelNumber))
     } else if decoder.frameBytes > 0 {
       command(Array(data))
     }

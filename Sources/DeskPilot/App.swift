@@ -1,4 +1,3 @@
-import FinderSync
 import ScreenCaptureKit
 import ServiceManagement
 import SwiftUI
@@ -14,6 +13,7 @@ enum Page: String, CaseIterable, Identifiable {
   case pin = "窗口置顶"
   case remote = "遥控器"
   case status = "菜单栏增强"
+  case energy = "用电统计"
   case general = "通用"
   case privacy = "权限管理"
   case about = "关于"
@@ -21,6 +21,7 @@ enum Page: String, CaseIterable, Identifiable {
   static let modules: [Self] = [.keys, .finder, .mouse, .zoom, .display, .pin, .remote]
   var color: Color {
     switch self {
+    case .energy: return .green
     case .remote: return .indigo
     case .zoom: return .teal
     case .pin: return .pink
@@ -43,6 +44,7 @@ enum Page: String, CaseIterable, Identifiable {
     case .remote: return "av.remote.fill"
     case .privacy: return "lock.shield"
     case .status: return "menubar.rectangle"
+    case .energy: return "bolt.fill"
     case .general: return "gearshape"
     case .about: return "info.circle"
     }
@@ -75,10 +77,12 @@ final class Model: ObservableObject {
   @Published var apps = [TargetApp]()
   @Published var front: TargetApp?
   @Published var access = false
-  @Published var screen = false
+  @Published var screenPreflight = false
+  var screen: Bool { screenPreflight && !pins.captureDenied }
   @Published var extensionOn = false
   @Published var finderRegistration = FinderRegistration.unknown
   @Published var finderBusy = false
+  var finderRefreshPending = false
   @Published var finderNotice = ""
   @Published var finderReceipt: FinderReceipt?
   @Published var message = ""
@@ -172,8 +176,7 @@ final class Model: ObservableObject {
     access = AXIsProcessTrusted()
     if remotePrefs.enabled { remote.refresh() }
     if access { PinPlacement.recover(excluding: Set(pins.pinned.keys)) }
-    screen = CGPreflightScreenCaptureAccess()
-    extensionOn = finderRegistration.enabled(system: FIFinderSyncController.isExtensionEnabled)
+    screenPreflight = CGPreflightScreenCaptureAccess()
     refreshFinder()
     keys.refreshLogin()
     if let app = NSWorkspace.shared.frontmostApplication, let a = TargetApp(app) { front = a }
@@ -186,7 +189,7 @@ final class Model: ObservableObject {
     apps = NSWorkspace.shared.runningApplications.compactMap(TargetApp.init).sorted {
       $0.name.localizedStandardCompare($1.name) == .orderedAscending
     }
-    if prefs.pin && screen { pins.refresh() } else if !screen { pins.stop() }
+    if prefs.pin && screenPreflight { pins.refresh() } else if !screenPreflight { pins.stop() }
     if !access || !wheel.active { wheel.apply(prefs) }
   }
   func apply(_ old: Preferences?) {
@@ -209,7 +212,7 @@ final class Model: ObservableObject {
     wheel.apply(prefs)
     if prefs.pin {
       pins.update(prefs)
-      if old?.pin != true { pins.refresh() }
+      if old?.pin == false { pins.refresh() }
     } else {
       pins.stop(reveal: old?.pin == true)
     }
@@ -271,7 +274,7 @@ final class Model: ObservableObject {
     // compete with the authentication sheet that System Settings presents.
     permissionPanel.hide()
     if pane == "Finder" {
-      FIFinderSyncController.showExtensionManagementInterface()
+      refreshFinder(register: !extensionOn, openSettings: true)
       return
     }
     if let url = URL(
@@ -287,7 +290,7 @@ private final class InactiveKeys: KeyRegistry {
   func retainOnly(_ keys: Set<Combo>) {}
   func releaseHeld() {}
 }
-@main final class Pilot: NSObject, NSApplicationDelegate, NSPopoverDelegate {
+@main final class Pilot: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSWindowDelegate {
   static let delegate = Pilot()
   static func main() {
     let app = NSApplication.shared
@@ -340,8 +343,7 @@ private final class InactiveKeys: KeyRegistry {
     model.pickWindow = { [weak self] in self?.beginSelection() }
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     status = item
-    item.button?.image = NSImage(
-      systemSymbolName: "paperplane", accessibilityDescription: "DeskPilot")
+    item.button?.image = DeskMark.menu
     item.button?.target = self
     item.button?.action = #selector(toggle)
     pop.behavior = .transient
@@ -372,7 +374,7 @@ private final class InactiveKeys: KeyRegistry {
   }
   private func beginSelection() {
     guard model.prefs.pin, !model.pins.picker.active else { return }
-    guard CGPreflightScreenCaptureAccess() else {
+    guard model.screen, CGPreflightScreenCaptureAccess() else {
       show(.privacy)
       return
     }
@@ -428,17 +430,61 @@ private final class InactiveKeys: KeyRegistry {
     w.isReleasedWhenClosed = false
     return w
   }
+  private func installMenus() {
+    let bar = NSMenu()
+    func menu(_ title: String) -> NSMenu {
+      let item = bar.addItem(withTitle: title, action: nil, keyEquivalent: "")
+      let menu = NSMenu(title: title)
+      item.submenu = menu
+      return menu
+    }
+    let app = menu("DeskPilot")
+    app.addItem(
+      withTitle: "隐藏 DeskPilot", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+    app.addItem(
+      withTitle: "退出 DeskPilot", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+    let edit = menu("编辑")
+    for (name, action, key) in [
+      ("撤销", "undo:", "z"), ("重做", "redo:", "Z"), ("剪切", "cut:", "x"),
+      ("拷贝", "copy:", "c"), ("粘贴", "paste:", "v"), ("全选", "selectAll:", "a"),
+    ] {
+      edit.addItem(withTitle: name, action: NSSelectorFromString(action), keyEquivalent: key)
+    }
+    let windows = menu("窗口")
+    windows.addItem(
+      withTitle: "最小化", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+    windows.addItem(
+      withTitle: "关闭", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+    NSApp.mainMenu = bar
+  }
   func show(_ page: Page) {
     pop.performClose(nil)
     model.page = page
-    if window == nil { window = makeWindow() }
-    NSApp.activate(ignoringOtherApps: true)
+    if window == nil {
+      installMenus()
+      window = makeWindow()
+      window?.delegate = self
+    }
+    if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
+    if NSApp.isHidden { NSApp.unhide(nil) }
+    if window?.isMiniaturized == true { window?.deminiaturize(nil) }
     window?.makeKeyAndOrderFront(nil)
+    NSApp.activate(ignoringOtherApps: true)
+  }
+  func windowWillClose(_ notification: Notification) {
+    guard let closing = notification.object as? NSWindow, closing === window else { return }
+    model.remote.testKeys = false
+    model.remote.micTest = false
+    model.permissionPanel.hide()
+    // Only closing settings ends the Dock session. Switching apps, minimizing
+    // and temporarily hiding the window for the picker must keep it switchable.
+    NSApp.setActivationPolicy(.accessory)
   }
   func applicationWillTerminate(_ notification: Notification) {
     if model?.suspended != nil { model.toggleAll() }
     model?.statusController.stop()
     model?.remote.stop()
+    model?.remote.usage.flush()
     model?.wheel.stop()
     model?.pins.stop()
     model?.monitors.reset()

@@ -1,3 +1,5 @@
+import AppKit
+import SwiftUI
 import XCTest
 
 @testable import DeskPilot
@@ -15,6 +17,195 @@ final class RemoteTests: XCTestCase {
     XCTAssertEqual(RemoteKey.report(1, [0, 0, 0x3e, 0, 0, 0, 0, 0]), [.voice])
     XCTAssertEqual(RemoteKey.report(1, [0, 0, 0, 0, 0, 0]), [])
     XCTAssertEqual(Set(RemoteKey.usages.values), Set(RemoteKey.allCases))
+  }
+  func testUsageAcrossNewYearAndMonday() throws {
+    let suite = "DeskPilot-test-" + UUID().uuidString
+    let storage = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { storage.removePersistentDomain(forName: suite) }
+    let dir = FileManager.default.temporaryDirectory.appending(path: suite)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let url = dir.appending(path: "test.sqlite3")
+    let usage = RemoteUsage(storage, url: url)
+    func date(_ year: Int, _ month: Int, _ day: Int) -> Date {
+      RemoteUsage.calendar.date(from: DateComponents(year: year, month: month, day: day, hour: 12))!
+    }
+    let today = date(2027, 1, 2)
+    for day in [date(2026, 12, 27), date(2026, 12, 28), date(2027, 1, 1), today] {
+      usage.press([.voice, .ok], at: day)
+      usage.voice(samples: 16_000 * 30, started: day)
+    }
+    usage.press([], at: today)
+    usage.voice(samples: 0, started: today)
+    usage.flush()
+    let restored = RemoteUsage(storage, url: url)
+    XCTAssertEqual(restored.totals(.day, at: today).sessions, 1)
+    XCTAssertEqual(restored.totals(.week, at: today).sessions, 3)
+    XCTAssertEqual(restored.totals(.week, at: today).duration, "1 分 30 秒")
+    XCTAssertEqual(restored.totals(.year, at: today).sessions, 2)
+    XCTAssertEqual(restored.totals(.all, at: today).count, 8)
+    XCTAssertEqual(restored.totals(.year, at: today).presses[RemoteKey.voice.rawValue], 2)
+    XCTAssertEqual(restored.totals(.day, at: date(2027, 1, 3)), RemoteTotals())
+    XCTAssertEqual(restored.totals(.week, at: date(2027, 1, 4)), RemoteTotals())
+  }
+  func testOverlayMigrationAndModePreferences() throws {
+    var p = RemotePreferences()
+    let old = try JSONEncoder().encode(p)
+    XCTAssertFalse(String(decoding: old, as: UTF8.self).contains("typingOverlay"))
+    p = try JSONDecoder().decode(RemotePreferences.self, from: old)
+    XCTAssertFalse(p.showVoiceOverlay)
+    p.showVoiceOverlay = true
+    p.typing = false
+    XCTAssertTrue(p.showVoiceOverlay)
+    p.showVoiceOverlay = false
+    var restored = try JSONDecoder().decode(RemotePreferences.self, from: JSONEncoder().encode(p))
+    XCTAssertFalse(restored.showVoiceOverlay)
+    restored.typing = true
+    XCTAssertTrue(restored.showVoiceOverlay)
+  }
+  func testVoicePanelPlacementAndResizing() {
+    let large = VoicePosition(
+      area: CGRect(x: -1920, y: 60, width: 1920, height: 1000), size: CGSize(width: 260, height: 60)
+    )
+    XCTAssertEqual(large.bounded(CGPoint(x: -2000, y: 1200)), CGPoint(x: -1920, y: 1000))
+    let anchor = large.fractions(CGPoint(x: -1090, y: 530))
+    XCTAssertEqual(anchor, [0.5, 0.5])
+    let small = VoicePosition(area: CGRect(x: 0, y: 20, width: 800, height: 600), size: large.size)
+    XCTAssertEqual(small.origin(anchor, typing: true), CGPoint(x: 270, y: 290))
+    XCTAssertEqual(small.origin(nil, typing: false).y, 52)
+    XCTAssertGreaterThan(small.origin(nil, typing: true).y, 52)
+    XCTAssertEqual(small.origin([.nan, 1], typing: false), small.origin(nil, typing: false))
+  }
+  func testFirmware2671VoicePressAndNativeRepeats() {
+    XCTAssertEqual(RemoteKey.report(1, [1, 0x3e, 0, 0, 0, 0, 0]), [.voice])
+    XCTAssertEqual(RemoteKey.report(1, [1, 0x0c, 0, 0, 0, 0, 0]), [.voice])
+    var stream = RemoteStream()
+    XCTAssertTrue(stream.configure([11, 1, 0, 2, 3, 0, 120, 0, 0]))
+    XCTAssertTrue(stream.begin([4, 1, 2, 1]))
+    var gestures = RemoteGestures()
+    let prefs = RemotePreferences()
+    XCTAssertEqual(prefs.shortcut.code, 63)
+    XCTAssertEqual(gestures.update([.voice], at: 10, app: "", prefs: prefs), [.dictate])
+    XCTAssertEqual(stream.receive(Data(repeating: 0, count: 120)).count, 240)
+    var edges = RemoteKeyEdges()
+    edges.arm([96], now: 0)
+    XCTAssertFalse(edges.consume(34, down: true, repeated: false, now: 0.001))
+    XCTAssertTrue(edges.consume(96, down: true, repeated: false, now: 0.002))
+    for i in 1...75 {
+      XCTAssertTrue(edges.consume(96, down: true, repeated: true, now: Double(i) / 15))
+    }
+    XCTAssertTrue(edges.consume(96, down: false, repeated: false, now: 5.1))
+    XCTAssertFalse(edges.consume(96, down: true, repeated: false, now: 5.2))
+  }
+  func testArtworkUsesReportedModelAcrossDifferentRemotes() throws {
+    let a = RemoteDevice(id: UUID(), name: "小米蓝牙语音遥控器", modelNumber: "RC003")
+    let b = RemoteDevice(id: UUID(), name: "MI RC", modelNumber: " rc003\u{0} ")
+    XCTAssertNotEqual(a.id, b.id)
+    XCTAssertTrue(a.usesRC003Artwork)
+    XCTAssertTrue(b.usesRC003Artwork)
+    XCTAssertEqual(a.display, b.display)
+    XCTAssertFalse(RemoteDevice(id: a.id, name: a.name, modelNumber: "RC001").usesRC003Artwork)
+    XCTAssertFalse(
+      RemoteDevice(id: a.id, name: "Xiaomi Bluetooth Remote 2 Pro", modelNumber: "RC003A")
+        .usesRC003Artwork)
+    let old = RemoteDevice(id: UUID(), name: a.name)
+    XCTAssertFalse(
+      try JSONDecoder().decode(RemoteDevice.self, from: JSONEncoder().encode(old)).usesRC003Artwork)
+  }
+  private var centers: [RemoteKey: CGPoint] {
+    [
+      .power: CGPoint(x: 56, y: 68), .voice: CGPoint(x: 188, y: 68), .ok: CGPoint(x: 122, y: 228),
+      .up: CGPoint(x: 122, y: 145), .down: CGPoint(x: 122, y: 310), .left: CGPoint(x: 38, y: 228),
+      .right: CGPoint(x: 200, y: 228), .back: CGPoint(x: 69, y: 385), .home: CGPoint(x: 69, y: 481),
+      .menu: CGPoint(x: 69, y: 577), .tv: CGPoint(x: 175, y: 577), .louder: CGPoint(x: 175, y: 385),
+      .quieter: CGPoint(x: 175, y: 481),
+    ]
+  }
+  func testHandsetEveryButtonHasOneMatchingHitTarget() {
+    XCTAssertEqual(centers.count, RemoteKey.allCases.count)
+    let rect = CGRect(x: 0, y: 0, width: 244 * 0.39, height: 390)
+    for (key, point) in centers {
+      let p = CGPoint(x: point.x * 0.39, y: point.y * 0.39)
+      XCTAssertEqual(
+        RemoteKey.allCases.filter { HandsetRegion(key: $0).path(in: rect).contains(p) }, [key])
+    }
+  }
+  func testMouseSelectsOnlyTheClickedHandsetKey() async throws {
+    try await MainActor.run {
+      _ = NSApplication.shared
+      var picked = [RemoteKey]()
+      let remote = RemoteDevice(id: UUID(), name: "小米蓝牙语音遥控器", modelNumber: "RC003")
+      let host = NSHostingView(
+        rootView: Handset(device: remote, selected: .ok, held: []) { picked.append($0) }.padding(20)
+      )
+      let w = NSWindow(
+        contentRect: NSRect(origin: .zero, size: host.fittingSize), styleMask: [.titled],
+        backing: .buffered, defer: false)
+      w.contentView = host
+      host.layoutSubtreeIfNeeded()
+      w.displayIfNeeded()
+      @MainActor func click(_ p: CGPoint) throws {
+        let pos = CGPoint(
+          x: host.bounds.midX + (p.x - 122) * 0.39,
+          y: host.bounds.midY + (p.y - 500) * 0.39 * (host.isFlipped ? 1 : -1))
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+          let event = try XCTUnwrap(
+            NSEvent.mouseEvent(
+              with: type, location: host.convert(pos, to: nil),
+              modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+              windowNumber: w.windowNumber,
+              context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+          let target = try XCTUnwrap(host.hitTest(host.convert(pos, to: host.superview)))
+          if type == .leftMouseDown {
+            target.mouseDown(with: event)
+          } else {
+            target.mouseUp(with: event)
+          }
+        }
+      }
+      for key in RemoteKey.allCases {
+        picked.removeAll()
+        try click(try XCTUnwrap(centers[key]))
+        XCTAssertEqual(picked, [key], key.rawValue)
+      }
+      picked.removeAll()
+      try click(CGPoint(x: 122, y: 772))
+      XCTAssertTrue(picked.isEmpty)
+    }
+  }
+  func testNativeKeyCodesForInterceptedAndUnmappedButtons() {
+    for (usage, key) in RemoteKey.usages {
+      XCTAssertNotNil(RemoteNativeKey.code(usage, intercept: true))
+      XCTAssertEqual(RemoteNativeKey.code(usage, intercept: false) != nil, key == .voice)
+    }
+    XCTAssertNil(RemoteNativeKey.code(0x04, intercept: true))
+    XCTAssertNil(RemoteNativeKey.media(0x0002_0a00))
+  }
+  func testVolumeTestSuppressesOnlyMatchingPressRepeatAndRelease() throws {
+    for (usage, media) in [(UInt8(0x80), 0), (UInt8(0x81), 1)] {
+      var edges = RemoteKeyEdges()
+      let code = try XCTUnwrap(RemoteNativeKey.code(usage, intercept: true))
+      edges.arm([code], now: 0)
+      func handle(_ id: Int, _ flags: Int, _ time: Double) throws -> Bool {
+        let event = try XCTUnwrap(RemoteNativeKey.media((id << 16) | flags))
+        return edges.consume(event.code, down: event.down, repeated: event.repeated, now: time)
+      }
+      XCTAssertFalse(try handle(1 - media, 0xa00, 0.002))
+      XCTAssertTrue(try handle(media, 0xa00, 0.004))
+      XCTAssertTrue(try handle(media, 0xa01, 1))
+      XCTAssertTrue(try handle(media, 0xb00, 1.1))
+      XCTAssertFalse(try handle(media, 0xa00, 1.2))
+    }
+  }
+  func testRemoteFilterLeavesUnrelatedKeysAlone() {
+    var edges = RemoteKeyEdges()
+    XCTAssertFalse(edges.consume(96, down: true, repeated: false, now: 0))
+    edges.arm([34], now: 1)
+    XCTAssertFalse(edges.consume(34, down: true, repeated: false, now: 1.5))
+    edges.arm([34], now: 2)
+    XCTAssertTrue(edges.consume(34, down: true, repeated: false, now: 2.01))
+    // A missing release cannot suppress a new physical press.
+    XCTAssertFalse(edges.consume(34, down: true, repeated: false, now: 3))
+    XCTAssertFalse(edges.consume(34, down: false, repeated: false, now: 3.1))
   }
   func testPacketBoundariesAndSync() {
     var d = RemoteStream()
@@ -50,6 +241,89 @@ final class RemoteTests: XCTestCase {
       XCTAssertFalse(g.speaking)
       XCTAssertNil(g.next)
     }
+  }
+  func testBackDeletesOnceInSharedModeAndRespectsOverrides() throws {
+    let app = "com.apple.TextEdit"
+    var p = RemotePreferences()
+    let report = try XCTUnwrap(RemoteKey.report(1, [1, 0xf1, 0, 0, 0, 0, 0]))
+    let keys = report.filter { p.bindings.handlesShared($0, app: app) }
+    XCTAssertEqual(keys, [.back])
+    XCTAssertFalse(p.bindings.handlesShared(.left, app: app))
+    var gesture = RemoteGestures()
+    let backspace = KeyPlan(.key(Combo(51, 0)), twice: .system(.clearInput))
+    XCTAssertTrue(gesture.update(keys, at: 0, app: app, prefs: p).isEmpty)
+    XCTAssertTrue(gesture.update(keys, at: 2000, app: app, prefs: p).isEmpty)
+    XCTAssertTrue(gesture.update([], at: 2100, app: app, prefs: p).isEmpty)
+    XCTAssertTrue(gesture.advance(2349, p).isEmpty)
+    XCTAssertEqual(gesture.advance(2350, p), [backspace.tap])
+    XCTAssertNil(gesture.next)
+
+    let escape = KeyPlan(.key(Combo(53, 0)))
+    p.change(.back, app: "", plan: escape)
+    p.change(.back, app: app, plan: KeyPlan())
+    XCTAssertTrue(p.mapping(.back, app: app).disabled)
+    p.change(.back, app: app, plan: nil)
+    XCTAssertEqual(p.mapping(.back, app: app), escape)
+    p.change(.back, app: "", plan: nil)
+    XCTAssertEqual(p.mapping(.back, app: app), backspace)
+  }
+  func testDoubleBackClearsOnceAndWorksOnOtherKeys() throws {
+    var p = RemotePreferences()
+    let clear = RemoteAction.system(.clearInput)
+    XCTAssertFalse(clear.repeatable)
+    for key in RemoteKey.allCases {
+      if key != .back { p.change(key, app: "", plan: RemoteKey.back.defaults) }
+      var g = RemoteGestures()
+      XCTAssertTrue(g.update([key], at: 0, app: "", prefs: p).isEmpty)
+      XCTAssertTrue(g.update([], at: 30, app: "", prefs: p).isEmpty)
+      XCTAssertEqual(g.update([key], at: 110, app: "", prefs: p), [clear])
+      XCTAssertTrue(g.update([], at: 160, app: "", prefs: p).isEmpty)
+      XCTAssertTrue(g.advance(999, p).isEmpty)
+      XCTAssertNil(g.next)
+    }
+    XCTAssertTrue(p.valid)
+    let saved = try JSONDecoder().decode(RemotePreferences.self, from: JSONEncoder().encode(p))
+    XCTAssertEqual(saved.mapping(.menu, app: "").twice, clear)
+  }
+  func testSwitchingAppsCancelsDelayedTextActions() {
+    var g = RemoteGestures()
+    let p = RemotePreferences()
+    _ = g.update([.back], at: 0, app: "A", prefs: p)
+    _ = g.update([], at: 30, app: "A", prefs: p)
+    g.cancelTextGestures()
+    XCTAssertNil(g.next)
+    XCTAssertTrue(g.update([.back], at: 60, app: "B", prefs: p).isEmpty)
+    g.cancelTextGestures()
+    XCTAssertTrue(g.update([], at: 80, app: "C", prefs: p).isEmpty)
+    XCTAssertNil(g.next)
+  }
+  func testClearReplacesAllTextIncludingEmojiWithoutChangingReadOnlyEditors() async {
+    await MainActor.run {
+      _ = NSApplication.shared
+      let editor = NSTextView(frame: NSRect(x: 0, y: 0, width: 300, height: 80))
+      let text = "今天🌤️\n第二行，测试 123"
+      editor.string = text
+      editor.setSelectedRange(NSRange(location: 1, length: 1))
+      editor.isEditable = false
+      XCTAssertFalse(RemoteText.clearEditor(editor))
+      XCTAssertEqual(editor.string, text)
+      editor.isEditable = true
+      XCTAssertTrue(RemoteText.clearEditor(editor))
+      XCTAssertTrue(editor.string.isEmpty)
+    }
+  }
+  func testClearRequiresEditableText() {
+    XCTAssertTrue(
+      RemoteText.accepts(role: kAXTextAreaRole, subrole: nil, enabled: true, writable: true))
+    XCTAssertFalse(
+      RemoteText.accepts(
+        role: kAXTextFieldRole, subrole: kAXSecureTextFieldSubrole, enabled: true, writable: true))
+    XCTAssertFalse(
+      RemoteText.accepts(role: kAXListRole, subrole: nil, enabled: true, writable: true))
+    XCTAssertFalse(
+      RemoteText.accepts(role: kAXTextAreaRole, subrole: nil, enabled: true, writable: false))
+    XCTAssertFalse(
+      RemoteText.accepts(role: kAXTextFieldRole, subrole: nil, enabled: false, writable: true))
   }
   func testRepeatsAndRelease() {
     var g = RemoteGestures()

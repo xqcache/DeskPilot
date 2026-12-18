@@ -3,7 +3,7 @@ import IOKit
 
 // AppleSMC user client. Only query key metadata, enumerate indices and read values.
 // The 80-byte wire layout is independent of Swift struct padding on both architectures.
-final class TemperatureReader {
+final class SMCReader {
   private var port: io_connect_t = 0
   private struct Sensor {
     let key: UInt32
@@ -40,9 +40,25 @@ final class TemperatureReader {
     guard service != 0 else { return nil }
     defer { IOObjectRelease(service) }
     guard IOServiceOpen(service, mach_task_self_, 0, &port) == KERN_SUCCESS else { return nil }
+  }
+
+  // PSTR is the system total in watts. Reject absent/zero keys instead of
+  // adding component estimates or counting missing samples as free energy.
+  private lazy var hasPower: Bool = {
+    guard let info = fetch(.info, key: 0x5053_5452) else { return false }
+    return info[8] == 0x666c_7420 && info[7] == 4
+  }()
+  func watts() -> Double? {
+    guard hasPower, let value = fetch(.read, key: 0x5053_5452, length: 4)?[12] else { return nil }
+    let watts = Double(Float(bitPattern: value))
+    return watts.isFinite && watts > 0 && watts < 5000 ? watts : nil
+  }
+  private var scanned = false
+  private func scanTemperatures() {
+    scanned = true
     guard let count = fetch(.read, key: 0x234b_4559, length: 4)?[12].bigEndian, count > 0,
       count < 16000
-    else { return nil }
+    else { return }
     for index in 0..<count {
       guard let key = fetch(.index, index: index)?[0] else { continue }
       let name = String(decoding: withUnsafeBytes(of: key.bigEndian) { Array($0) }, as: UTF8.self)
@@ -60,7 +76,8 @@ final class TemperatureReader {
     }
   }
   func temperatures(gpu: Bool) -> [Double] {
-    sensors.compactMap { sensor in
+    if !scanned { scanTemperatures() }
+    return sensors.compactMap { sensor in
       guard sensor.gpu == gpu,
         let word = fetch(.read, key: sensor.key, length: sensor.floating ? 4 : 2)?[12]
       else { return nil }

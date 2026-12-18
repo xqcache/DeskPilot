@@ -29,11 +29,53 @@ struct VoiceSource: Identifiable {
     }
   }
 }
+enum RemoteText {
+  static func accepts(role: String, subrole: String?, enabled: Bool, writable: Bool) -> Bool {
+    (role == kAXTextFieldRole || role == kAXTextAreaRole)
+      && subrole != kAXSecureTextFieldSubrole && enabled && writable
+  }
+
+  // Address only the focused editor. Never broadcast Select All + Delete,
+  // which can select files, rows or other objects in a non-text context.
+  @discardableResult static func clear() -> Bool {
+    guard let target = NSWorkspace.shared.frontmostApplication else { return false }
+    if target.processIdentifier == getpid() {
+      guard let editor = NSApp.keyWindow?.firstResponder as? NSTextView else { return false }
+      return clearEditor(editor)
+    }
+    guard target.isActive, AXIsProcessTrusted() else { return false }
+    let app = AXUIElementCreateApplication(target.processIdentifier)
+    AXUIElementSetMessagingTimeout(app, 0.25)
+    guard let field = FinderRename.child(app, kAXFocusedUIElementAttribute) else { return false }
+    var writable = DarwinBoolean(false)
+    guard
+      AXUIElementIsAttributeSettable(field, kAXValueAttribute as CFString, &writable) == .success,
+      accepts(
+        role: FinderRename.role(field),
+        subrole: FinderRename.value(field, kAXSubroleAttribute) as? String,
+        enabled: FinderRename.value(field, kAXEnabledAttribute) as? Bool == true,
+        writable: writable.boolValue),
+      target.isActive, FinderRename.child(app, kAXFocusedUIElementAttribute) == field
+    else { return false }
+    return AXUIElementSetAttributeValue(field, kAXValueAttribute as CFString, "" as CFString)
+      == .success
+  }
+
+  @discardableResult static func clearEditor(_ editor: NSTextView) -> Bool {
+    guard editor.isEditable, !(editor.delegate is NSSecureTextField),
+      let storage = editor.textStorage
+    else { return false }
+    editor.insertText("", replacementRange: NSRange(location: 0, length: storage.length))
+    return storage.length == 0
+  }
+}
+
 enum RemoteEvents {
   static func send(_ combo: Combo, down: Bool) {
     guard combo.code < 128,
       let event = CGEvent(
-        keyboardEventSource: nil, virtualKey: CGKeyCode(combo.code), keyDown: down)
+        keyboardEventSource: CGEventSource(stateID: .hidSystemState),
+        virtualKey: CGKeyCode(combo.code), keyDown: down)
     else { return }
     var flags = CGEventFlags()
     for (m, f) in [
@@ -66,6 +108,8 @@ enum RemoteEvents {
           timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: 0, context: nil,
           subtype: 8, data1: (key << 16) | value, data2: -1)?.cgEvent?.post(tap: .cghidEventTap)
       }
+    } else if s == .clearInput {
+      RemoteText.clear()
     } else if s == .context, let point = CGEvent(source: nil)?.location {
       for type in [CGEventType.rightMouseDown, .rightMouseUp] {
         CGEvent(
@@ -153,9 +197,10 @@ struct VoiceShortcut {
 final class VoiceSession {
   let meter = VoiceMeter()
   private var audio: VoiceOutput?
+  private var pressWork: DispatchWorkItem?
   private var previous: TISInputSource?, selected: String?
   private var shortcut = VoiceShortcut(send: RemoteEvents.send)
-  private var hud: NSPanel?
+  private var hud: VoicePanel?
   private var finishWork: DispatchWorkItem?
   private var previewTimer: Timer?
   var active: Bool { audio != nil && finishWork == nil }
@@ -188,9 +233,15 @@ final class VoiceSession {
           selected = target.id
         }
       }
-      shortcut.press(p.shortcut)
+      // Allow the remote’s native key and any input source switch to settle first.
+      let press = DispatchWorkItem { [weak self] in
+        guard let self, self.active else { return }
+        self.shortcut.press(p.shortcut)
+      }
+      pressWork = press
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.055, execute: press)
     }
-    if p.overlay { show() }
+    if p.showVoiceOverlay { show(typing: p.typing) }
   }
   func play(_ samples: [Float]) -> Bool {
     guard active, let audio else { return false }
@@ -218,6 +269,8 @@ final class VoiceSession {
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.015, execute: item)
   }
   func cancel() {
+    pressWork?.cancel()
+    pressWork = nil
     finishWork?.cancel()
     finishWork = nil
     shortcut.release()
@@ -233,6 +286,7 @@ final class VoiceSession {
     audio?.stop()
     audio = nil
     if let panel = hud {
+      if panel.dragging { panel.savePosition() }
       hud = nil
       NSAnimationContext.runAnimationGroup(
         { ctx in
@@ -243,14 +297,14 @@ final class VoiceSession {
     previewTimer?.invalidate()
     previewTimer = nil
   }
-  func preview() {
+  func preview(typing: Bool) {
     guard audio == nil else { return }
     cancel()
     meter.reset()
-    show()
+    show(typing: typing)
     previewTimer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) {
       [weak self] timer in
-      guard let self, self.meter.seconds < 3 else {
+      guard let self, self.meter.seconds < 8 || self.hud?.dragging == true else {
         timer.invalidate()
         self?.cancel()
         return
@@ -258,26 +312,25 @@ final class VoiceSession {
       self.meter.push([Float.random(in: 0.003...0.38)])
     }
   }
-  private func show() {
+  private func show(typing: Bool) {
     guard
       let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) })
         ?? NSScreen.main
     else { return }
     let view = NSHostingView(rootView: VoiceCapsule(meter: meter))
     let size = view.fittingSize
-    let frame = NSRect(
-      x: screen.visibleFrame.midX - size.width / 2, y: screen.visibleFrame.minY + 32,
-      width: size.width, height: size.height)
-    let p = NSPanel(
+    let frame = NSRect(origin: .zero, size: size)
+    let p = VoicePanel(
       contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered,
       defer: false)
     p.isOpaque = false
     p.backgroundColor = .clear
     p.level = .statusBar
     p.hidesOnDeactivate = false
-    p.ignoresMouseEvents = true
+    p.isMovable = false
     p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
     p.contentView = view
+    p.place(on: screen, typing: typing)
     p.alphaValue = 0
     p.orderFrontRegardless()
     hud = p

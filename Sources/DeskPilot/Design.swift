@@ -57,12 +57,17 @@ struct Badge: View {
   let color: Color
   var size: CGFloat = 24
   var body: some View {
-    Image(systemName: symbol).font(.system(size: size * 0.55, weight: .medium)).foregroundStyle(
-      .white
-    )
-    .frame(width: size, height: size).background(
-      color.gradient, in: RoundedRectangle(cornerRadius: size * 0.28)
-    ).accessibilityHidden(true)
+    Group {
+      if symbol == GraphicsCard.name {
+        Image(nsImage: GraphicsCard.image).renderingMode(.template).resizable().scaledToFit()
+          .frame(width: size * 0.73)
+      } else {
+        Image(systemName: symbol).font(.system(size: size * 0.55, weight: .medium))
+      }
+    }.foregroundStyle(.white)
+      .frame(width: size, height: size).background(
+        color.gradient, in: RoundedRectangle(cornerRadius: size * 0.28)
+      ).accessibilityHidden(true)
   }
 }
 struct PageIcon: View {

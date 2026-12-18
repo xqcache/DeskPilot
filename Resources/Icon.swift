@@ -44,25 +44,20 @@ enum IconRenderer {
     NSGraphicsContext.current!.cgContext.scaleBy(x: scale, y: scale)
     let base = tile(824, 824, 100, 188)
     shadow(base, 15 * scale, 24 * scale, 0.3)
-    paint(base, [0x55E5FF, 0x118CFF, 0x244BD7, 0x191F89], angle: -65)
-    rim(base, 4, 0x2556BC, 0.4)
-    let inset = tile(812, 812, 106, 182)
-    rim(inset, 6, 0xE5FAFF, 0.34)
-
-    func poly(_ points: [(Int, Int)], _ colors: [Int]) {
-      let path = NSBezierPath()
-      for (i, p) in points.enumerated() {
-        let pt = NSPoint(x: p.0, y: p.1)
-        if i == 0 { path.move(to: pt) } else { path.line(to: pt) }
-      }
-      path.close()
-      paint(path, colors, angle: -60)
-    }
-    let tip = (817, 815)
-    poly([(195, 538), tip, (461, 442)], [0xFFFFFF, 0xE4F5FF])
-    poly([(461, 442), tip, (468, 248)], [0x50D1FF, 0x90C6FF])
-    poly([(468, 248), (558, 366), (515, 399)], [0xB0E2FF, 0x79BFFF])
-    poly([(515, 399), tip, (653, 190)], [0xFFFFFF, 0xC6E3FF])
+    paint(base, [0x49DBFF, 0x137BFA, 0x3047DF, 0x252391], angle: -67)
+    rim(base, 4, 0x173EAC, 0.35)
+    rim(tile(812, 812, 106, 182), 6, 0xE6FAFF, 0.38)
+    let dial = DeskMark.outline()
+    shadow(dial, 16 * scale, 20 * scale, 0.36)
+    paint(dial, [0xFFFFFF, 0xFAFDFF, 0xC3E2FF], angle: -70)
+    rim(dial, 3, 0xFFFFFF, 0.65)
+    let bar = DeskMark.slider()
+    shadow(bar, 9 * scale, 14 * scale, 0.3)
+    paint(bar, [0xADFFF6, 0x31E8D9, 0x00BDCB])
+    let knob = DeskMark.knob()
+    shadow(knob, 9 * scale, 14 * scale, 0.36)
+    paint(knob, [0xDCFFF8, 0x51FFDA, 0x05D0CB], angle: -60)
+    rim(knob, 3, 0xCEFFFA, 0.72)
   }
 
   static func main() throws {

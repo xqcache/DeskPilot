@@ -28,26 +28,60 @@ extension Pilot {
     window = w
     let m = model!
     m.barPrefs.enabled = Set(Metric.allCases)
-    m.statusController.preview(.example)
+    var sample = EnergyHistory()
+    let cal = Calendar.current
+    let now = Date()
+    for i in 0..<21 {
+      guard let d = cal.date(byAdding: .day, value: -i, to: now) else { continue }
+      for hour in 8...21 {
+        guard let start = cal.date(bySettingHour: hour, minute: 0, second: 0, of: d), start < now
+        else { continue }
+        let watts = Double(18 + ((hour * 19 + i * 11) % 36) + (i % 4) * 6)
+        let seconds = min(3600, now.timeIntervalSince(start))
+        let kWh = seconds * watts / 3_600_000
+        sample.add(
+          EnergyDay(
+            seconds: seconds, kWh: kWh, cost: 0.6 * kWh, pricedSeconds: seconds,
+            peakWatts: watts + 28), hour: start)
+      }
+    }
+    m.barPrefs.tariff = EnergyTariff(flat: 0.6)
+    m.barPrefs.recordEnergy = true
+    m.statusController.preview(.example, energy: sample)
     m.prefs.mouse = true
     m.prefs.zoom = true
     m.prefs.pin = true
     m.prefs.side = true
     m.remotePrefs.enabled = true
-    let demo = RemoteDevice(id: UUID(), name: "Xiaomi Bluetooth Remote 2 Pro")
+    let demo = RemoteDevice(id: UUID(), name: "小米蓝牙语音遥控器", modelNumber: "RC003")
     m.remote.active = demo
     m.remote.saved = [demo, RemoteDevice(id: UUID(), name: "Xiaomi Bluetooth Remote 2")]
     m.remote.keyStatus = "已接入"
     m.remote.keysReady = true
     m.remote.status = "已连接"
     m.remote.battery = 86
+    for offset in [1, 2, 8, 21, 390] {
+      guard let date = RemoteUsage.calendar.date(byAdding: .day, value: -offset, to: Date()) else {
+        continue
+      }
+      for _ in 0..<23 {
+        m.remote.usage.voice(samples: 16000 * 27, started: date)
+        m.remote.usage.press([.voice, .ok, .down, .quieter], at: date)
+      }
+    }
+    for i in 0..<12 {
+      m.remote.usage.voice(samples: 16000 * 33, started: Date())
+      m.remote.usage.press([.voice])
+      if i < 6 { m.remote.usage.press([.ok, .up]) }
+      if i < 3 { m.remote.usage.press([.louder, .back, .home]) }
+    }
     m.remote.devices = [LoopDevice(id: LoopDevice.own, name: "DeskPilot Mic", device: 0)]
     m.remotePrefs.addProfile("演示")
     m.remotePrefs.addProfile("影音")
     m.remotePrefs.bindings.apps["com.apple.Safari"] = [:]
     m.prefs.exceptions = ["com.apple.Preview", "com.apple.Notes"]
     m.front = TargetApp("com.apple.Safari")
-    m.screen = true
+    m.screenPreflight = true
     m.access = true
     m.extensionOn = true
     m.monitors.list = [
@@ -94,7 +128,7 @@ extension Pilot {
             }
           ))
       }
-      for i in 0...3 {
+      for i in 0...4 {
         shots.append(
           (
             "Remote-\(i)" + suffix,

@@ -1,7 +1,7 @@
 import Foundation
 
 enum Metric: String, CaseIterable, Codable, Identifiable {
-  case upload, download, memory, cpu, gpu, disk, cpuTemp, gpuTemp
+  case upload, download, memory, cpu, gpu, disk, cpuTemp, gpuTemp, power, cost
   var id: Self { self }
   var title: String {
     switch self {
@@ -13,13 +13,16 @@ enum Metric: String, CaseIterable, Codable, Identifiable {
     case .disk: return "系统盘剩余空间"
     case .cpuTemp: return "CPU 温度"
     case .gpuTemp: return "GPU 温度"
+    case .power: return "系统总功率"
+    case .cost: return "实时电费"
     }
   }
   var thermal: Bool { self == .cpuTemp || self == .gpuTemp }
   var network: Bool { self == .upload || self == .download }
-  var unit: String { thermal ? "°C" : "%" }
+  var unit: String { thermal ? "°C" : self == .power ? "W" : self == .cost ? "元/时" : "%" }
   var unavailable: String {
     if thermal { return "未获取到可靠的温度传感器读数。" }
+    if self == .power || self == .cost { return "暂时无法读取整机功率。" }
     if self == .gpu { return "当前显卡驱动未提供利用率。" }
     return "暂时没有可用读数。"
   }
@@ -31,14 +34,36 @@ enum Metric: String, CaseIterable, Codable, Identifiable {
   func value(_ number: Double?, bar: Bool = false) -> String {
     guard let number, number.isFinite else { return "—" }
     if network { return Self.speed(number) }
+    if self == .power { return String(format: "%.1f W", number) }
+    if self == .cost { return String(format: "¥%.3f/h", number) }
     let n = String(Int(number.rounded()))
     return bar && !thermal ? "%" + n : n + unit
+  }
+  // Draw network arrows as text to align both lines at the same left edge.
+  // Temperature uses the processor symbol and °C to distinguish CPU and GPU.
+  var barSymbol: String? {
+    switch self {
+    case .cpu, .cpuTemp: return Metric.cpu.symbol
+    case .gpu, .gpuTemp: return Metric.gpu.symbol
+    case .disk, .memory, .power, .cost: return symbol
+    case .upload, .download: return nil
+    }
+  }
+  func iconValue(_ sample: Reading?, gb: Bool) -> String {
+    if network { return (self == .upload ? "↑ " : "↓ ") + value(sample?.value) }
+    if self == .power { return label(sample, gb: gb) }
+    if self == .cost { return String(label(sample, gb: gb).dropFirst()) }
+    if self == .memory && gb { return sample?.capacity?.amount ?? "— GB" }
+    if sample == nil { return thermal ? "—°C" : "—%" }
+    return value(sample?.value)
   }
   func label(_ sample: Reading?, gb: Bool) -> String {
     let n = value(sample?.value, bar: true)
     switch self {
-    case .upload: return "↑ " + n
-    case .download: return "↓ " + n
+    case .power: return n == "—" ? "— W" : n
+    case .cost: return n == "—" ? "¥—/h" : n
+    case .upload: return "上传 " + n
+    case .download: return "下载 " + n
     case .cpu, .cpuTemp: return "CPU: " + n
     case .gpu, .gpuTemp: return "GPU: " + n
     case .memory: return "MEM: " + (gb ? sample?.capacity?.amount ?? "—" : n)
@@ -64,18 +89,83 @@ struct Reading: Equatable {
     return Reading(value: values.reduce(0, +) / Double(values.count), hottest: max)
   }
 }
+enum MetricWidth: String, CaseIterable, Codable {
+  case compact, comfortable, spacious, automatic
+  var title: String {
+    switch self {
+    case .compact: return "紧凑"
+    case .comfortable: return "舒适"
+    case .spacious: return "宽松"
+    case .automatic: return "自动"
+    }
+  }
+  var points: CGFloat? {
+    switch self {
+    case .compact: return 48
+    case .comfortable: return 60
+    case .spacious: return 76
+    case .automatic: return nil
+    }
+  }
+}
+
 struct BarPreferences: Codable, Equatable {
   var enabled = Set<Metric>()
   var split = false
   var gigabytes = false
   var interval = 2
-  var valid: Bool { [1, 2, 5].contains(interval) }
+  // Old archives use one flag for the six hardware labels. Preserve that
+  // choice for unedited rows, including metrics that are currently hidden.
+  private(set) var iconLabels: Bool? = nil
+  private(set) var labelOverrides: [String: Bool]? = nil
+  // Legacy per-item widths are deliberately ignored. Missing values use
+  // a stable default, including archives created before the global picker.
+  private(set) var widthMode: MetricWidth? = nil
+  var width: MetricWidth {
+    get { widthMode ?? .comfortable }
+    set { widthMode = newValue == .comfortable ? nil : newValue }
+  }
+  func usesIcon(_ key: Metric) -> Bool {
+    if let explicit = labelOverrides?[key.rawValue] { return explicit }
+    if key.network || key == .power || key == .cost { return true }
+    return iconLabels ?? true
+  }
+  mutating func setIcon(_ icon: Bool, for key: Metric) {
+    if labelOverrides == nil { labelOverrides = [:] }
+    labelOverrides?[key.rawValue] = icon
+  }
+  mutating func resetDisplay() {
+    iconLabels = nil
+    labelOverrides = nil
+    width = .comfortable
+  }
+  static func groupKey(_ group: [Metric]) -> String {
+    group.map(\.rawValue).joined(separator: "-")
+  }
+  func displayGroup(for key: Metric) -> [Metric] {
+    if key.network && !split && enabled.contains(.upload) == enabled.contains(.download) {
+      return [.upload, .download]
+    }
+    return [key]
+  }
+  var tariff: EnergyTariff?
+  var recordEnergy: Bool?
+  var recording: Bool { recordEnergy == true }
+  var pricing: EnergyTariff { tariff ?? EnergyTariff() }
+  var sampled: Set<Metric> {
+    var result = enabled
+    if recording { result.formUnion([.power, .cost]) }
+    if result.contains(.cost) { result.insert(.power) }
+    return result
+  }
+  var valid: Bool {
+    [1, 2, 5].contains(interval) && (tariff?.valid ?? true)
+  }
   var groups: [[Metric]] {
-    let joined = !split && enabled.isSuperset(of: [.upload, .download])
-    return Metric.allCases.compactMap { key in
+    Metric.allCases.compactMap { key in
       guard enabled.contains(key) else { return nil }
-      if joined && key.network { return key == .upload ? [.upload, .download] : nil }
-      return [key]
+      let group = displayGroup(for: key)
+      return group.first == key ? group : nil
     }
   }
 }
@@ -120,6 +210,8 @@ struct History {
         .gpu: Reading(value: j == 30 ? 20 : 21 - s * 12 + t * 5),
         .memory: Reading(value: a.percent, capacity: a),
         .disk: Reading(value: disk.percent, capacity: disk),
+        .power: Reading(value: 31 + 9 * s),
+        .cost: Reading(value: (31 + 9 * s) * 0.0006),
         .cpuTemp: Reading(value: j == 30 ? 53 : 53 + s * 3 + t, hottest: 59),
         .gpuTemp: Reading(value: j == 30 ? 48 : 48 - s * 3 + t, hottest: 54),
       ]

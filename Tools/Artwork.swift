@@ -102,15 +102,6 @@ func trail(_ start: P, _ controls: [[F]], _ color: C, _ width: F, _ dotted: Bool
   color.setStroke()
   p.stroke()
 }
-func plane(_ x: F, _ y: F, _ s: F = 1) {
-  move(x, y, s) {
-    poly([(0, 29), (104, 0), (37, 41)], c(0x76B3FF))
-    poly([(37, 41), (104, 0), (44, 68)], c(0x2253CF))
-    poly([(44, 68), (104, 0), (46, 44)], c(0x163CA4))
-    poly([(46, 44), (104, 0), (80, 61)], c(0x337DFA))
-    poly([(0, 29), (104, 0), (32, 36)], c(0xA2D6FF))
-  }
-}
 func sky(_ x: F, _ y: F, _ w: F, _ h: F, _ zoom: Bool = false, _ dark: Bool = false) {
   local {
     box(x, y, w, h, 12).addClip()
@@ -216,10 +207,23 @@ func hero(_ x: F, _ y: F, _ w: F, _ h: F) {
         cl.setFill()
         path.fill()
       }
-      trail(
-        P(x: 310, y: h + 2), [[372, 67, 487, 40, 483, 77], [480, 105, 401, 88, 548, 60]],
-        c(0x6E9AEF), 1.7, true)
-      shadow(0.08, 10, 6) { plane(542, 20, 1.13) }
+      circ(608, 64, 118, c(0xFFFFFE, 0.23))
+      circ(608, 64, 93, c(0xFFFFFE, 0.45))
+      circ(608, 64, 70, c(0xFFF2CD))
+      for (i, tint) in [0xA7CCFF, 0x7FB1FC, 0x518EED].enumerated() {
+        let path = NSBezierPath()
+        let y = F(i) * 20
+        path.move(to: P(x: 300, y: h))
+        path.curve(
+          to: P(x: 530, y: 65 + y), controlPoint1: P(x: 398, y: 125),
+          controlPoint2: P(x: 425, y: 10 + y * 1.6))
+        path.curve(
+          to: P(x: w, y: 25 + y * 2), controlPoint1: P(x: 635, y: 115 + y),
+          controlPoint2: P(x: 637, y: 10 + y * 2))
+        path.line(to: P(x: w, y: h))
+        path.close()
+        NSGradient(starting: c(tint, 0), ending: c(tint))!.draw(in: path, angle: 4)
+      }
       for (x, y) in [(400, 27), (684, 52), (524, 102)] {
         sym("sparkle", F(x), F(y), 16, c(0xFFFFFF, 0.8))
       }

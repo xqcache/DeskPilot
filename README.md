@@ -1,34 +1,56 @@
-# DeskPilot 0.4.9
+# DeskPilot 0.5.0
 
 DeskPilot 是一款原生 macOS 菜单栏工具，把全局快捷键、访达增强、鼠标滚动与缩放、显示器控制、窗口置顶、小米遥控器和菜单栏监控放在同一个设置窗口里。功能模块和监控指标可以单独启用。
 
-[![macOS 构建与测试](https://github.com/xqcache/DeskPilot/actions/workflows/macos.yml/badge.svg)](https://github.com/xqcache/DeskPilot/actions/workflows/macos.yml) · [MIT 许可证](LICENSE) · [界面设计稿](Media/Promo/DeskPilot-Review.pdf) · [原生界面截图](Media/Native-0.4.9)
+[![macOS 构建与测试](https://github.com/xqcache/DeskPilot/actions/workflows/macos.yml/badge.svg)](https://github.com/xqcache/DeskPilot/actions/workflows/macos.yml) · [MIT 许可证](LICENSE) · [界面设计稿](Media/Promo/DeskPilot-Review.pdf) · [原生界面截图](Media/Native-0.5.0)
 
-[菜单栏增强](#菜单栏增强) · [功能图解](#功能图解) · [遥控器与语音输入](#遥控器与语音输入) · [默认应用示例](#默认应用示例) · [本机构建](#本机构建) · [使用说明](#启动和切换) · [完整图库](#完整图库)
+[菜单栏增强](#菜单栏增强) · [用电统计](#用电统计) · [功能图解](#功能图解) · [遥控器与语音输入](#遥控器与语音输入) · [默认应用示例](#默认应用示例) · [本机构建](#本机构建) · [使用说明](#启动和切换) · [完整图库](#完整图库)
 
-[下载 macOS 通用版 DMG 和校验文件](https://github.com/xqcache/DeskPilot/releases/tag/v0.4.9) · macOS 14 及以上，支持 Apple 芯片和 Intel。GitHub Actions 构建使用临时签名，未经 Apple 公证，系统可能阻止打开。
+[下载 macOS 通用版 DMG 和校验文件](https://github.com/xqcache/DeskPilot/releases/tag/v0.5.0) · macOS 14 及以上，支持 Apple 芯片和 Intel。GitHub Actions 构建使用临时签名，未经 Apple 公证，系统可能阻止打开。
 
 ## 菜单栏增强
 
-在「系统 → 菜单栏增强」选择想看的指标。八项默认都关闭，独立于「暂停全部」。按住 ⌘ 拖动指标可以排序，拖出菜单栏即可关闭。纸飞机仍打开快捷面板。
+在「系统 → 菜单栏增强」中选择指标。十项默认关闭，独立于「暂停全部」。按住 ⌘ 拖动指标可排序，拖出菜单栏即可关闭。点击菜单栏的 D 形图标打开快捷面板。
+
+预览区的**宽度**同时控制全部指标。默认「舒适」，读数从一位变成三位时，旁边的项目仍留在原位。
+
+| 紧凑 | 舒适（默认） | 宽松 | 自动 |
+| --- | --- | --- | --- |
+| 每项 48 pt | 每项 60 pt | 每项 76 pt | 随读数变化 |
+
+宽度指每项内容占用的空间，不含系统间距。合并显示的上传和下载占一项。每项可以单独选「图标」或「文字」。「重置显示」恢复图标和舒适宽度，保留开关、单位及刷新间隔。
 
 | 功能概览 | 菜单栏增强 |
 | --- | --- |
-| [![功能概览](Media/Guide/Thumbs/current/概览.webp)](Media/Native-0.4.9/概览.png) | [![菜单栏增强](Media/Guide/Thumbs/current/菜单栏增强-dark.webp)](Media/Native-0.4.9/菜单栏增强-dark.png) |
+| [![功能概览](Media/Guide/Thumbs/current/概览.webp)](Media/Native-0.5.0/概览.png) | [![菜单栏增强](Media/Guide/Thumbs/current/菜单栏增强-dark.webp)](Media/Native-0.5.0/菜单栏增强-dark.png) |
 
 - **网速**按活跃物理网卡汇总，自动换算单位。上传和下载可合并为上下两行，也可拆开独立移动。
 - **资源占用**显示整机 CPU、GPU 利用率和估算的内存占用。内存可以切换为已用 GB。系统盘显示当前启动卷的**剩余百分比**，点开可查看可用空间和总容量。
 - **温度**可分别开启 CPU 和 GPU 摄氏温度。无法取得可靠数据时显示「—」。读取指标无需管理员权限。
 
-点击指标可查看最近 60 秒的曲线、均值和峰值。默认每 2 秒刷新，也可选 1 秒或 5 秒。历史只保存在内存中，全部关闭或系统休眠时停止采样。截图使用演示数据，点击可放大。
+- **系统总功率与实时电费**可分别显示。电费按当前功率和当前时段的单价折算为元/小时。功率不可用或尚未填价时，对应读数显示「—」。
+
+点击指标可查看最近 60 秒的曲线、均值和峰值。默认每 2 秒刷新，也可选 1 秒或 5 秒。60 秒曲线只保存在内存中。所有指标和用电统计都关闭时，或系统休眠时，停止采样。截图使用演示数据，点击可放大。
+
+### 用电统计
+
+[![用电统计预览](Media/Guide/Thumbs/current/用电统计-dark.webp)](Media/Native-0.5.0/用电统计-dark.png)
+
+在「系统 → 用电统计」打开「记录用电与电费」后，才能查看今天、本周、本月和今年的用电量、平均与峰值功率、费用及日均费用。默认关闭，关闭后保留已有统计。只打开菜单栏实时指标不会记录用电历史。
+
+用电趋势图支持切换用电量柱状图、电费折线图和平均功率折线图。今天按小时、本周和本月按天、今年按月展示。将鼠标移到图上查看该时段的读数。
+
+「设置电价」默认使用统一电价，单价留空。峰谷电价支持每天一个可跨午夜的谷时区间，其余时间按峰时计价。未填价的时段只记录用电量，修改单价只影响之后的记录。日均费用按有计价记录的天数计算。用电量由 Mac 的有效功率采样估算，休眠和长时间缺失的读数不补算。
+
+用电按小时汇总，遥控器按天汇总，两者分表保存在本机 `~/Library/Application Support/DeskPilot/statistics.sqlite3`。首次启动时自动迁移旧版遥控器统计，核对成功后清理旧记录。
 
 | 上传和下载 | 系统盘剩余空间 |
 | --- | --- |
-| [![上传和下载](Media/Guide/Thumbs/current/Status-upload-download.webp)](Media/Native-0.4.9/Status-upload-download.png) | [![系统盘剩余空间](Media/Guide/Thumbs/current/Status-disk.webp)](Media/Native-0.4.9/Status-disk.png) |
+| [![上传和下载](Media/Guide/Thumbs/current/Status-upload-download.webp)](Media/Native-0.5.0/Status-upload-download.png) | [![系统盘剩余空间](Media/Guide/Thumbs/current/Status-disk.webp)](Media/Native-0.5.0/Status-disk.png) |
 
 ## 功能图解
 
-按 ⌃⌥⌘T 新开终端窗口，按 ⌃⌘E 新开访达窗口。其他常用操作可以放进快捷键、访达右键菜单或菜单栏的纸飞机面板。
+按 ⌃⌥⌘T 新开终端窗口，按 ⌃⌘E 新开访达窗口。其他常用操作可以放进快捷键、访达右键菜单或菜单栏的快捷面板。
 
 点击静态预览可查看原始 PNG。下方按编号展示 27 张设计图，GIF 用示例数据模拟操作。旧图中的版本号、菜单和置顶外观可能与当前版本不同。
 
@@ -139,7 +161,7 @@ DeskPilot 是一款原生 macOS 菜单栏工具，把全局快捷键、访达增
 | 15 · 快捷面板 | 16 · 选择活动进程 |
 | --- | --- |
 | [![15-快捷面板](Media/Guide/Thumbs/promo/15-快捷面板.webp)](Media/Promo/PNG/15-快捷面板.png) | [![16-选择活动进程](Media/Guide/Thumbs/promo/16-选择活动进程.webp)](Media/Promo/PNG/16-选择活动进程.png) |
-| 点击菜单栏纸飞机，直接调整当前应用的滚动方式、点选置顶窗口或调节屏幕亮度。 | 跟随前台应用，或从运行中的进程和访达中指定应用。已固定的应用不会随前台切换。 |
+| 点击菜单栏的 D 形图标，直接调整当前应用的滚动方式、点选置顶窗口或调节屏幕亮度。 | 跟随前台应用，或从运行中的进程和访达中指定应用。已固定的应用不会随前台切换。 |
 
 <details>
 <summary>▶ 在快捷面板选择正在运行的终端，单独关闭平滑滚动（GIF）</summary>
@@ -211,16 +233,18 @@ DeskPilot 是一款原生 macOS 菜单栏工具，把全局快捷键、访达增
 
 ## 遥控器与语音输入
 
-面向小米蓝牙遥控器 2 和 2 Pro（RC001 / RC003）。模块默认关闭。当前版本通过了模拟按键、语音数据和虚拟麦克风回环测试，两款遥控器的实机兼容性待验证。
+面向小米蓝牙遥控器 2 和 2 Pro（RC001 / RC003）。模块默认关闭。本地开发版已在固件 2671 的小米蓝牙语音遥控器上验证按住说话、MiRemoteV 2ch 和微信输入法转写。其他型号和固件仍需实测。
 
 | 遥控器按键映射 | 语音输入 |
 | --- | --- |
-| [![遥控器按键映射](Media/Guide/Thumbs/current/Remote-1.webp)](Media/Native-0.4.9/Remote-1.png) | [![语音输入](Media/Guide/Thumbs/current/Remote-2-dark.webp)](Media/Native-0.4.9/Remote-2-dark.png) |
+| [![遥控器按键映射](Media/Guide/Thumbs/current/Remote-1.webp)](Media/Native-0.5.0/Remote-1.png) | [![语音输入](Media/Guide/Thumbs/current/Remote-2-dark.webp)](Media/Native-0.5.0/Remote-2-dark.png) |
 
-1. 在 macOS「系统设置 → 蓝牙」中配对。打开 DeskPilot「遥控器 → 设备管理」，添加并选择遥控器。首次使用请允许蓝牙、输入监控和辅助功能。可以保存多只设备，一次使用一只。
-2. 在「按键映射」的左上角点「＋」新建配置，或从配置菜单复制、重命名、删除和切换配置。新建从出厂按键开始，复制会保留这套配置的应用例外。之前的映射保留在「全局默认」中。也可在菜单栏快捷面板切换，重启后沿用上次选择。点击遥控器图上的按钮，或切换到列表编辑。方向和音量键支持持续连发，确认键对应回车，返回键对应 Esc。单击、双击和长按可映射到键盘、系统控制、应用、脚本或内部动作。在「所有应用」中设置这套配置的通用按键，也可以从下拉菜单添加应用，未修改的按键继承这套配置的通用映射。按键测试会暂停 DeskPilot 的映射动作。
+1. 在 macOS「系统设置 → 蓝牙」中配对。打开 DeskPilot「遥控器 → 设备管理」，添加并选择遥控器。首次使用请允许蓝牙、输入监控和辅助功能。可以保存多只设备，一次使用一只。型号为 RC003 的遥控器共用[银色矢量图](Resources/Artwork/XiaomiRemote-RC003.svg)，设备管理和按键映射均按型号显示。
+2. 在「按键映射」的左上角点「＋」新建配置，或从配置菜单复制、重命名、删除和切换配置。新建从出厂按键开始，复制会保留这套配置的应用例外。之前的映射保留在「全局默认」中。也可在菜单栏快捷面板切换，重启后沿用上次选择。点击遥控器图上的按钮，或切换到列表编辑。方向和音量键支持持续连发，确认键对应回车，返回键默认对应 ⌫（Backspace），单击退格，双击清空当前可编辑输入框，默认不连发。为区分双击，单击在松开后默认等待 250 毫秒。可为任意键选择「系统控制 → 清空输入」，也可在「模拟按键」中录制键盘组合。清空输入跳过密码框以及未提供可写文本值的控件。单击、双击和长按可映射到键盘、系统控制、应用、脚本或内部动作。在「所有应用」中设置这套配置的通用按键，也可以从下拉菜单添加应用，未修改的按键继承这套配置的通用映射。按键测试只显示按键反馈，暂停映射并拦截匹配的系统按键，不计入使用统计。
 3. 在「语音输入」中选择虚拟麦克风。在微信输入法中选择同一设备，并把两边的按住说话快捷键设为相同的键（默认 fn）。打开「语音诊断」查看数据接收与解码状态，再在文本框按住语音键测试识别。选择「纯麦克风」后仅传输音频，适合在其他应用中使用。
-4. 「高级设置」提供独占和兼容模式。独占只针对匹配的小米遥控器。兼容模式保留系统原始按键，配置自定义动作时可能同时触发系统行为。
+4. 「显示 DeskPilot 录音浮窗」在语音输入模式下默认关闭，纯麦克风模式单独记忆开关。点击「预览」可拖动浮窗并保存位置，双击复位。
+5. 「高级设置」提供独占和兼容模式。系统拒绝独占时自动改用兼容模式，过滤匹配的遥控器语音键，普通按键仍可能同时触发系统行为。
+6. 「使用统计」按今天、本周（周一起）、今年和累计展示语音时长与次数。点选时间范围可查看各按键次数。音频按成功送入虚拟麦克风的采样数计时，包含按住时的停顿，整次计入开始当天。长按连发只算一次，按键测试和麦克风测试不计入。仅在本机保存每日汇总，不读取输入法生成的文字。
 
 DeskPilot 在本地解码遥控器音频并写入虚拟设备，不保存录音，也不修改系统默认输入输出。语音转文字由所选输入法处理。自动选择顺序为 `DeskPilot Mic`、`MiRemoteV 2ch`、`BlackHole 2ch`。手动选定的设备离线时停止输出。已有可用设备时可跳过驱动安装。
 
@@ -285,7 +309,7 @@ cmake --build --preset release --target dmg
 
 该目标依次完成 Release 构建、Swift 单测、只读访达通信测试、虚拟麦克风回环测试和项目内安装，再从 `install/release/DeskPilot.app` 制作压缩镜像。镜像包含通用版 DeskPilot、指向「应用程序」的快捷方式以及可选驱动安装和卸载包。打包脚本会只读挂载镜像，核对主程序、访达扩展与 XPC 服务的签名、版本、架构和文件内容，然后弹出镜像。
 
-文件名来自实际版本、构建号和处理器架构，例如 `build/release/DeskPilot-0.4.9-19-macOS-universal.dmg`。同目录的 `.dmg.sha256` 可用以下命令校验。
+文件名来自实际版本、构建号和处理器架构，例如 `build/release/DeskPilot-0.5.0-20-macOS-universal.dmg`。同目录的 `.dmg.sha256` 可用以下命令校验。
 
 ```sh
 (cd build/release && shasum -a 256 -c DeskPilot-*.dmg.sha256)
@@ -295,7 +319,7 @@ cmake --build --preset release --target dmg
 
 ## 启动和切换
 
-首次启动会打开设置。以后点击菜单栏纸飞机，再点「设置」。关闭窗口后服务继续运行，退出程序请用快捷面板的「退出 DeskPilot」。在「通用」中选择是否登录时启动。
+首次启动会打开设置。以后点击菜单栏的 D 形图标，再点「设置」。设置窗口打开时，DeskPilot 显示在 Dock 和 ⌘Tab 切换器中。按 ⌘W 关闭设置后，菜单栏服务继续运行。退出程序可用快捷面板的「退出 DeskPilot」。在「通用」中选择是否登录时启动。
 
 - 快捷键默认是 ⌃⌥⌘T 和 ⌃⌘E，每次新开终端和访达窗口。通用设置只支持导出和恢复 DeskPilot 自身的备份。旧应用仍占用组合键时，退出它后在快捷键页点「重试注册」。
 - 访达增强需要在权限管理里点击访达扩展的「打开设置」，启用 DeskPilot。若 FinderOpenHere 仍在运行，两个扩展可能同时显示。访达扩展在主应用退出后也可能由系统加载。要停用菜单，请关闭访达增强开关或禁用扩展。
@@ -327,7 +351,7 @@ cmake --build --preset release --target dmg
 
 创建单个文件时，访达自动定位并进入重新命名，选中最后一个扩展名前的文字。例如「会议.纪要 2.md」会选中「会议.纪要 2」。直接输入新名称，按回车确认，按 Esc 保留默认名称。自动重命名使用 DeskPilot 的「辅助功能」授权。未授权、一次创建多个文件或无法确认当前选中的新文件时，仅定位文件。
 
-在「权限管理」中可查看扩展注册位置是否匹配及最近一次菜单响应。若已开启但没有菜单，展开「访达右键菜单没有出现？」，点击「重新注册当前扩展」。该操作只注册当前应用内的扩展，不替用户启用，也不会结束访达。到「通用 › 登录项与扩展 › 访达」确认已启用「DeskPilot 访达增强」，再在本地目录空白处右键并返回权限页重新检查。系统开关、功能开关和菜单项的显示位置分别生效。
+在「权限管理」中可查看扩展注册位置是否匹配及最近一次菜单响应。更新后如果连续两次未找到扩展，DeskPilot 会尝试补注册一次，保留系统原有的开关选择。若仍显示「需注册」，可在该行点「重新注册」。若已开启但没有菜单，展开「访达右键菜单没有出现？」，点击「重新注册当前扩展」。该操作只注册当前应用内的扩展，不替用户启用，也不会结束访达。到「通用 › 登录项与扩展 › 访达」确认已启用「DeskPilot 访达增强」，再在本地目录空白处右键并返回权限页重新检查。系统开关、功能开关和菜单项的显示位置分别生效。
 
 DeskFinder.appex 在展示菜单时只传递场景类型，点击动作后传递路径和动作标识。Launcher.xpc 验证客户端签名、重新读取用户配置、验证所选动作在当前场景可用，然后执行。执行命令具有当前用户权限。只恢复可信的 DeskPilot 备份。备份含有脚本正文和路径。配置保存在 ~/Library/Application Support/DeskPilot/ 以及应用偏好设置中，原型 JSON 与原生配置格式不同。
 
@@ -392,57 +416,61 @@ DeskPilot 自有代码采用 [MIT 许可证](LICENSE)。来自 [MonitorControl](
 </details>
 
 <details>
-<summary>0.4.9 原生界面 · 91 张，浅色与深色对照</summary>
+<summary>0.5.0 原生界面 · 99 张，浅色与深色对照</summary>
 
 | 界面 | 浅色 | 深色 |
 | --- | --- | --- |
-| 概览 | [![概览（浅色）](Media/Guide/Thumbs/current/概览.webp)](Media/Native-0.4.9/概览.png) | [![概览（深色）](Media/Guide/Thumbs/current/概览-dark.webp)](Media/Native-0.4.9/概览-dark.png) |
-| 快捷键 | [![快捷键（浅色）](Media/Guide/Thumbs/current/快捷键.webp)](Media/Native-0.4.9/快捷键.png) | [![快捷键（深色）](Media/Guide/Thumbs/current/快捷键-dark.webp)](Media/Native-0.4.9/快捷键-dark.png) |
-| 访达增强 | [![访达增强（浅色）](Media/Guide/Thumbs/current/访达增强.webp)](Media/Native-0.4.9/访达增强.png) | [![访达增强（深色）](Media/Guide/Thumbs/current/访达增强-dark.webp)](Media/Native-0.4.9/访达增强-dark.png) |
-| 访达菜单图标 | [![访达菜单图标（浅色）](Media/Guide/Thumbs/current/MenuSymbols.webp)](Media/Native-0.4.9/MenuSymbols.png) | [![访达菜单图标（深色）](Media/Guide/Thumbs/current/MenuSymbols-dark.webp)](Media/Native-0.4.9/MenuSymbols-dark.png) |
-| 默认打开方式 | [![默认打开方式（浅色）](Media/Guide/Thumbs/current/默认打开方式.webp)](Media/Native-0.4.9/默认打开方式.png) | [![默认打开方式（深色）](Media/Guide/Thumbs/current/默认打开方式-dark.webp)](Media/Native-0.4.9/默认打开方式-dark.png) |
-| 更改默认应用 | [![更改默认应用（浅色）](Media/Guide/Thumbs/current/更改默认应用.webp)](Media/Native-0.4.9/更改默认应用.png) | [![更改默认应用（深色）](Media/Guide/Thumbs/current/更改默认应用-dark.webp)](Media/Native-0.4.9/更改默认应用-dark.png) |
-| 图片分组 | [![图片分组（浅色）](Media/Guide/Thumbs/current/图片分组.webp)](Media/Native-0.4.9/图片分组.png) | [![图片分组（深色）](Media/Guide/Thumbs/current/图片分组-dark.webp)](Media/Native-0.4.9/图片分组-dark.png) |
-| 批量设置默认应用 | [![批量设置默认应用（浅色）](Media/Guide/Thumbs/current/批量设置默认应用.webp)](Media/Native-0.4.9/批量设置默认应用.png) | [![批量设置默认应用（深色）](Media/Guide/Thumbs/current/批量设置默认应用-dark.webp)](Media/Native-0.4.9/批量设置默认应用-dark.png) |
-| 添加后缀 | [![添加后缀（浅色）](Media/Guide/Thumbs/current/添加后缀.webp)](Media/Native-0.4.9/添加后缀.png) | [![添加后缀（深色）](Media/Guide/Thumbs/current/添加后缀-dark.webp)](Media/Native-0.4.9/添加后缀-dark.png) |
-| 鼠标与滚动 | [![鼠标与滚动（浅色）](Media/Guide/Thumbs/current/鼠标与滚动.webp)](Media/Native-0.4.9/鼠标与滚动.png) | [![鼠标与滚动（深色）](Media/Guide/Thumbs/current/鼠标与滚动-dark.webp)](Media/Native-0.4.9/鼠标与滚动-dark.png) |
-| 应用例外 | [![应用例外（浅色）](Media/Guide/Thumbs/current/应用例外.webp)](Media/Native-0.4.9/应用例外.png) | [![应用例外（深色）](Media/Guide/Thumbs/current/应用例外-dark.webp)](Media/Native-0.4.9/应用例外-dark.png) |
-| 按键映射 | [![按键映射（浅色）](Media/Guide/Thumbs/current/按键映射.webp)](Media/Native-0.4.9/按键映射.png) | [![按键映射（深色）](Media/Guide/Thumbs/current/按键映射-dark.webp)](Media/Native-0.4.9/按键映射-dark.png) |
-| 滚动来缩放 | [![滚动来缩放（浅色）](Media/Guide/Thumbs/current/滚动来缩放.webp)](Media/Native-0.4.9/滚动来缩放.png) | [![滚动来缩放（深色）](Media/Guide/Thumbs/current/滚动来缩放-dark.webp)](Media/Native-0.4.9/滚动来缩放-dark.png) |
-| 缩放应用 | [![缩放应用（浅色）](Media/Guide/Thumbs/current/缩放应用.webp)](Media/Native-0.4.9/缩放应用.png) | [![缩放应用（深色）](Media/Guide/Thumbs/current/缩放应用-dark.webp)](Media/Native-0.4.9/缩放应用-dark.png) |
-| 高级 | [![高级（浅色）](Media/Guide/Thumbs/current/高级.webp)](Media/Native-0.4.9/高级.png) | [![高级（深色）](Media/Guide/Thumbs/current/高级-dark.webp)](Media/Native-0.4.9/高级-dark.png) |
-| 显示器 | [![显示器（浅色）](Media/Guide/Thumbs/current/显示器.webp)](Media/Native-0.4.9/显示器.png) | [![显示器（深色）](Media/Guide/Thumbs/current/显示器-dark.webp)](Media/Native-0.4.9/显示器-dark.png) |
-| 窗口置顶 | [![窗口置顶（浅色）](Media/Guide/Thumbs/current/窗口置顶.webp)](Media/Native-0.4.9/窗口置顶.png) | [![窗口置顶（深色）](Media/Guide/Thumbs/current/窗口置顶-dark.webp)](Media/Native-0.4.9/窗口置顶-dark.png) |
-| 遥控器 | [![遥控器（浅色）](Media/Guide/Thumbs/current/遥控器.webp)](Media/Native-0.4.9/遥控器.png) | [![遥控器（深色）](Media/Guide/Thumbs/current/遥控器-dark.webp)](Media/Native-0.4.9/遥控器-dark.png) |
-| 遥控器 · 设备管理 | [![遥控器 · 设备管理（浅色）](Media/Guide/Thumbs/current/Remote-0.webp)](Media/Native-0.4.9/Remote-0.png) | [![遥控器 · 设备管理（深色）](Media/Guide/Thumbs/current/Remote-0-dark.webp)](Media/Native-0.4.9/Remote-0-dark.png) |
-| 遥控器 · 按键映射 | [![遥控器 · 按键映射（浅色）](Media/Guide/Thumbs/current/Remote-1.webp)](Media/Native-0.4.9/Remote-1.png) | [![遥控器 · 按键映射（深色）](Media/Guide/Thumbs/current/Remote-1-dark.webp)](Media/Native-0.4.9/Remote-1-dark.png) |
-| 遥控器 · 语音输入 | [![遥控器 · 语音输入（浅色）](Media/Guide/Thumbs/current/Remote-2.webp)](Media/Native-0.4.9/Remote-2.png) | [![遥控器 · 语音输入（深色）](Media/Guide/Thumbs/current/Remote-2-dark.webp)](Media/Native-0.4.9/Remote-2-dark.png) |
-| 遥控器 · 高级设置 | [![遥控器 · 高级设置（浅色）](Media/Guide/Thumbs/current/Remote-3.webp)](Media/Native-0.4.9/Remote-3.png) | [![遥控器 · 高级设置（深色）](Media/Guide/Thumbs/current/Remote-3-dark.webp)](Media/Native-0.4.9/Remote-3-dark.png) |
-| 菜单栏增强 | [![菜单栏增强（浅色）](Media/Guide/Thumbs/current/菜单栏增强.webp)](Media/Native-0.4.9/菜单栏增强.png) | [![菜单栏增强（深色）](Media/Guide/Thumbs/current/菜单栏增强-dark.webp)](Media/Native-0.4.9/菜单栏增强-dark.png) |
-| 详情 · 双向网速 | [![详情 · 双向网速（浅色）](Media/Guide/Thumbs/current/Status-upload-download.webp)](Media/Native-0.4.9/Status-upload-download.png) | [![详情 · 双向网速（深色）](Media/Guide/Thumbs/current/Status-upload-download-dark.webp)](Media/Native-0.4.9/Status-upload-download-dark.png) |
-| 详情 · 上传速度 | [![详情 · 上传速度（浅色）](Media/Guide/Thumbs/current/Status-upload.webp)](Media/Native-0.4.9/Status-upload.png) | [![详情 · 上传速度（深色）](Media/Guide/Thumbs/current/Status-upload-dark.webp)](Media/Native-0.4.9/Status-upload-dark.png) |
-| 详情 · 下载速度 | [![详情 · 下载速度（浅色）](Media/Guide/Thumbs/current/Status-download.webp)](Media/Native-0.4.9/Status-download.png) | [![详情 · 下载速度（深色）](Media/Guide/Thumbs/current/Status-download-dark.webp)](Media/Native-0.4.9/Status-download-dark.png) |
-| 详情 · 内存占用 | [![详情 · 内存占用（浅色）](Media/Guide/Thumbs/current/Status-memory.webp)](Media/Native-0.4.9/Status-memory.png) | [![详情 · 内存占用（深色）](Media/Guide/Thumbs/current/Status-memory-dark.webp)](Media/Native-0.4.9/Status-memory-dark.png) |
-| 详情 · CPU占用 | [![详情 · CPU占用（浅色）](Media/Guide/Thumbs/current/Status-cpu.webp)](Media/Native-0.4.9/Status-cpu.png) | [![详情 · CPU占用（深色）](Media/Guide/Thumbs/current/Status-cpu-dark.webp)](Media/Native-0.4.9/Status-cpu-dark.png) |
-| 详情 · GPU占用 | [![详情 · GPU占用（浅色）](Media/Guide/Thumbs/current/Status-gpu.webp)](Media/Native-0.4.9/Status-gpu.png) | [![详情 · GPU占用（深色）](Media/Guide/Thumbs/current/Status-gpu-dark.webp)](Media/Native-0.4.9/Status-gpu-dark.png) |
-| 详情 · 系统盘剩余空间 | [![详情 · 系统盘剩余空间（浅色）](Media/Guide/Thumbs/current/Status-disk.webp)](Media/Native-0.4.9/Status-disk.png) | [![详情 · 系统盘剩余空间（深色）](Media/Guide/Thumbs/current/Status-disk-dark.webp)](Media/Native-0.4.9/Status-disk-dark.png) |
-| 详情 · CPU温度 | [![详情 · CPU温度（浅色）](Media/Guide/Thumbs/current/Status-cpuTemp.webp)](Media/Native-0.4.9/Status-cpuTemp.png) | [![详情 · CPU温度（深色）](Media/Guide/Thumbs/current/Status-cpuTemp-dark.webp)](Media/Native-0.4.9/Status-cpuTemp-dark.png) |
-| 详情 · GPU温度 | [![详情 · GPU温度（浅色）](Media/Guide/Thumbs/current/Status-gpuTemp.webp)](Media/Native-0.4.9/Status-gpuTemp.png) | [![详情 · GPU温度（深色）](Media/Guide/Thumbs/current/Status-gpuTemp-dark.webp)](Media/Native-0.4.9/Status-gpuTemp-dark.png) |
-| 通用 | [![通用（浅色）](Media/Guide/Thumbs/current/通用.webp)](Media/Native-0.4.9/通用.png) | [![通用（深色）](Media/Guide/Thumbs/current/通用-dark.webp)](Media/Native-0.4.9/通用-dark.png) |
-| 权限管理 | [![权限管理（浅色）](Media/Guide/Thumbs/current/权限管理.webp)](Media/Native-0.4.9/权限管理.png) | [![权限管理（深色）](Media/Guide/Thumbs/current/权限管理-dark.webp)](Media/Native-0.4.9/权限管理-dark.png) |
-| 关于 | [![关于（浅色）](Media/Guide/Thumbs/current/关于.webp)](Media/Native-0.4.9/关于.png) | [![关于（深色）](Media/Guide/Thumbs/current/关于-dark.webp)](Media/Native-0.4.9/关于-dark.png) |
-| 快捷面板 | [![快捷面板（浅色）](Media/Guide/Thumbs/current/Quick-light.webp)](Media/Native-0.4.9/Quick-light.png) | [![快捷面板（深色）](Media/Guide/Thumbs/current/Quick-dark.webp)](Media/Native-0.4.9/Quick-dark.png) |
-| 应用快捷键 | [![应用快捷键（浅色）](Media/Guide/Thumbs/current/Editor-1.webp)](Media/Native-0.4.9/Editor-1.png) | [![应用快捷键（深色）](Media/Guide/Thumbs/current/Editor-1-dark.webp)](Media/Native-0.4.9/Editor-1-dark.png) |
-| Shell命令 | [![Shell命令（浅色）](Media/Guide/Thumbs/current/Editor-2.webp)](Media/Native-0.4.9/Editor-2.png) | [![Shell命令（深色）](Media/Guide/Thumbs/current/Editor-2-dark.webp)](Media/Native-0.4.9/Editor-2-dark.png) |
-| AppleScript | [![AppleScript（浅色）](Media/Guide/Thumbs/current/Editor-3.webp)](Media/Native-0.4.9/Editor-3.png) | [![AppleScript（深色）](Media/Guide/Thumbs/current/Editor-3-dark.webp)](Media/Native-0.4.9/Editor-3-dark.png) |
-| 创建文件 | [![创建文件（浅色）](Media/Guide/Thumbs/current/Editor-4.webp)](Media/Native-0.4.9/Editor-4.png) | [![创建文件（深色）](Media/Guide/Thumbs/current/Editor-4-dark.webp)](Media/Native-0.4.9/Editor-4-dark.png) |
-| 菜单分组 | [![菜单分组（浅色）](Media/Guide/Thumbs/current/Editor-5.webp)](Media/Native-0.4.9/Editor-5.png) | [![菜单分组（深色）](Media/Guide/Thumbs/current/Editor-5-dark.webp)](Media/Native-0.4.9/Editor-5-dark.png) |
-| 访达Shell脚本 | [![访达Shell脚本（浅色）](Media/Guide/Thumbs/current/Editor-6.webp)](Media/Native-0.4.9/Editor-6.png) | [![访达Shell脚本（深色）](Media/Guide/Thumbs/current/Editor-6-dark.webp)](Media/Native-0.4.9/Editor-6-dark.png) |
-| 访达AppleScript | [![访达AppleScript（浅色）](Media/Guide/Thumbs/current/Editor-7.webp)](Media/Native-0.4.9/Editor-7.png) | [![访达AppleScript（深色）](Media/Guide/Thumbs/current/Editor-7-dark.webp)](Media/Native-0.4.9/Editor-7-dark.png) |
-| 内置动作 | [![内置动作（浅色）](Media/Guide/Thumbs/current/Editor-8.webp)](Media/Native-0.4.9/Editor-8.png) | [![内置动作（深色）](Media/Guide/Thumbs/current/Editor-8-dark.webp)](Media/Native-0.4.9/Editor-8-dark.png) |
-| 应用图标 | [![应用图标（浅色）](Media/Guide/Thumbs/current/Editor-9.webp)](Media/Native-0.4.9/Editor-9.png) | [![应用图标（深色）](Media/Guide/Thumbs/current/Editor-9-dark.webp)](Media/Native-0.4.9/Editor-9-dark.png) |
+| 概览 | [![概览（浅色）](Media/Guide/Thumbs/current/概览.webp)](Media/Native-0.5.0/概览.png) | [![概览（深色）](Media/Guide/Thumbs/current/概览-dark.webp)](Media/Native-0.5.0/概览-dark.png) |
+| 快捷键 | [![快捷键（浅色）](Media/Guide/Thumbs/current/快捷键.webp)](Media/Native-0.5.0/快捷键.png) | [![快捷键（深色）](Media/Guide/Thumbs/current/快捷键-dark.webp)](Media/Native-0.5.0/快捷键-dark.png) |
+| 访达增强 | [![访达增强（浅色）](Media/Guide/Thumbs/current/访达增强.webp)](Media/Native-0.5.0/访达增强.png) | [![访达增强（深色）](Media/Guide/Thumbs/current/访达增强-dark.webp)](Media/Native-0.5.0/访达增强-dark.png) |
+| 访达菜单图标 | [![访达菜单图标（浅色）](Media/Guide/Thumbs/current/MenuSymbols.webp)](Media/Native-0.5.0/MenuSymbols.png) | [![访达菜单图标（深色）](Media/Guide/Thumbs/current/MenuSymbols-dark.webp)](Media/Native-0.5.0/MenuSymbols-dark.png) |
+| 默认打开方式 | [![默认打开方式（浅色）](Media/Guide/Thumbs/current/默认打开方式.webp)](Media/Native-0.5.0/默认打开方式.png) | [![默认打开方式（深色）](Media/Guide/Thumbs/current/默认打开方式-dark.webp)](Media/Native-0.5.0/默认打开方式-dark.png) |
+| 更改默认应用 | [![更改默认应用（浅色）](Media/Guide/Thumbs/current/更改默认应用.webp)](Media/Native-0.5.0/更改默认应用.png) | [![更改默认应用（深色）](Media/Guide/Thumbs/current/更改默认应用-dark.webp)](Media/Native-0.5.0/更改默认应用-dark.png) |
+| 图片分组 | [![图片分组（浅色）](Media/Guide/Thumbs/current/图片分组.webp)](Media/Native-0.5.0/图片分组.png) | [![图片分组（深色）](Media/Guide/Thumbs/current/图片分组-dark.webp)](Media/Native-0.5.0/图片分组-dark.png) |
+| 批量设置默认应用 | [![批量设置默认应用（浅色）](Media/Guide/Thumbs/current/批量设置默认应用.webp)](Media/Native-0.5.0/批量设置默认应用.png) | [![批量设置默认应用（深色）](Media/Guide/Thumbs/current/批量设置默认应用-dark.webp)](Media/Native-0.5.0/批量设置默认应用-dark.png) |
+| 添加后缀 | [![添加后缀（浅色）](Media/Guide/Thumbs/current/添加后缀.webp)](Media/Native-0.5.0/添加后缀.png) | [![添加后缀（深色）](Media/Guide/Thumbs/current/添加后缀-dark.webp)](Media/Native-0.5.0/添加后缀-dark.png) |
+| 鼠标与滚动 | [![鼠标与滚动（浅色）](Media/Guide/Thumbs/current/鼠标与滚动.webp)](Media/Native-0.5.0/鼠标与滚动.png) | [![鼠标与滚动（深色）](Media/Guide/Thumbs/current/鼠标与滚动-dark.webp)](Media/Native-0.5.0/鼠标与滚动-dark.png) |
+| 应用例外 | [![应用例外（浅色）](Media/Guide/Thumbs/current/应用例外.webp)](Media/Native-0.5.0/应用例外.png) | [![应用例外（深色）](Media/Guide/Thumbs/current/应用例外-dark.webp)](Media/Native-0.5.0/应用例外-dark.png) |
+| 按键映射 | [![按键映射（浅色）](Media/Guide/Thumbs/current/按键映射.webp)](Media/Native-0.5.0/按键映射.png) | [![按键映射（深色）](Media/Guide/Thumbs/current/按键映射-dark.webp)](Media/Native-0.5.0/按键映射-dark.png) |
+| 滚动来缩放 | [![滚动来缩放（浅色）](Media/Guide/Thumbs/current/滚动来缩放.webp)](Media/Native-0.5.0/滚动来缩放.png) | [![滚动来缩放（深色）](Media/Guide/Thumbs/current/滚动来缩放-dark.webp)](Media/Native-0.5.0/滚动来缩放-dark.png) |
+| 缩放应用 | [![缩放应用（浅色）](Media/Guide/Thumbs/current/缩放应用.webp)](Media/Native-0.5.0/缩放应用.png) | [![缩放应用（深色）](Media/Guide/Thumbs/current/缩放应用-dark.webp)](Media/Native-0.5.0/缩放应用-dark.png) |
+| 高级 | [![高级（浅色）](Media/Guide/Thumbs/current/高级.webp)](Media/Native-0.5.0/高级.png) | [![高级（深色）](Media/Guide/Thumbs/current/高级-dark.webp)](Media/Native-0.5.0/高级-dark.png) |
+| 显示器 | [![显示器（浅色）](Media/Guide/Thumbs/current/显示器.webp)](Media/Native-0.5.0/显示器.png) | [![显示器（深色）](Media/Guide/Thumbs/current/显示器-dark.webp)](Media/Native-0.5.0/显示器-dark.png) |
+| 窗口置顶 | [![窗口置顶（浅色）](Media/Guide/Thumbs/current/窗口置顶.webp)](Media/Native-0.5.0/窗口置顶.png) | [![窗口置顶（深色）](Media/Guide/Thumbs/current/窗口置顶-dark.webp)](Media/Native-0.5.0/窗口置顶-dark.png) |
+| 遥控器 | [![遥控器（浅色）](Media/Guide/Thumbs/current/遥控器.webp)](Media/Native-0.5.0/遥控器.png) | [![遥控器（深色）](Media/Guide/Thumbs/current/遥控器-dark.webp)](Media/Native-0.5.0/遥控器-dark.png) |
+| 遥控器 · 设备管理 | [![遥控器 · 设备管理（浅色）](Media/Guide/Thumbs/current/Remote-0.webp)](Media/Native-0.5.0/Remote-0.png) | [![遥控器 · 设备管理（深色）](Media/Guide/Thumbs/current/Remote-0-dark.webp)](Media/Native-0.5.0/Remote-0-dark.png) |
+| 遥控器 · 按键映射 | [![遥控器 · 按键映射（浅色）](Media/Guide/Thumbs/current/Remote-1.webp)](Media/Native-0.5.0/Remote-1.png) | [![遥控器 · 按键映射（深色）](Media/Guide/Thumbs/current/Remote-1-dark.webp)](Media/Native-0.5.0/Remote-1-dark.png) |
+| 遥控器 · 语音输入 | [![遥控器 · 语音输入（浅色）](Media/Guide/Thumbs/current/Remote-2.webp)](Media/Native-0.5.0/Remote-2.png) | [![遥控器 · 语音输入（深色）](Media/Guide/Thumbs/current/Remote-2-dark.webp)](Media/Native-0.5.0/Remote-2-dark.png) |
+| 遥控器 · 高级设置 | [![遥控器 · 高级设置（浅色）](Media/Guide/Thumbs/current/Remote-3.webp)](Media/Native-0.5.0/Remote-3.png) | [![遥控器 · 高级设置（深色）](Media/Guide/Thumbs/current/Remote-3-dark.webp)](Media/Native-0.5.0/Remote-3-dark.png) |
+| 遥控器 · 使用统计 | [![遥控器 · 使用统计（浅色）](Media/Guide/Thumbs/current/Remote-4.webp)](Media/Native-0.5.0/Remote-4.png) | [![遥控器 · 使用统计（深色）](Media/Guide/Thumbs/current/Remote-4-dark.webp)](Media/Native-0.5.0/Remote-4-dark.png) |
+| 菜单栏增强 | [![菜单栏增强（浅色）](Media/Guide/Thumbs/current/菜单栏增强.webp)](Media/Native-0.5.0/菜单栏增强.png) | [![菜单栏增强（深色）](Media/Guide/Thumbs/current/菜单栏增强-dark.webp)](Media/Native-0.5.0/菜单栏增强-dark.png) |
+| 详情 · 双向网速 | [![详情 · 双向网速（浅色）](Media/Guide/Thumbs/current/Status-upload-download.webp)](Media/Native-0.5.0/Status-upload-download.png) | [![详情 · 双向网速（深色）](Media/Guide/Thumbs/current/Status-upload-download-dark.webp)](Media/Native-0.5.0/Status-upload-download-dark.png) |
+| 详情 · 上传速度 | [![详情 · 上传速度（浅色）](Media/Guide/Thumbs/current/Status-upload.webp)](Media/Native-0.5.0/Status-upload.png) | [![详情 · 上传速度（深色）](Media/Guide/Thumbs/current/Status-upload-dark.webp)](Media/Native-0.5.0/Status-upload-dark.png) |
+| 详情 · 下载速度 | [![详情 · 下载速度（浅色）](Media/Guide/Thumbs/current/Status-download.webp)](Media/Native-0.5.0/Status-download.png) | [![详情 · 下载速度（深色）](Media/Guide/Thumbs/current/Status-download-dark.webp)](Media/Native-0.5.0/Status-download-dark.png) |
+| 详情 · 内存占用 | [![详情 · 内存占用（浅色）](Media/Guide/Thumbs/current/Status-memory.webp)](Media/Native-0.5.0/Status-memory.png) | [![详情 · 内存占用（深色）](Media/Guide/Thumbs/current/Status-memory-dark.webp)](Media/Native-0.5.0/Status-memory-dark.png) |
+| 详情 · CPU占用 | [![详情 · CPU占用（浅色）](Media/Guide/Thumbs/current/Status-cpu.webp)](Media/Native-0.5.0/Status-cpu.png) | [![详情 · CPU占用（深色）](Media/Guide/Thumbs/current/Status-cpu-dark.webp)](Media/Native-0.5.0/Status-cpu-dark.png) |
+| 详情 · GPU占用 | [![详情 · GPU占用（浅色）](Media/Guide/Thumbs/current/Status-gpu.webp)](Media/Native-0.5.0/Status-gpu.png) | [![详情 · GPU占用（深色）](Media/Guide/Thumbs/current/Status-gpu-dark.webp)](Media/Native-0.5.0/Status-gpu-dark.png) |
+| 详情 · 系统盘剩余空间 | [![详情 · 系统盘剩余空间（浅色）](Media/Guide/Thumbs/current/Status-disk.webp)](Media/Native-0.5.0/Status-disk.png) | [![详情 · 系统盘剩余空间（深色）](Media/Guide/Thumbs/current/Status-disk-dark.webp)](Media/Native-0.5.0/Status-disk-dark.png) |
+| 详情 · CPU温度 | [![详情 · CPU温度（浅色）](Media/Guide/Thumbs/current/Status-cpuTemp.webp)](Media/Native-0.5.0/Status-cpuTemp.png) | [![详情 · CPU温度（深色）](Media/Guide/Thumbs/current/Status-cpuTemp-dark.webp)](Media/Native-0.5.0/Status-cpuTemp-dark.png) |
+| 详情 · GPU温度 | [![详情 · GPU温度（浅色）](Media/Guide/Thumbs/current/Status-gpuTemp.webp)](Media/Native-0.5.0/Status-gpuTemp.png) | [![详情 · GPU温度（深色）](Media/Guide/Thumbs/current/Status-gpuTemp-dark.webp)](Media/Native-0.5.0/Status-gpuTemp-dark.png) |
+| 详情 · 系统总功率 | [![详情 · 系统总功率（浅色）](Media/Guide/Thumbs/current/Status-power.webp)](Media/Native-0.5.0/Status-power.png) | [![详情 · 系统总功率（深色）](Media/Guide/Thumbs/current/Status-power-dark.webp)](Media/Native-0.5.0/Status-power-dark.png) |
+| 详情 · 实时电费 | [![详情 · 实时电费（浅色）](Media/Guide/Thumbs/current/Status-cost.webp)](Media/Native-0.5.0/Status-cost.png) | [![详情 · 实时电费（深色）](Media/Guide/Thumbs/current/Status-cost-dark.webp)](Media/Native-0.5.0/Status-cost-dark.png) |
+| 用电统计 | [![用电统计（浅色）](Media/Guide/Thumbs/current/用电统计.webp)](Media/Native-0.5.0/用电统计.png) | [![用电统计（深色）](Media/Guide/Thumbs/current/用电统计-dark.webp)](Media/Native-0.5.0/用电统计-dark.png) |
+| 通用 | [![通用（浅色）](Media/Guide/Thumbs/current/通用.webp)](Media/Native-0.5.0/通用.png) | [![通用（深色）](Media/Guide/Thumbs/current/通用-dark.webp)](Media/Native-0.5.0/通用-dark.png) |
+| 权限管理 | [![权限管理（浅色）](Media/Guide/Thumbs/current/权限管理.webp)](Media/Native-0.5.0/权限管理.png) | [![权限管理（深色）](Media/Guide/Thumbs/current/权限管理-dark.webp)](Media/Native-0.5.0/权限管理-dark.png) |
+| 关于 | [![关于（浅色）](Media/Guide/Thumbs/current/关于.webp)](Media/Native-0.5.0/关于.png) | [![关于（深色）](Media/Guide/Thumbs/current/关于-dark.webp)](Media/Native-0.5.0/关于-dark.png) |
+| 快捷面板 | [![快捷面板（浅色）](Media/Guide/Thumbs/current/Quick-light.webp)](Media/Native-0.5.0/Quick-light.png) | [![快捷面板（深色）](Media/Guide/Thumbs/current/Quick-dark.webp)](Media/Native-0.5.0/Quick-dark.png) |
+| 应用快捷键 | [![应用快捷键（浅色）](Media/Guide/Thumbs/current/Editor-1.webp)](Media/Native-0.5.0/Editor-1.png) | [![应用快捷键（深色）](Media/Guide/Thumbs/current/Editor-1-dark.webp)](Media/Native-0.5.0/Editor-1-dark.png) |
+| Shell命令 | [![Shell命令（浅色）](Media/Guide/Thumbs/current/Editor-2.webp)](Media/Native-0.5.0/Editor-2.png) | [![Shell命令（深色）](Media/Guide/Thumbs/current/Editor-2-dark.webp)](Media/Native-0.5.0/Editor-2-dark.png) |
+| AppleScript | [![AppleScript（浅色）](Media/Guide/Thumbs/current/Editor-3.webp)](Media/Native-0.5.0/Editor-3.png) | [![AppleScript（深色）](Media/Guide/Thumbs/current/Editor-3-dark.webp)](Media/Native-0.5.0/Editor-3-dark.png) |
+| 创建文件 | [![创建文件（浅色）](Media/Guide/Thumbs/current/Editor-4.webp)](Media/Native-0.5.0/Editor-4.png) | [![创建文件（深色）](Media/Guide/Thumbs/current/Editor-4-dark.webp)](Media/Native-0.5.0/Editor-4-dark.png) |
+| 菜单分组 | [![菜单分组（浅色）](Media/Guide/Thumbs/current/Editor-5.webp)](Media/Native-0.5.0/Editor-5.png) | [![菜单分组（深色）](Media/Guide/Thumbs/current/Editor-5-dark.webp)](Media/Native-0.5.0/Editor-5-dark.png) |
+| 访达Shell脚本 | [![访达Shell脚本（浅色）](Media/Guide/Thumbs/current/Editor-6.webp)](Media/Native-0.5.0/Editor-6.png) | [![访达Shell脚本（深色）](Media/Guide/Thumbs/current/Editor-6-dark.webp)](Media/Native-0.5.0/Editor-6-dark.png) |
+| 访达AppleScript | [![访达AppleScript（浅色）](Media/Guide/Thumbs/current/Editor-7.webp)](Media/Native-0.5.0/Editor-7.png) | [![访达AppleScript（深色）](Media/Guide/Thumbs/current/Editor-7-dark.webp)](Media/Native-0.5.0/Editor-7-dark.png) |
+| 内置动作 | [![内置动作（浅色）](Media/Guide/Thumbs/current/Editor-8.webp)](Media/Native-0.5.0/Editor-8.png) | [![内置动作（深色）](Media/Guide/Thumbs/current/Editor-8-dark.webp)](Media/Native-0.5.0/Editor-8-dark.png) |
+| 应用图标 | [![应用图标（浅色）](Media/Guide/Thumbs/current/Editor-9.webp)](Media/Native-0.5.0/Editor-9.png) | [![应用图标（深色）](Media/Guide/Thumbs/current/Editor-9-dark.webp)](Media/Native-0.5.0/Editor-9-dark.png) |
 
-[![权限拖动浮窗](Media/Guide/Thumbs/current/拖动浮窗.webp)](Media/Native-0.4.9/拖动浮窗.png)
+[![权限拖动浮窗](Media/Guide/Thumbs/current/拖动浮窗.webp)](Media/Native-0.5.0/拖动浮窗.png)
 
 [查看 0.4.0 原生界面归档](Media/Native-0.4.0)
 

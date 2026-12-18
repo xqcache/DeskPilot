@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 244 1000" width="732" height="3000">
+  <title>Xiaomi Bluetooth voice remote</title>
+  <defs>
+    <linearGradient id="aluminium">
+      <stop stop-color="#77777a"/><stop offset=".014" stop-color="#b6b5b1"/>
+      <stop offset=".045" stop-color="#e1dfd8"/><stop offset=".093" stop-color="#faf8f0"/>
+      <stop offset=".24" stop-color="#f1efe9"/><stop offset=".66" stop-color="#e7e5df"/>
+      <stop offset=".87" stop-color="#dad8d3"/><stop offset=".94" stop-color="#cfcdc7"/>
+      <stop offset=".98" stop-color="#adaaa6"/><stop offset="1" stop-color="#777573"/>
+    </linearGradient>
+    <linearGradient id="light" x2="0" y2="1">
+      <stop stop-color="#fff" stop-opacity=".36"/><stop offset=".28" stop-color="#fff" stop-opacity="0"/>
+      <stop offset=".65" stop-color="#998a79" stop-opacity=".06"/><stop offset=".99" stop-color="#77685a" stop-opacity=".18"/>
+      <stop offset="1" stop-color="#3b3330" stop-opacity=".4"/>
+    </linearGradient>
+    <linearGradient id="rim" x2=".24" y2="1">
+      <stop stop-color="#221f1e"/><stop offset=".48" stop-color="#484642"/>
+      <stop offset=".9" stop-color="#98948c"/><stop offset="1" stop-color="#fffcf7"/>
+    </linearGradient>
+    <linearGradient id="key" x1=".09" y1=".04" x2=".7" y2="1">
+      <stop stop-color="#525356"/><stop offset=".48" stop-color="#626367"/><stop offset="1" stop-color="#727377"/>
+    </linearGradient>
+    <linearGradient id="rocker" x2="0" y2="1">
+      <stop stop-color="#535558"/><stop offset=".27" stop-color="#696b6e"/><stop offset=".52" stop-color="#77787a"/>
+      <stop offset=".77" stop-color="#606165"/><stop offset="1" stop-color="#737478"/>
+    </linearGradient>
+    <linearGradient id="ring" x2=".46" y2="1">
+      <stop stop-color="#8d8e8d"/><stop offset=".52" stop-color="#797a7a"/><stop offset="1" stop-color="#68696a"/>
+    </linearGradient>
+    <linearGradient id="center" x2=".3" y2="1">
+      <stop stop-color="#77797a"/><stop offset=".55" stop-color="#838584"/><stop offset="1" stop-color="#939492"/>
+    </linearGradient>
+    <linearGradient id="pearl" x2=".3" y2="1">
+      <stop stop-color="#fdfcf6"/><stop offset=".6" stop-color="#eeece6"/><stop offset="1" stop-color="#dad8d0"/>
+    </linearGradient>
+  </defs>
+  <!-- Brushed silver shell, rounded side rails and raised end caps. -->
+  <rect x="1" y="1" width="242" height="998" rx="14" fill="url(#aluminium)" stroke="#969491" stroke-width="1.5"/>
+  <rect x="2" y="2" width="240" height="996" rx="13" fill="url(#light)"/>
+  <path d="M8 7Q12 3 23 3H220Q231 3 236 7" stroke="#fffdf6" stroke-width="2.5" fill="none"/>
+  <path d="M8 991Q13 996 28 996H218Q231 996 236 991" stroke="#807a72" stroke-width="2" fill="none"/>
+  <g stroke="url(#rim)" stroke-width="2.4" fill="url(#pearl)">
+    <circle cx="56" cy="68" r="29"/><circle cx="188" cy="68" r="29"/>
+  </g>
+  <g stroke="#848382" stroke-width="3.4" stroke-linecap="round" fill="none">
+    <path d="M56 55v13m-7-8a11 11 0 1 0 14 0"/>
+    <rect x="183" y="55" width="10" height="16" rx="5"/>
+    <path d="M178 66a10 10 0 0 0 20 0m-10 10v5m-4 0h8"/>
+  </g>
+  <circle cx="122" cy="228" r="106.5" fill="#343433" stroke="url(#rim)" stroke-width="2.5"/>
+  <circle cx="122" cy="228" r="104.5" fill="url(#ring)" stroke="#abaaa5" stroke-width="1.2"/>
+  <circle cx="122" cy="228" r="58" fill="#2b2b2b"/>
+  <circle cx="122" cy="228" r="55" fill="url(#center)" stroke="#a2a3a1" stroke-width="1"/>
+  <path d="M122 130v7m0 182v7M24 228h7m182 0h7" stroke="#343537" stroke-width="3.5" stroke-linecap="round"/>
+  <g stroke="url(#rim)" stroke-width="3" fill="url(#key)">
+    <circle cx="69" cy="385" r="42"/><circle cx="69" cy="481" r="42"/>
+    <circle cx="69" cy="577" r="42"/><circle cx="175" cy="577" r="42"/>
+    <rect x="133" y="343" width="84" height="180" rx="42" fill="url(#rocker)"/>
+  </g>
+  <g stroke="#e7e9e9" fill="none" stroke-width="4.5" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M73 375l-10 10 10 10"/>
+    <path d="M59 481l10-9 10 9v10H59z"/>
+    <path d="M58 570h22m-22 7h22m-22 7h22"/>
+    <path d="M165 385h20m-10-10v20m-10 86h20"/>
+    <rect x="161" y="566" width="28" height="22" rx="5" stroke-width="3"/>
+    <path d="M166 573h7m-3.5 0v9m6-9 3.5 9 3.5-9" stroke-width="2.4"/>
+  </g>
+  <g fill="#817f7d">
+    <path d="M111 771v-22h5l11 14v-14h5v22h-5l-11-14v14zM119 749h5v6zM119 765l5 6h-5z"/>
+  </g>
+  <!-- Outlined lettering keeps the mark independent of system fonts. -->
+  <g transform="translate(68 919)" stroke="#777572" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <path d="M1 4l12 13m0-13L1 17M20 4v13M20-2v.1M40 4v13m0-7a6.6 6.6 0 1 0 0 1"/>
+    <rect x="47" y="4" width="14" height="13" rx="6.5"/>
+    <path d="M68 17V5q6-3 12 0v12m0-12q12-5 12 5v7M100 4v13m0-19v.1"/>
+  </g>
+</svg>

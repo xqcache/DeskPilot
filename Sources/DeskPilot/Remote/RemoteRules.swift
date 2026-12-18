@@ -54,7 +54,7 @@ enum RemoteKey: String, Codable, CaseIterable, Identifiable {
     case .left: return KeyPlan(.key(Combo(123, 0)), repeatTap: true)
     case .right: return KeyPlan(.key(Combo(124, 0)), repeatTap: true)
     case .ok: return KeyPlan(.key(Combo(36, 0)))
-    case .back: return KeyPlan(.key(Combo(53, 0)))
+    case .back: return KeyPlan(.key(Combo(51, 0)), twice: .system(.clearInput))
     case .home: return KeyPlan(.system(.desktop), hold: .system(.mission))
     case .menu: return KeyPlan(.system(.context))
     case .louder: return KeyPlan(.system(.louder), repeatTap: true)
@@ -74,6 +74,7 @@ enum RemoteSystem: String, Codable, CaseIterable {
   case play = "播放或暂停"
   case next = "下一首"
   case previous = "上一首"
+  case clearInput = "清空输入"
   case context = "鼠标右键"
   case desktop = "显示桌面"
   case mission = "调度中心"
@@ -133,6 +134,7 @@ struct KeyPlan: Codable, Equatable {
     self.hold = hold
     self.repeatTap = repeatTap
   }
+  var clearsInput: Bool { [tap, twice, hold].contains(.system(.clearInput)) }
   var disabled: Bool { self == KeyPlan() }
   var valid: Bool {
     tap.valid && twice.valid && hold.valid && tap != .dictate && twice != .dictate
@@ -143,6 +145,11 @@ struct KeyPlan: Codable, Equatable {
 struct RemoteBindings: Codable, Equatable {
   var global = [String: KeyPlan]()
   var apps = [String: [String: KeyPlan]]()
+  // In shared mode macOS handles ordinary navigation. The Xiaomi back usage
+  // still needs a synthetic Backspace, just as voice needs push-to-talk.
+  func handlesShared(_ key: RemoteKey, app: String) -> Bool {
+    key == .voice || key == .back || global[key.rawValue] != nil || apps[app]?[key.rawValue] != nil
+  }
   var restorable: Bool {
     for map in [global] + Array(apps.values) {
       for plan in map.values {
@@ -174,6 +181,12 @@ struct RemoteProfile: Identifiable, Codable, Equatable {
 struct RemotePreferences: Codable, Equatable {
   var enabled = false, reconnect = true, exclusive = true, typing = true, switchIME = true,
     overlay = true
+  // Keep the original preference for microphone-only sessions.
+  private var typingOverlay: Bool?
+  var showVoiceOverlay: Bool {
+    get { typing ? (typingOverlay ?? false) : overlay }
+    set { if typing { typingOverlay = newValue } else { overlay = newValue } }
+  }
   var lowBattery = 10, doubleMS = 250, holdMS = 450, startMS = 350, intervalMS = 80
   var microphone = "", inputSource = ""
   var shortcut = Combo(63, 0)
@@ -290,6 +303,14 @@ struct RemoteGestures {
   }
   private var held = [RemoteKey: Press]()
   private var pending = [RemoteKey: (until: Double, plan: KeyPlan)]()
+  // A delayed Backspace or double tap must not land in a newly activated app.
+  mutating func cancelTextGestures() {
+    pending = pending.filter { !$0.value.plan.clearsInput }
+    for (key, press) in held where press.plan.clearsInput {
+      held[key]?.due = nil
+      held[key]?.emitted = true
+    }
+  }
   var next: Double? { (held.values.compactMap(\.due) + pending.values.map(\.until)).min() }
   var speaking: Bool { held[.voice]?.plan.hold == .dictate }
   mutating func advance(_ now: Double, _ prefs: RemotePreferences) -> [RemoteAction] {

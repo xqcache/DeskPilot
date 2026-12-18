@@ -22,7 +22,7 @@ endif()
 set(app "${out}/DeskPilot.app")
 file(GLOB_RECURSE inputs CONFIGURE_DEPENDS
     "Sources/*.swift" "Resources/*.swift" "Resources/*.plist" "Resources/*.entitlements"
-    "Resources/Artwork/*.png" "Resources/Notices/*.txt")
+    "Resources/Artwork/*.png" "Resources/Artwork/*.svg" "Resources/Notices/*.txt")
 file(GLOB signing_files CONFIGURE_DEPENDS ".signing-identity" ".local-signing/DeskPilot.cer")
 list(APPEND inputs Package.swift build.sh LICENSE
     Finder/Bridge.swift Finder/Extension.swift Finder/Service.swift)
