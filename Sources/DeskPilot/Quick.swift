@@ -264,8 +264,10 @@ struct Quick: View {
         Button {
           model.show(.privacy)
         } label: {
-          Label("允许录屏", systemImage: "lock").font(.system(size: 12, weight: .medium))
-            .foregroundStyle(.orange)
+          Label(pins.captureDenied ? "检查录屏权限" : "允许录屏", systemImage: "lock").font(
+            .system(size: 12, weight: .medium)
+          )
+          .foregroundStyle(.orange)
         }.buttonStyle(.plain)
       } else {
         Button {

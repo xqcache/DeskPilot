@@ -7,9 +7,11 @@ extension Metric {
     case .download: return "arrow.down"
     case .memory: return "memorychip"
     case .cpu: return "cpu"
-    case .gpu: return "square.3.layers.3d"
+    case .gpu: return GraphicsCard.name
     case .disk: return "internaldrive"
     case .cpuTemp, .gpuTemp: return "thermometer.medium"
+    case .power: return "bolt.fill"
+    case .cost: return "yensign.circle.fill"
     }
   }
   var tint: Color {
@@ -22,8 +24,64 @@ extension Metric {
     case .disk: return .pilot(0x64748B, 0x9BADCA)
     case .cpuTemp: return .orange
     case .gpuTemp: return .pink
+    case .power: return .orange
+    case .cost: return .green
     }
   }
+}
+
+// A single template for the menu bar, the preview and the GPU badge.
+// Keep the bracket, fan, vents and edge connector legible at 16 points.
+enum GraphicsCard {
+  static let name = "DeskPilot.GraphicsCard"
+  static let image: NSImage = {
+    let image = NSImage(size: NSSize(width: 18, height: 14), flipped: false) { _ in
+      NSColor.black.setStroke()
+      NSColor.black.setFill()
+      let board = NSBezierPath(
+        roundedRect: NSRect(x: 2.25, y: 3.15, width: 15, height: 9.3),
+        xRadius: 1.5, yRadius: 1.5)
+      board.lineWidth = 1.35
+      board.stroke()
+      let edges = NSBezierPath()
+      edges.lineWidth = 1.45
+      edges.lineCapStyle = .round
+      edges.move(to: CGPoint(x: 0.8, y: 13))
+      edges.line(to: CGPoint(x: 2.2, y: 13))
+      edges.line(to: CGPoint(x: 2.2, y: 1))
+      for y in [6.4, 9.2] {
+        edges.move(to: CGPoint(x: 12, y: y))
+        edges.line(to: CGPoint(x: 14.8, y: y))
+      }
+      edges.stroke()
+      for rect in [
+        NSRect(x: 5, y: 0.6, width: 5, height: 2.3),
+        NSRect(x: 11.1, y: 0.6, width: 2, height: 2.3),
+      ] {
+        NSBezierPath(roundedRect: rect, xRadius: 0.4, yRadius: 0.4).fill()
+      }
+      let context = NSGraphicsContext.current!.cgContext
+      context.saveGState()
+      context.translateBy(x: 7, y: 7.8)
+      for _ in 0..<4 {
+        let blade = NSBezierPath()
+        blade.move(to: .zero)
+        blade.curve(
+          to: CGPoint(x: 0, y: 3.25), controlPoint1: CGPoint(x: 2, y: 0.7),
+          controlPoint2: CGPoint(x: 1.8, y: 3.25))
+        blade.line(to: NSPoint(x: -1.3, y: 3))
+        blade.close()
+        blade.fill()
+        context.rotate(by: .pi / 2)
+      }
+      NSBezierPath(ovalIn: NSRect(x: -0.9, y: -0.9, width: 1.8, height: 1.8)).fill()
+      context.restoreGState()
+      return true
+    }
+    image.isTemplate = true
+    image.accessibilityDescription = "显卡"
+    return image
+  }()
 }
 
 struct MetricGraph: View {
@@ -36,13 +94,15 @@ struct MetricGraph: View {
       guard let first = group.first, let high = data.map(\.value).max(),
         let low = data.map(\.value).min()
       else { return }
-      let w = size.width - (small ? 0 : 54)
+      let w = size.width - (small ? 0 : first == .cost ? 75 : 54)
       let inset: CGFloat = small ? 0 : 7
       let h = size.height - (small ? 0 : 37)
       context.translateBy(x: 0, y: inset)
-      let span = max(first.network ? 0.001 : 1, high - low)
+      let span = max(first.network || first == .cost ? 0.001 : 1, high - low)
       let bottom = first.network || first == .disk ? 0 : max(0, floor(low - span * 0.16))
-      let top = first == .disk ? 100 : bottom + 3 * max(1, ceil((high + span * 0.12 - bottom) / 3))
+      let step = (high + span * 0.12 - bottom) / 3
+      let top =
+        first == .disk ? 100 : bottom + 3 * (first == .cost ? max(0.001, step) : max(1, ceil(step)))
       let y: (Double) -> CGFloat = { h * (1 - ($0 - bottom) / (top - bottom)) }
       if !small {
         for i in 0...3 {
@@ -102,33 +162,41 @@ struct BarSettings: View {
   private var p: BarPreferences { model.barPrefs }
   private var preview: some View {
     let demo = p.enabled.isEmpty
-    let layout =
-      demo
-      ? BarPreferences(enabled: Set(Metric.allCases), split: p.split, gigabytes: p.gigabytes) : p
+    var layout = p
+    if demo { layout.enabled = Set(Metric.allCases) }
     let values = demo ? History.example : feed.history
+    let images = StatusController.images(history: values, preferences: layout)
     return VStack(spacing: 11) {
       HStack(spacing: 10) {
         Text("菜单栏预览").fontWeight(.semibold)
         Text(demo ? "示例 · 当前全部关闭" : "已显示 \(p.enabled.count) 项").foregroundStyle(Color.quiet)
         Spacer()
-        Text("按住 ⌘ 拖动可排序，拖出菜单栏可关闭").foregroundStyle(Color.quiet)
+        Text("宽度").foregroundStyle(Color.quiet)
+        Picker("菜单栏指标宽度", selection: $model.barPrefs.width) {
+          ForEach(MetricWidth.allCases, id: \.self) { size in
+            Text(size.title).tag(size)
+          }
+        }.labelsHidden().pickerStyle(.segmented).frame(width: 232)
+          .help("对全部指标生效。紧凑、舒适和宽松使用固定宽度，自动随读数变化。")
+        Button("重置显示", systemImage: "arrow.counterclockwise") {
+          model.barPrefs.resetDisplay()
+        }.buttonStyle(.link).help("将全部指标恢复为图标和舒适宽度，保留已开启的项目")
       }.font(.system(size: 12.5))
       GeometryReader { geo in
-        let width = layout.groups.reduce(CGFloat(32)) {
-          $0 + StatusController.width($1, gb: layout.gigabytes)
-        }
+        let width = images.reduce(CGFloat(32)) { $0 + $1.size.width + 12 }
         HStack(spacing: 0) {
-          Image(systemName: "paperplane").frame(width: 32)
-          ForEach(layout.groups, id: \.self) { group in
-            Image(nsImage: StatusController.image(group, history: values, gb: layout.gigabytes))
-              .renderingMode(.template)
+          Image(nsImage: DeskMark.menu).renderingMode(.template).frame(width: 32)
+          ForEach(images.indices, id: \.self) { index in
+            Image(nsImage: images[index]).renderingMode(.template).padding(.horizontal, 6)
           }
         }.foregroundStyle(Color.textInk).fixedSize().scaleEffect(
           min(1, (geo.size.width - 12) / width)
         )
         .position(x: geo.size.width / 2, y: geo.size.height / 2)
       }.frame(height: 38).background(
-        Color.paper.opacity(0.87), in: RoundedRectangle(cornerRadius: 10))
+        Color.paper.opacity(0.87), in: RoundedRectangle(cornerRadius: 10)
+      )
+      .help("按住 ⌘ 拖动可排序，拖出菜单栏可关闭")
     }.padding(15).background(
       LinearGradient(
         colors: [.blue.opacity(0.10), .indigo.opacity(0.12)], startPoint: .leading,
@@ -141,12 +209,6 @@ struct BarSettings: View {
         HStack(spacing: 12) {
           Badge(symbol: key.symbol, color: key.tint, size: 26)
           Text(key.title).fontWeight(.medium).fixedSize()
-          if key == .memory {
-            Picker("内存单位", selection: $model.barPrefs.gigabytes) {
-              Text("百分比").tag(false)
-              Text("已用 GB").tag(true)
-            }.labelsHidden().pickerStyle(.segmented).frame(width: 146).padding(.leading, 24)
-          }
           Spacer(minLength: 1)
           if p.enabled.contains(key) {
             if let read = feed.history.readings[key] {
@@ -159,13 +221,23 @@ struct BarSettings: View {
             } else {
               Text(
                 feed.history.pending || key.network || key == .cpu
-                  ? "采样中…" : key.unavailable + "  —"
+                  ? "采样中…" : feed.unavailable(key) + "  —"
               ).font(.callout)
                 .foregroundStyle(Color.quiet)
             }
           } else {
             Text("已关闭").font(.callout).foregroundStyle(Color.quiet)
           }
+          Picker(
+            key.title + "标签",
+            selection: Binding(
+              get: { p.usesIcon(key) },
+              set: { model.barPrefs.setIcon($0, for: key) }
+            )
+          ) {
+            Text("图标").tag(true)
+            Text("文字").tag(false)
+          }.labelsHidden().pickerStyle(.segmented).frame(width: 110)
           Toggle(
             key.title,
             isOn: Binding(
@@ -195,10 +267,24 @@ struct BarSettings: View {
         }.labelsHidden().pickerStyle(.segmented).frame(width: 180)
       }.frame(height: 47)
       rows([.upload, .download])
-      Text("资源占用").font(.sectionTitle).frame(height: 43)
+      HStack {
+        Text("资源占用").font(.sectionTitle)
+        Spacer()
+        Text("内存单位").font(.callout).foregroundStyle(Color.quiet)
+        Picker("内存单位", selection: $model.barPrefs.gigabytes) {
+          Text("百分比").tag(false)
+          Text("已用 GB").tag(true)
+        }.labelsHidden().pickerStyle(.segmented).frame(width: 180)
+      }.frame(height: 47)
       rows([.memory, .cpu, .gpu, .disk])
       Text("温度").font(.sectionTitle).frame(height: 43)
       rows([.cpuTemp, .gpuTemp])
+      HStack {
+        Text("用电").font(.sectionTitle)
+        Spacer()
+        Button("电价与用电统计", systemImage: "chevron.right") { model.show(.energy) }.buttonStyle(.link)
+      }.frame(height: 43)
+      rows([.power, .cost])
     }
   }
 }
@@ -228,7 +314,7 @@ struct MetricPopover: View {
       HStack {
         let reading = history.readings[key]
         Text(key.value(reading?.value)).font(
-          .system(size: key.network ? 28 : 40, weight: .semibold)
+          .system(size: key.network || key == .cost ? 28 : 40, weight: .semibold)
         ).monospacedDigit()
         Spacer()
         VStack(alignment: .trailing, spacing: 6) {
@@ -239,6 +325,11 @@ struct MetricPopover: View {
           } else if let max = reading?.hottest {
             Text("当前传感器平均值").foregroundStyle(Color.quiet)
             Text("最高单点温度  " + key.value(max))
+          } else if key == .power || key == .cost {
+            Text(key == .power ? "Mac 整机功率" : "按当前功率估算")
+            if let rate = feed.pricing.rate(at: Date()) {
+              Text(String(format: "%.4g 元/度", rate))
+            }
           } else if reading != nil {
             Text(key.network ? "活跃物理网卡合计" : "整机利用率").foregroundStyle(Color.quiet)
             Text("最近 60 秒").foregroundStyle(Color.quiet)
@@ -289,8 +380,17 @@ struct MetricPopover: View {
         Text("每 \(interval) 秒刷新").font(.callout).foregroundStyle(Color.quiet)
       }
       current.frame(height: 59)
+      if feed.tracking && (key == .power || key == .cost) {
+        let day = feed.energy.days[Calendar.current.startOfDay(for: Date())]
+        HStack {
+          Text("今日已记录")
+          Spacer()
+          Text(day?.usage ?? "—")
+          Text(EnergyDay.money(day?.charge)).foregroundStyle(Color.action)
+        }.monospacedDigit()
+      }
       if history.readings[key] == nil {
-        Text(history.pending || key.network || key == .cpu ? "正在获取读数…" : key.unavailable)
+        Text(history.pending || key.network || key == .cpu ? "正在获取读数…" : feed.unavailable(key))
           .foregroundStyle(Color.quiet).frame(
             height: 145)
       } else {
@@ -305,7 +405,7 @@ struct MetricPopover: View {
       stats
       Button(action: open) {
         HStack {
-          Label("菜单栏增强设置", systemImage: "gearshape")
+          Label(key == .power || key == .cost ? "电价与用电统计" : "菜单栏增强设置", systemImage: "gearshape")
           Spacer()
           Image(systemName: "chevron.right").font(.caption).foregroundStyle(Color.quiet)
         }.contentShape(Rectangle())

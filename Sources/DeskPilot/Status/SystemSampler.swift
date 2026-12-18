@@ -16,7 +16,7 @@ final class SystemSampler {
   private var previousTraffic: [UInt32: Traffic]?
   private var lastTime = 0.0
   private var previousCPU: [UInt32]?
-  private var sensors: TemperatureReader?
+  private var sensors: SMCReader?
   private var triedSensors = false
   private var physical = Set<UInt32>()
   private var scanAt = 0.0
@@ -164,10 +164,13 @@ final class SystemSampler {
     } else {
       previousTraffic = nil
     }
-    if enabled.contains(where: \.thermal) {
+    if enabled.contains(where: \.thermal) || enabled.contains(.power) {
       if !triedSensors {
-        sensors = TemperatureReader()
+        sensors = SMCReader()
         triedSensors = true
+      }
+      if enabled.contains(.power), let watts = sensors?.watts() {
+        readings[.power] = Reading(value: watts)
       }
       for metric in enabled where metric.thermal {
         readings[metric] = Reading.temperature(sensors?.temperatures(gpu: metric == .gpuTemp) ?? [])

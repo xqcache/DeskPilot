@@ -23,7 +23,8 @@ enum FinderRegistration: Equatable {
         })
       })
     else {
-      return report.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? .missing : .unknown
+      let text = report.trimmingCharacters(in: .whitespacesAndNewlines)
+      return text.isEmpty || text == "(no matches)" || text == "(0 plug-ins)" ? .missing : .unknown
     }
     let choice: Bool? = line.first == "+" ? true : line.first == "-" ? false : nil
     guard let slash = line.firstIndex(of: "/"),
@@ -63,24 +64,53 @@ enum FinderRegistration: Equatable {
     proc.waitUntilExit()
     return proc.terminationStatus == 0 ? String(data: data, encoding: .utf8) : nil
   }
-  static func read(register: Bool) -> (Self, Bool) {
-    guard let expected = bundledURL, Bundle(url: expected)?.bundleIdentifier == identifier else {
-      return (.missing, false)
+  // A bundle replacement can briefly remove the registration. Recheck before
+  // adding this copy and never change an election or remove another build.
+  static func resolve(
+    expected: URL, register: Bool, repairMissing: Bool,
+    run: ([String]) -> String?, pause: () -> Void
+  ) -> Self {
+    func query() -> Self {
+      guard let report = run(["-m", "-v", "-i", identifier]) else { return .unknown }
+      return parse(report, expected: expected)
     }
-    // Only repair discovery at the user's request. Never change their election.
-    let success = !register || tool(["-a", expected.path]) != nil
-    guard let report = tool(["-m", "-v", "-i", identifier]) else { return (.unknown, success) }
-    return (parse(report, expected: expected), success)
+    if !register {
+      let first = query()
+      if case .current = first { return first }
+      pause()
+      let second = query()
+      guard repairMissing, first == .missing, second == .missing else { return second }
+    }
+    guard run(["-a", expected.path]) != nil else { return query() }
+    pause()
+    let result = query()
+    if case .current = result { return result }
+    pause()
+    return query()
+  }
+  static func read(register: Bool, repairMissing: Bool) -> Self {
+    guard let expected = bundledURL, Bundle(url: expected)?.bundleIdentifier == identifier,
+      FileManager.default.isExecutableFile(
+        atPath: expected.appendingPathComponent("Contents/MacOS/DeskFinder").path)
+    else { return .missing }
+    return resolve(
+      expected: expected, register: register, repairMissing: repairMissing,
+      run: tool, pause: { Thread.sleep(forTimeInterval: 0.35) })
   }
 }
 
 extension Model {
-  func refreshFinder(register: Bool = false) {
-    guard !smoke, !finderBusy else { return }
+  func refreshFinder(register: Bool = false, openSettings: Bool = false) {
+    guard !smoke else { return }
+    guard !finderBusy else {
+      finderRefreshPending = true
+      return
+    }
     finderBusy = true
+    let repairMissing = finderRegistration != .missing
     if register { finderNotice = "" }
     DispatchQueue.global(qos: .utility).async { [weak self] in
-      let (state, success) = FinderRegistration.read(register: register)
+      let state = FinderRegistration.read(register: register, repairMissing: repairMissing)
       let activity = FinderReceipt.load()
       DispatchQueue.main.async { [weak self] in
         guard let self else { return }
@@ -90,20 +120,33 @@ extension Model {
         self.finderBusy = false
         if register {
           self.finderNotice =
-            success ? "已提交注册。请在系统设置中确认已开启「DeskPilot 访达增强」。" : "注册失败，请从完整的 DeskPilot.app 打开设置。"
+            state.problem
+            ?? (self.extensionOn
+              ? "当前扩展已开启。"
+              : state == .unknown ? "暂时无法确认注册状态，请重新检查。" : "已注册，请在系统设置中开启「DeskPilot 访达增强」。")
         } else if self.extensionOn {
           self.finderNotice = ""
+        }
+        if openSettings, case .current = state, NSApp.isActive {
+          FIFinderSyncController.showExtensionManagementInterface()
+        }
+        if self.finderRefreshPending {
+          self.finderRefreshPending = false
+          self.refreshFinder()
         }
       }
     }
   }
+  var finderUnconfirmed: Bool { finderRegistration == .unknown && !extensionOn }
   var finderProblem: String? {
+    if finderUnconfirmed { return finderBusy ? nil : "暂时无法确认访达扩展状态，请重新检查" }
     if let problem = finderRegistration.problem { return problem }
     if !extensionOn { return "请在系统设置的「访达」扩展中启用 DeskPilot 访达增强" }
     if finderReceipt?.failed == true { return "访达扩展无法读取菜单配置，请检查访达增强中的菜单设置" }
     return nil
   }
   var finderNote: String {
+    if finderUnconfirmed { return finderBusy ? "正在检查访达扩展…" : "无法读取注册信息，请重新检查" }
     if let problem = finderRegistration.problem { return problem }
     if !extensionOn { return "通用 › 登录项与扩展 › 访达 › DeskPilot 访达增强" }
     if !tree.enabled { return "扩展已开启，请在「访达增强」中打开模块开关" }

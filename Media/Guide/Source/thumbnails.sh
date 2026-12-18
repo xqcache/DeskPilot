@@ -18,5 +18,5 @@ preview promo 408 Media/Promo/PNG/*.png
 preview finder 384 Media/Guide/*.png
 preview v1 288 Media/Design-v1/PNG/*.png
 preview native 324 Media/Native-0.4.0/*.png
-preview current 440 Media/Native-0.4.9/*.png
+preview current 440 Media/Native-0.5.0/*.png
 preview artwork 180 Resources/Artwork/*.png

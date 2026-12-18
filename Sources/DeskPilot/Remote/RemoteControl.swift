@@ -22,10 +22,24 @@ final class RemoteControl: ObservableObject {
   @Published var sources = [VoiceSource]()
   @Published var tab = 0
   @Published var fixedApp = ""
-  @Published var testKeys = false { didSet { if testKeys != oldValue { reset() } } }
+  private var mappingApp: String {
+    fixedApp.isEmpty ? NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "" : fixedApp
+  }
+  var canTestKeys: Bool { keysReady && hid.canTest }
+  @Published var testKeys = false {
+    didSet {
+      guard testKeys != oldValue else { return }
+      hid.testing = testKeys
+      last = nil
+      reset()
+    }
+  }
   @Published var micTest = false { didSet { if micTest != oldValue { reset() } } }
   private let link = RemoteLink(), hid = RemoteHID()
   let voice = VoiceSession()
+  let usage = RemoteUsage(CommandLine.arguments.contains("--render") ? nil : .standard)
+  private var started: Date?
+  private var delivered: Int64 = 0
   private var options = RemotePreferences(), gestures = RemoteGestures()
   private var timer: DispatchWorkItem?, watchdog: DispatchWorkItem?
   private var observers = [NSObjectProtocol]()
@@ -45,6 +59,11 @@ final class RemoteControl: ObservableObject {
     link.status = { [weak self] in self?.status = $0 }
     link.results = { [weak self] in self?.nearby = $0 }
     link.scanning = { [weak self] in self?.scanning = $0 }
+    link.modelRead = { [weak self] in self?.updateModel($0) }
+    hid.modelRead = { [weak self] number in
+      guard let self, self.link.modelNumber == nil else { return }
+      self.updateModel(number)
+    }
     link.connected = { [weak self] in self?.connected($0) }
     link.lost = { [weak self] in self?.disconnected() }
     link.batteryValue = { [weak self] percent, charge in
@@ -54,10 +73,15 @@ final class RemoteControl: ObservableObject {
     }
     link.command = { [weak self] in self?.control($0) }
     link.bytes = { [weak self] in self?.audio($0) }
+    hid.clearsInput = { [weak self] key in
+      guard let self, self.store?.recording == false else { return false }
+      return self.options.mapping(key, app: self.mappingApp).clearsInput
+    }
     hid.report = { [weak self] in self?.buttons($0) }
     hid.changed = { [weak self] text, ready in
       self?.keyStatus = text
       self?.keysReady = ready
+      if !ready || self?.hid.canTest == false { self?.testKeys = false }
       if !ready { self?.reset() }
     }
   }
@@ -92,6 +116,12 @@ final class RemoteControl: ObservableObject {
         (try? JSONDecoder().decode(
           [RemoteDevice].self, from: UserDefaults.standard.data(forKey: registry) ?? Data())) ?? []
       let nc = NSWorkspace.shared.notificationCenter
+      observers.append(
+        nc.addObserver(
+          forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+          self?.gestures.cancelTextGestures()
+        })
       for event in [
         NSWorkspace.willSleepNotification, NSWorkspace.sessionDidResignActiveNotification,
         NSWorkspace.screensDidSleepNotification,
@@ -155,7 +185,19 @@ final class RemoteControl: ObservableObject {
   private func saveDevices() {
     UserDefaults.standard.set(try? JSONEncoder().encode(saved), forKey: registry)
   }
-  private func connected(_ d: RemoteDevice) {
+  private func updateModel(_ number: String) {
+    guard var device = active, device.modelNumber != number else { return }
+    device.modelNumber = number
+    active = device
+    if let i = saved.firstIndex(where: { $0.id == device.id }) {
+      saved[i] = device
+      saveDevices()
+    }
+  }
+  var illustratedDevice: RemoteDevice? { active ?? saved.first }
+  private func connected(_ device: RemoteDevice) {
+    var d = device
+    if d.modelNumber == nil { d.modelNumber = saved.first(where: { $0.id == d.id })?.modelNumber }
     active = d
     saved.removeAll { $0.id == d.id }
     saved.insert(d, at: 0)
@@ -170,6 +212,7 @@ final class RemoteControl: ObservableObject {
     if active != nil { hid.open(exclusive: options.exclusive) }
   }
   private func disconnected() {
+    testKeys = false
     reset()
     hid.close()
     active = nil
@@ -215,19 +258,18 @@ final class RemoteControl: ObservableObject {
       return
     }
     guard raw != held else { return }
-    if let key = raw.subtracting(held).first { last = key }
+    let pressed = raw.subtracting(held)
+    if let key = pressed.first { last = key }
+    if !testKeys && !micTest { usage.press(pressed) }
     held = raw
     guard !testKeys else { return }
-    let app =
-      fixedApp.isEmpty ? NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "" : fixedApp
-    // With a shared HID connection, leave unmapped native buttons to macOS.
+    let app = mappingApp
     let bindings = options.bindings
-    let keys = raw.filter {
-      options.exclusive || $0 == .voice || bindings.global[$0.rawValue] != nil
-        || bindings.apps[app]?[$0.rawValue] != nil
-    }
+    let keys = raw.filter { hid.seized || bindings.handlesShared($0, app: app) }
+    let wasSpeaking = gestures.speaking
     let actions = gestures.update(keys, at: now, app: app, prefs: options)
-    if requested && !gestures.speaking { finish(abort: false) }
+    // Once the matching press arrives, either release or AUDIO_STOP ends the session.
+    if requested && wasSpeaking && !gestures.speaking { finish(abort: false) }
     run(actions)
   }
   private func run(_ actions: [RemoteAction]) {
@@ -257,6 +299,9 @@ final class RemoteControl: ObservableObject {
   }
   private func begin() {
     guard !requested, gestures.speaking, link.decoder.frameBytes > 0 else { return }
+    requestVoice(fromPeripheral: false)
+  }
+  private func requestVoice(fromPeripheral: Bool) {
     // Do not let the previous drain timer release a new push-to-talk gesture.
     voice.cancel()
     error = ""
@@ -267,7 +312,7 @@ final class RemoteControl: ObservableObject {
       error = "未找到虚拟麦克风，请在高级设置中管理驱动。"
       return
     }
-    guard link.write(Data([12, 0])) else {
+    guard fromPeripheral || link.write(Data([12, 0])) else {
       error = "无法打开遥控器麦克风。"
       return
     }
@@ -290,13 +335,29 @@ final class RemoteControl: ObservableObject {
     DispatchQueue.main.asyncAfter(deadline: .now() + 1.8, execute: task)
   }
   private func control(_ data: [UInt8]) {
+    guard !testKeys else {
+      if data.first == 4, data.count >= 4 { link.write(Data([13, data[3]])) }
+      return
+    }
     switch data.first {
     case 8: if gestures.speaking { begin() }
     case 4:
       guard data.count >= 4 else { return }
-      guard requested && gestures.speaking && !testKeys else {
-        link.write(Data([13, data[3]]))
-        return
+      // Firmware 2671 sends AUDIO_START before the matching HID press.
+      // Accept it once and avoid requesting a second stream on the HID edge.
+      if !requested {
+        let app = mappingApp
+        guard options.enabled, active != nil, keysReady, !testKeys, store?.recording == false,
+          options.mapping(.voice, app: app).hold == .dictate
+        else {
+          link.write(Data([13, data[3]]))
+          return
+        }
+        requestVoice(fromPeripheral: true)
+        guard requested else {
+          link.write(Data([13, data[3]]))
+          return
+        }
       }
       guard !speaking else { return }
       guard link.decoder.begin(data) else {
@@ -306,6 +367,8 @@ final class RemoteControl: ObservableObject {
       }
       do {
         try voice.begin(options, monitor: micTest)
+        delivered = 0
+        started = micTest ? nil : Date()
         speaking = true
       } catch {
         self.error = error.localizedDescription
@@ -323,13 +386,18 @@ final class RemoteControl: ObservableObject {
     let samples = link.decoder.receive(data)
     guard !samples.isEmpty else { return }
     if !decoded { decoded = true }
-    if !voice.play(samples) {
+    if voice.play(samples) {
+      delivered += Int64(samples.count)
+    } else {
       error = "音频输出中断，请检查虚拟麦克风。"
       finish(abort: true)
     }
   }
   private func finish(abort: Bool, notify: Bool = true) {
     if notify && requested { link.write(Data([13, link.decoder.session ?? 0])) }
+    if let started { usage.voice(samples: delivered, started: started) }
+    started = nil
+    delivered = 0
     requested = false
     watchdog?.cancel()
     link.decoder.finish()

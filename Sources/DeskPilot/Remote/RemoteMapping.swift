@@ -1,6 +1,64 @@
 import SwiftUI
 
+// Geometry in the same 244 × 1000 coordinate system as XiaomiRemote-RC003.svg.
+struct HandsetRegion: Shape {
+  let key: RemoteKey
+  func path(in rect: CGRect) -> Path {
+    let shape: Path
+    switch key {
+    case .power: shape = circle(56, 68, 29)
+    case .voice: shape = circle(188, 68, 29)
+    case .ok: shape = circle(122, 228, 57)
+    case .up: shape = sector(-90)
+    case .down: shape = sector(90)
+    case .left: shape = sector(180)
+    case .right: shape = sector(0)
+    case .back: shape = circle(69, 385, 42)
+    case .home: shape = circle(69, 481, 42)
+    case .menu: shape = circle(69, 577, 42)
+    case .tv: shape = circle(175, 577, 42)
+    case .louder, .quieter:
+      let top = key == .louder
+      let radii = RectangleCornerRadii(
+        topLeading: top ? 42 : 0, bottomLeading: top ? 0 : 42,
+        bottomTrailing: top ? 0 : 42, topTrailing: top ? 42 : 0)
+      shape = UnevenRoundedRectangle(cornerRadii: radii, style: .circular)
+        .path(in: CGRect(x: 133, y: top ? 343 : 433, width: 84, height: 90))
+    }
+    return shape.applying(
+      CGAffineTransform(
+        a: rect.width / 244, b: 0, c: 0, d: rect.height / 1000, tx: rect.minX, ty: rect.minY))
+  }
+  private func circle(_ x: CGFloat, _ y: CGFloat, _ radius: CGFloat) -> Path {
+    Path(ellipseIn: CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2))
+  }
+  private func sector(_ angle: Double) -> Path {
+    let center = CGPoint(x: 122, y: 228)
+    let a = Angle.degrees(angle - 45)
+    let b = Angle.degrees(angle + 45)
+    return Path { p in
+      p.addArc(center: center, radius: 105, startAngle: a, endAngle: b, clockwise: false)
+      p.addArc(center: center, radius: 58, startAngle: b, endAngle: a, clockwise: true)
+      p.closeSubpath()
+    }
+  }
+}
+
 struct Handset: View {
+  let device: RemoteDevice?
+  let selected: RemoteKey?
+  let held: Set<RemoteKey>
+  var pick: (RemoteKey) -> Void
+  var body: some View {
+    if device?.usesRC003Artwork == true {
+      RC003Handset(selected: selected, held: held, pick: pick)
+    } else {
+      GenericHandset(selected: selected, held: held, black: device?.model == "RC001", pick: pick)
+    }
+  }
+}
+
+private struct GenericHandset: View {
   let selected: RemoteKey?
   let held: Set<RemoteKey>
   let black: Bool
@@ -57,6 +115,104 @@ struct Handset: View {
         x: 56, y: 354)
     }.frame(width: 112, height: 386).animation(.easeOut(duration: 0.13), value: held).animation(
       .easeOut(duration: 0.13), value: hover)
+  }
+}
+// Keep the SVG in one backing layer. A key report only changes the overlays.
+private final class HandsetImage: NSImageView {
+  var pick: (RemoteKey) -> Void = { _ in }
+  var hover: (RemoteKey?) -> Void = { _ in }
+  private var down: RemoteKey?
+  private var tracking: NSTrackingArea?
+  override var mouseDownCanMoveWindow: Bool { false }
+  override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+  override func updateTrackingAreas() {
+    super.updateTrackingAreas()
+    if let tracking { removeTrackingArea(tracking) }
+    let area = NSTrackingArea(
+      rect: .zero,
+      options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+      owner: self, userInfo: nil)
+    addTrackingArea(area)
+    tracking = area
+  }
+  private func key(at event: NSEvent) -> RemoteKey? {
+    var point = convert(event.locationInWindow, from: nil)
+    if !isFlipped { point.y = bounds.maxY - point.y }
+    return RemoteKey.allCases.first { HandsetRegion(key: $0).path(in: bounds).contains(point) }
+  }
+  override func mouseDown(with event: NSEvent) { down = key(at: event) }
+  override func mouseUp(with event: NSEvent) {
+    defer { down = nil }
+    if let down, key(at: event) == down { pick(down) }
+  }
+  override func mouseMoved(with event: NSEvent) { hover(key(at: event)) }
+  override func mouseEntered(with event: NSEvent) { mouseMoved(with: event) }
+  override func mouseExited(with event: NSEvent) { hover(nil) }
+}
+private struct RC003Artwork: NSViewRepresentable {
+  var pick: (RemoteKey) -> Void
+  var hover: (RemoteKey?) -> Void
+  private static let artwork: NSImage = {
+    let file = "Artwork/XiaomiRemote-RC003.svg"
+    let src = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+      .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+      .appendingPathComponent("Resources/" + file)
+    let bundled = Bundle.main.resourceURL?.appendingPathComponent(file)
+    return bundled.flatMap { NSImage(contentsOf: $0) } ?? NSImage(contentsOf: src) ?? NSImage()
+  }()
+  func makeNSView(context: Context) -> HandsetImage {
+    let view = HandsetImage()
+    view.imageScaling = .scaleProportionallyUpOrDown
+    view.wantsLayer = true
+    view.image = Self.artwork
+    return view
+  }
+  func updateNSView(_ view: HandsetImage, context: Context) {
+    view.pick = pick
+    view.hover = hover
+  }
+  func sizeThatFits(_ proposal: ProposedViewSize, nsView: HandsetImage, context: Context) -> CGSize?
+  {
+    CGSize(width: 244 * 0.39, height: 390)
+  }
+}
+
+private struct RC003Handset: View {
+  let selected: RemoteKey?
+  let held: Set<RemoteKey>
+  var pick: (RemoteKey) -> Void
+  @State private var hover: RemoteKey?
+  private func button(_ key: RemoteKey) -> some View {
+    let shape = HandsetRegion(key: key)
+    let pressed = held.contains(key)
+    let tint: Color = pressed ? .teal : .action
+    let highlighted = selected == key || pressed
+    return shape.fill(
+      tint.opacity(pressed ? 0.64 : selected == key ? 0.32 : hover == key ? 0.16 : 0)
+    )
+    .overlay(
+      shape.stroke(
+        tint.opacity(highlighted ? 1 : hover == key ? 0.6 : 0),
+        style: StrokeStyle(lineWidth: 1.6, lineJoin: .round))
+    )
+    .allowsHitTesting(false)
+  }
+  var body: some View {
+    ZStack {
+      RC003Artwork(pick: pick) { if hover != $0 { hover = $0 } }
+        .shadow(color: .black.opacity(0.24), radius: 7, y: 6)
+      ForEach(RemoteKey.allCases, id: \.self) { key in
+        button(key)
+          .animation(.easeOut(duration: 0.10), value: held.contains(key))
+          .animation(.easeOut(duration: 0.10), value: hover == key)
+      }
+    }.frame(width: 244 * 0.39, height: 390)
+      .accessibilityRepresentation {
+        ForEach(RemoteKey.allCases) { key in
+          Button(key.rawValue) { pick(key) }.accessibilityAddTraits(
+            selected == key ? .isSelected : [])
+        }
+      }
   }
 }
 struct RemoteMapping: View {
@@ -323,10 +479,12 @@ struct RemoteMapping: View {
     let current = plan(selected)
     return HStack(alignment: .top, spacing: 17) {
       VStack(spacing: 18) {
-        Handset(selected: selected, held: remote.held, black: remote.active?.display == "小米蓝牙遥控器 2")
-        { selected = $0 }
-        Text(remote.active?.display ?? "小米蓝牙遥控器 2 / 2 Pro").font(.callout).foregroundStyle(
-          Color.quiet)
+        Handset(device: remote.illustratedDevice, selected: selected, held: remote.held) {
+          selected = $0
+        }
+        Text(remote.illustratedDevice?.display ?? "小米蓝牙遥控器 2 / 2 Pro").font(.callout)
+          .foregroundStyle(
+            Color.quiet)
       }.frame(width: 265, height: 459).background {
         RoundedRectangle(cornerRadius: 16).fill(Color.action.opacity(0.065))
         Canvas { ctx, size in
@@ -377,8 +535,13 @@ struct RemoteMapping: View {
           }
         }
         Box {
-          Setting("按键测试", 50) { Toggle("按键测试", isOn: $remote.testKeys) }
-          Text("测试时只显示按键反馈，不执行映射动作。").font(.callout).foregroundStyle(Color.quiet)
+          Setting("按键测试", 50) {
+            Toggle("按键测试", isOn: $remote.testKeys).disabled(!remote.canTestKeys)
+          }
+          Text(
+            remote.keysReady && !remote.canTestKeys && !model.smoke
+              ? "无法拦截系统按键，请检查辅助功能权限。" : "测试时只显示按键反馈，不执行操作或计入统计。"
+          ).font(.callout).foregroundStyle(Color.quiet)
           Text(remote.last.map { "刚刚按下   " + $0.rawValue } ?? remote.keyStatus).font(.callout)
             .foregroundStyle(Color.action).padding(.vertical, 13)
         }
@@ -424,8 +587,10 @@ struct PlanEditor: View {
   @State private var recording = false
   @State private var rule: Rule?
   @Environment(\.dismiss) var dismiss
+  @State private var inheriting = false
   var choice: RemoteAction { [plan.tap, plan.twice, plan.hold][gesture] }
   func assign(_ a: RemoteAction) {
+    inheriting = false
     if gesture == 0 {
       plan.tap = a
       if !a.repeatable { plan.repeatTap = false }
@@ -441,69 +606,199 @@ struct PlanEditor: View {
       plan.hold = .none
     }
   }
-  var body: some View {
-    VStack(alignment: .leading, spacing: 18) {
-      Label("编辑按键动作 · " + button.rawValue, systemImage: button.symbol).font(.title3.bold())
-      Text(model.remotePrefs.profileName + " · " + (app.isEmpty ? "所有应用" : TargetApp(app).name))
-        .lineLimit(1).foregroundStyle(Color.quiet)
-      Picker("手势", selection: $gesture) {
-        Text("单击").tag(0)
-        Text("双击").tag(1)
-        Text("长按").tag(2)
-      }.pickerStyle(.segmented).labelsHidden()
-      LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 3), spacing: 10) {
-        Button("模拟按键", systemImage: "keyboard") { recording = true }
-        Menu("系统控制", systemImage: "speaker.wave.2") {
-          ForEach(RemoteSystem.allCases, id: \.self) { s in
-            Button(s.rawValue) { assign(.system(s)) }
-          }
+  private var actionType: (name: String, symbol: String) {
+    switch choice {
+    case .none: return ("选择动作", "plus")
+    case .dictate: return ("按住说话", "mic.fill")
+    case .key: return ("模拟按键", "keyboard")
+    case .system: return ("系统控制", "switch.2")
+    case .rule(let r): return (r.kind.title, r.kind.icon)
+    }
+  }
+  private var systemOptions: some View {
+    ForEach(RemoteSystem.allCases, id: \.self) { s in
+      Button {
+        assign(.system(s))
+      } label: {
+        if choice == .system(s) {
+          Label(s.rawValue, systemImage: "checkmark")
+        } else {
+          Text(s.rawValue)
         }
-        ForEach(Kind.allCases, id: \.self) { kind in
-          Button(kind.title, systemImage: kind.icon) {
-            if case .rule(let existing) = choice, existing.kind == kind {
-              rule = existing
-            } else {
-              rule = Rule(name: button.rawValue + " · " + kind.title, kind: kind)
-            }
-          }
-        }
-      }.buttonStyle(.bordered).controlSize(.large)
+      }
+    }
+  }
+  private var arrow: some View {
+    Image(systemName: "chevron.up.chevron.down").font(.system(size: 11, weight: .semibold))
+  }
+  private var typePicker: some View {
+    Menu {
+      Button("模拟按键", systemImage: "keyboard") { recording = true }
+      Menu("系统控制", systemImage: "switch.2") { systemOptions }
       if button == .voice && gesture == 2 {
         Button("按住说话", systemImage: "mic.fill") { assign(.dictate) }
       }
-      HStack {
-        Text("当前动作")
-        Spacer()
-        Text(choice.title).lineLimit(1)
-        Button("清除") { assign(.none) }
-      }
-      .padding().background(Color.soft, in: RoundedRectangle(cornerRadius: 12))
-      if plan.tap.repeatable {
-        Toggle(
-          "按住时持续连发单击动作",
-          isOn: Binding(
-            get: { plan.repeatTap },
-            set: {
-              plan.repeatTap = $0
-              if $0 { plan.hold = .none }
-            }))
-        Text("持续连发和长按动作只能选一种。").foregroundStyle(Color.quiet).font(.callout)
-      }
-      Hairline()
-      HStack {
-        Button(app.isEmpty ? "恢复默认" : "继承全局") {
-          model.remotePrefs.change(button, app: app, plan: nil)
-          dismiss()
+      Divider()
+      ForEach(Kind.allCases, id: \.self) { kind in
+        Button(kind.title, systemImage: kind.icon) {
+          if case .rule(let r) = choice, r.kind == kind {
+            rule = r
+          } else {
+            rule = Rule(name: button.rawValue + " · " + kind.title, kind: kind)
+          }
         }
-        Button("禁用按键") { plan = KeyPlan() }
+      }
+    } label: {
+      HStack(spacing: 8) {
+        Image(systemName: actionType.symbol).foregroundStyle(Color.quiet)
+        Text(actionType.name).fontWeight(.medium)
+        arrow.foregroundStyle(Color.quiet)
+      }.frame(height: 38).contentShape(Rectangle())
+    }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+  }
+  @ViewBuilder private var actionDetails: some View {
+    switch choice {
+    case .key(let combo):
+      Text("键盘按键")
+      Spacer()
+      KeyCaps(combo: combo)
+      Button("重新录制") { recording = true }.foregroundStyle(Color.action).font(.callout)
+    case .system(let s):
+      Text("执行动作")
+      Spacer()
+      Menu {
+        systemOptions
+      } label: {
+        HStack(spacing: 8) {
+          if s == .clearInput { Image(systemName: "eraser.fill") }
+          Text(s.rawValue).fontWeight(.semibold)
+          arrow
+        }.foregroundStyle(Color.pilot(0x185EE3, 0x77ADFF)).frame(height: 38).contentShape(
+          Rectangle())
+      }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+    case .rule(let r):
+      Text("执行动作")
+      Spacer()
+      Button {
+        rule = r
+      } label: {
+        HStack {
+          Text(r.name).lineLimit(1)
+          Image(systemName: "pencil")
+        }
+      }.foregroundStyle(Color.action)
+    default: EmptyView()
+    }
+  }
+  private var hint: String? {
+    if choice == .system(.clearInput) { return "清空当前输入框的全部文字，跳过密码框和只读内容。" }
+    if choice == .dictate { return "按住语音键说话，松开后结束输入。" }
+    if gesture == 2 && plan.repeatTap { return "按住时正在连发单击动作。设置长按动作将关闭连发。" }
+    if gesture == 0 && choice.repeatable {
+      let delay = plan.twice == .none ? "" : "松开后等待 \(model.remotePrefs.doubleMS) 毫秒以识别双击。"
+      return delay + "开启连发会替代长按动作。"
+    }
+    if choice == .none { return "选择动作类型，为这个手势设置操作。" }
+    return nil
+  }
+  private var header: some View {
+    HStack(spacing: 13) {
+      Badge(symbol: button.symbol, color: .blue, size: 42)
+      VStack(alignment: .leading, spacing: 4) {
+        Text(button.rawValue + "键").font(.system(size: 19, weight: .bold))
+        Text(model.remotePrefs.profileName + "  ·  " + (app.isEmpty ? "所有应用" : TargetApp(app).name))
+          .lineLimit(1).font(.system(size: 12.5, weight: .medium)).foregroundStyle(Color.quiet)
+      }
+      Spacer()
+      Menu {
+        Button(app.isEmpty ? "恢复默认" : "继承全局") {
+          plan = app.isEmpty ? button.defaults : model.remotePrefs.mapping(button, app: "")
+          inheriting = true
+        }
+        Button("禁用按键", role: .destructive) {
+          inheriting = false
+          plan = KeyPlan()
+        }
+      } label: {
+        Image(systemName: "ellipsis").frame(width: 32, height: 32).background(
+          Color.paper, in: Circle()
+        )
+        .overlay(Circle().stroke(Color.strokeLine))
+      }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        .accessibilityLabel("更多按键操作")
+    }
+  }
+  var body: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      header.padding(.bottom, 22)
+      HStack(spacing: 3) {
+        ForEach(0..<3, id: \.self) { index in
+          let selected = index == gesture
+          Button {
+            gesture = index
+          } label: {
+            Text(["单击", "双击", "长按"][index]).font(
+              .system(size: 13.5, weight: selected ? .semibold : .medium)
+            )
+            .foregroundStyle(selected ? Color.textInk : .quiet)
+            .frame(maxWidth: .infinity, minHeight: 29)
+            .background(
+              selected ? Color.pilot(0xFFFFFF, 0x505462) : .clear,
+              in: RoundedRectangle(cornerRadius: 7)
+            )
+            .contentShape(Rectangle())
+          }.accessibilityAddTraits(selected ? .isSelected : [])
+        }
+      }.padding(3).background(
+        Color.pilot(0xE7EAF1, 0x1E2028), in: RoundedRectangle(cornerRadius: 10)
+      ).padding(.bottom, 16)
+      Box(inset: 16) {
+        HStack {
+          Text("动作类型")
+          Spacer()
+          typePicker
+        }.frame(height: 51)
+        if choice != .none && choice != .dictate {
+          Hairline()
+          HStack(spacing: 10) { actionDetails }.frame(height: 51)
+        }
+        if gesture == 0 && plan.tap.repeatable {
+          Hairline()
+          HStack {
+            Text(choice == .key(Combo(51, 0)) ? "按住时连续退格" : "按住时持续连发")
+            Spacer()
+            Toggle(
+              "连发",
+              isOn: Binding(
+                get: { plan.repeatTap },
+                set: {
+                  inheriting = false
+                  plan.repeatTap = $0
+                  if $0 { plan.hold = .none }
+                })
+            ).toggleStyle(PilotSwitch(small: true))
+          }.frame(height: 51)
+        }
+      }
+      if let hint {
+        Text(hint).font(.system(size: 12.5)).foregroundStyle(Color.quiet)
+          .fixedSize(horizontal: false, vertical: true).padding(.top, 11).padding(.leading, 3)
+      }
+      HStack(spacing: 10) {
+        if choice != .none {
+          Button("移除动作") { assign(.none) }.font(.callout).foregroundStyle(Color.quiet)
+        } else if plan.disabled {
+          Text("此按键已禁用").font(.callout).foregroundStyle(Color.quiet)
+        }
         Spacer()
-        Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
+        Button("取消") { dismiss() }.keyboardShortcut(.cancelAction).buttonStyle(Pill())
         Button("保存") {
-          model.remotePrefs.change(button, app: app, plan: plan)
+          model.remotePrefs.change(button, app: app, plan: inheriting ? nil : plan)
           dismiss()
         }.buttonStyle(Pill(primary: true)).disabled(!plan.valid)
-      }.buttonStyle(Pill())
-    }.padding(26).frame(width: 548).background(Color.paper)
+      }.padding(.top, 23)
+    }.font(.system(size: 14)).buttonStyle(.plain).foregroundStyle(Color.textInk)
+      .padding(24).frame(width: 480).background(Color.pilot(0xF6F7FB, 0x262832))
       .sheet(isPresented: $recording) { RemoteRecorder(store: model.keys) { assign(.key($0)) } }
       .sheet(item: $rule) { r in
         Editor(

@@ -31,6 +31,7 @@ final class Mirror: NSObject, SCStreamOutput, SCStreamDelegate, NSWindowDelegate
   private var timeout: DispatchWorkItem?
   var closed: (() -> Void)?
   var issue: ((String) -> Void)?
+  var denied: ((Error) -> Void)?
   var title: String { panel.title }
   init(_ source: SCWindow) {
     self.source = source
@@ -294,6 +295,7 @@ final class Mirror: NSObject, SCStreamOutput, SCStreamDelegate, NSWindowDelegate
   func stream(_ stream: SCStream, didStopWithError error: Error) {
     DispatchQueue.main.async { [weak self] in
       guard let self, self.stream === stream else { return }
+      if Pins.isCaptureDenial(error) { self.denied?(error) }
       self.end()
     }
   }
@@ -370,7 +372,27 @@ final class Pins: ObservableObject {
   @Published var windows: [SCWindow] = []
   @Published var pinned = [CGWindowID: Mirror]()
   @Published var issue = ""
+  @Published private(set) var captureDenied = false
   private var epoch = 0
+  private var refreshID = 0
+  static func isCaptureDenial(_ error: Error) -> Bool {
+    let ns = error as NSError
+    return ns.domain == SCStreamErrorDomain && ns.code == SCStreamError.Code.userDeclined.rawValue
+  }
+  func captureFailed(_ error: Error) {
+    guard Self.isCaptureDenial(error) else {
+      issue = error.localizedDescription
+      return
+    }
+    refreshID += 1
+    captureDenied = true
+    windows = []
+    issue = "系统未允许捕捉窗口。请检查屏幕录制权限，若已开启请退出并重新打开 DeskPilot。"
+  }
+  func captureSucceeded() {
+    captureDenied = false
+    issue = ""
+  }
   let picker = WindowPicker()
 
   func select(_ target: PickTarget, _ prefs: Preferences) {
@@ -401,7 +423,7 @@ final class Pins: ObservableObject {
         issue = ""
         toggle(window, prefs)
       } catch {
-        if token == epoch { issue = error.localizedDescription }
+        if token == epoch { captureFailed(error) }
       }
     }
   }
@@ -438,10 +460,12 @@ final class Pins: ObservableObject {
         } else {
           issue = "当前应用没有可置顶的窗口。"
         }
-      } catch { issue = error.localizedDescription }
+      } catch { if token == epoch { captureFailed(error) } }
     }
   }
   func refresh() {
+    refreshID += 1
+    let request = refreshID
     guard CGPreflightScreenCaptureAccess() else {
       issue = "请在权限管理中允许录屏。"
       windows = []
@@ -452,15 +476,15 @@ final class Pins: ObservableObject {
       do {
         let content = try await SCShareableContent.excludingDesktopWindows(
           true, onScreenWindowsOnly: true)
-        guard token == epoch else { return }
+        guard token == epoch, request == refreshID else { return }
         let visible = content.windows.filter {
           $0.windowLayer == 0 && $0.frame.width > 40 && $0.frame.height > 40
             && $0.owningApplication != nil && $0.owningApplication?.processID != getpid()
         }
         let ids = Set(visible.map(\.windowID))
         windows = visible + pinned.values.map(\.source).filter { !ids.contains($0.windowID) }
-        issue = ""
-      } catch { issue = error.localizedDescription }
+        captureSucceeded()
+      } catch { if token == epoch, request == refreshID { captureFailed(error) } }
     }
   }
   func toggle(_ w: SCWindow, _ prefs: Preferences) {
@@ -472,6 +496,7 @@ final class Pins: ObservableObject {
     guard prefs.pin else { return }
     issue = ""
     let pin = Mirror(w)
+    pin.denied = { [weak self] error in self?.captureFailed(error) }
     pin.issue = { [weak self] message in self?.issue = message }
     pin.closed = { [weak self, weak pin] in
       if self?.pinned[id] === pin { self?.pinned[id] = nil }
@@ -485,7 +510,7 @@ final class Pins: ObservableObject {
       } catch {
         if pinned[id] === pin {
           pinned[id] = nil
-          issue = error.localizedDescription
+          captureFailed(error)
         }
         pin.stop()
       }

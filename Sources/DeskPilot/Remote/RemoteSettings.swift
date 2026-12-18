@@ -116,7 +116,7 @@ struct RemoteSettings: View {
   private var prefs: Binding<RemotePreferences> { $model.remotePrefs }
   var body: some View {
     VStack(alignment: .leading, spacing: 15) {
-      SettingsTabs(labels: ["设备管理", "按键映射", "语音输入", "高级设置"], tab: $remote.tab)
+      SettingsTabs(labels: ["设备管理", "按键映射", "语音输入", "高级设置", "使用统计"], tab: $remote.tab)
       if !remote.error.isEmpty {
         Label(remote.error, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
           .textSelection(.enabled)
@@ -125,6 +125,7 @@ struct RemoteSettings: View {
       case 1: RemoteMapping(model: model, remote: remote)
       case 2: if details { diagnostics } else { voice }
       case 3: if details { drivers } else { advanced }
+      case 4: RemoteUsageView(usage: remote.usage)
       default: devices
       }
     }.padding(.top, 8).buttonStyle(Pill(small: true)).toggleStyle(PilotSwitch())
@@ -194,7 +195,7 @@ struct RemoteSettings: View {
             Circle().stroke(Color.action.opacity(0.11)).frame(
               width: CGFloat(n * 72), height: CGFloat(n * 72))
           }
-          Handset(selected: nil, held: [], black: remote.active?.display == "小米蓝牙遥控器 2") { _ in }
+          Handset(device: remote.illustratedDevice, selected: nil, held: []) { _ in }
             .allowsHitTesting(false).scaleEffect(0.68).rotationEffect(.degrees(14)).offset(y: 55)
         }.frame(width: 256, height: 185)
       }.frame(height: 190).background(
@@ -298,10 +299,12 @@ struct RemoteSettings: View {
         }
       }
       Box {
-        Setting("采音浮窗", 62) {
-          Button("预览") { remote.voice.preview() }.buttonStyle(.link)
-          Toggle("采音浮窗", isOn: prefs.overlay)
-        }
+        HStack(spacing: 16) {
+          Caption(title: "显示 DeskPilot 录音浮窗", note: "可拖动浮窗，双击复位。两种语音模式分别记住开关。")
+          Spacer()
+          Button("预览") { remote.voice.preview(typing: p.typing) }.buttonStyle(.link)
+          Toggle("显示 DeskPilot 录音浮窗", isOn: prefs.showVoiceOverlay).labelsHidden()
+        }.frame(minHeight: 66)
       }
       HStack {
         Text(p.typing ? "请在输入法中选择相同的麦克风和快捷键。" : "只传输音频，不切换输入法或发送快捷键。").font(.callout)
@@ -381,8 +384,10 @@ struct RemoteSettings: View {
             Text("兼容模式").tag(false)
           }.labelsHidden().pickerStyle(.segmented).frame(width: 210)
         }
-        Text(p.exclusive ? "仅接管小米遥控器，保留实体键盘的原有行为。" : "系统保留原始按键。自定义动作可能与系统行为同时触发。").font(.callout)
-          .foregroundStyle(Color.quiet).padding(.bottom, 12)
+        Text(p.exclusive ? "仅接管小米遥控器。系统不允许独占时自动使用兼容模式。" : "保留普通按键的系统行为。语音键会单独处理，避免打断语音输入。").font(
+          .callout
+        )
+        .foregroundStyle(Color.quiet).padding(.bottom, 12)
         Hairline()
         Setting("语音输入时自动切换输入法") { Toggle("自动切换", isOn: prefs.switchIME) }
       }

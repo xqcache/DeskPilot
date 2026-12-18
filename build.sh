@@ -83,7 +83,7 @@ if [[ "$config" == debug ]]; then
   done
 fi
 mkdir "$stage/DeskPilot.iconset"
-swiftc -parse-as-library Resources/Icon.swift -o "$stage/icon"
+swiftc -parse-as-library Resources/Icon.swift Sources/DeskPilot/DeskMark.swift -o "$stage/icon"
 "$stage/icon" "$stage/DeskPilot.iconset"
 iconutil -c icns "$stage/DeskPilot.iconset" -o "$app/Contents/Resources/DeskPilot.icns"
 sign() {

@@ -1,9 +1,10 @@
+import AppKit
 import XCTest
 
 @testable import DeskPilot
 
 final class MetricTests: XCTestCase {
-  func testAllEightIndependentAndOutsidePause() {
+  func testAllMetricsIndependentAndOutsidePause() {
     var p = BarPreferences()
     XCTAssertTrue(p.groups.isEmpty)
     XCTAssertEqual(p.interval, 2)
@@ -13,13 +14,162 @@ final class MetricTests: XCTestCase {
       XCTAssertEqual(p.groups, [[key]])
     }
     p.enabled = Set(Metric.allCases)
-    XCTAssertEqual(p.enabled.count, 8)
-    XCTAssertEqual(p.groups.count, 7)
+    XCTAssertEqual(p.enabled.count, 10)
+    XCTAssertEqual(p.groups.count, 9)
     XCTAssertEqual(p.groups.first, [.upload, .download])
     p.split = true
-    XCTAssertEqual(p.groups.count, 8)
+    XCTAssertEqual(p.groups.count, 10)
     p.enabled.remove(.gpuTemp)
     XCTAssertTrue(p.enabled.contains(.cpuTemp))
+  }
+  func testCompactStatusImagesFitBothTransferRates() async {
+    await MainActor.run {
+      _ = NSApplication.shared
+      var history = History()
+      func image(_ group: [Metric]) -> NSImage {
+        StatusController.image(group, history: history)
+      }
+      let pair: [Metric] = [.upload, .download]
+      history.readings = [
+        .upload: Reading(value: 9), .download: Reading(value: 8), .memory: Reading(value: 45),
+      ]
+      let small = image(pair)
+      XCTAssertEqual(small.size.width, 60)
+      XCTAssertLessThan(image([.memory]).size.width, 72)
+      history.readings[.download] = Reading(value: 123400)
+      let large = image(pair)
+      XCTAssertEqual(large.size.width, small.size.width)
+      history.readings[.upload] = Reading(value: 123400)
+      history.readings[.download] = Reading(value: 8)
+      XCTAssertEqual(image(pair).size, large.size)
+      XCTAssertEqual(large.size.height, 22)
+      XCTAssertTrue(large.isTemplate)
+    }
+  }
+  func testIconLabelsRemainCompactAndPreserveReadings() async throws {
+    try await MainActor.run {
+      _ = NSApplication.shared
+      let legacy = Data(
+        #"{"enabled":["cpu","gpu"],"split":false,"gigabytes":false,"interval":2}"#.utf8)
+      var p = try JSONDecoder().decode(BarPreferences.self, from: legacy)
+      XCTAssertTrue(Metric.allCases.allSatisfy(p.usesIcon))
+      let history = History.example
+      for key in Metric.allCases {
+        p.setIcon(false, for: key)
+        let plain = StatusController.image([key], history: history, preferences: p)
+        p.setIcon(true, for: key)
+        let compact = StatusController.image([key], history: history, preferences: p)
+        XCTAssertTrue(compact.isTemplate)
+        XCTAssertEqual(plain.size, compact.size)
+        XCTAssertEqual(compact.size.width, 60)
+      }
+      XCTAssertNotEqual(Metric.cpuTemp.barSymbol, Metric.gpuTemp.barSymbol)
+      XCTAssertEqual(Metric.cpu.iconValue(Reading(value: 7), gb: false), "7%")
+      XCTAssertEqual(Metric.gpuTemp.iconValue(nil, gb: false), "—°C")
+      let capacity = Capacity(bytes: 12e9, total: 32e9)
+      let used = Reading(value: capacity.percent, capacity: capacity)
+      XCTAssertEqual(Metric.memory.iconValue(used, gb: true), "12.0 GB")
+    }
+  }
+  func testPerItemStylesAndResetKeepUnrelatedSettings() throws {
+    let data = Data(
+      #"{"enabled":["gpu","cpu"],"split":true,"gigabytes":true,"interval":5,"iconLabels":false}"#
+        .utf8)
+    var p = try JSONDecoder().decode(BarPreferences.self, from: data)
+    XCTAssertFalse(p.usesIcon(.cpu))
+    XCTAssertTrue(p.usesIcon(.download))
+    p.tariff = EnergyTariff(flat: 0.62)
+    p.recordEnergy = true
+    let original = p
+    for key in Metric.allCases {
+      let before = p
+      p.setIcon(!p.usesIcon(key), for: key)
+      for other in Metric.allCases where other != key {
+        XCTAssertEqual(p.usesIcon(other), before.usesIcon(other))
+      }
+    }
+    p.width = .compact
+    let restored = try JSONDecoder().decode(BarPreferences.self, from: JSONEncoder().encode(p))
+    XCTAssertEqual(p, restored)
+    p.resetDisplay()
+    XCTAssertTrue(Metric.allCases.allSatisfy(p.usesIcon))
+    XCTAssertEqual(p.width, .comfortable)
+    XCTAssertEqual(p.groups, original.groups)
+    XCTAssertEqual(p.sampled, original.sampled)
+    XCTAssertEqual(p.interval, 5)
+    XCTAssertTrue(p.split && p.gigabytes && p.recording)
+    XCTAssertEqual(p.tariff, original.tariff)
+  }
+  func testAutomaticIsOptInAndUsesTheLongerNetworkLine() async {
+    await MainActor.run {
+      _ = NSApplication.shared
+      var p = BarPreferences()
+      p.width = .automatic
+      let pair: [Metric] = [.upload, .download]
+      var h = History()
+      h.readings = [.upload: Reading(value: 8), .download: Reading(value: 9)]
+      let small = StatusController.image(pair, history: h, preferences: p)
+      h.readings[.download] = Reading(value: 123400)
+      let big = StatusController.image(pair, history: h, preferences: p)
+      XCTAssertGreaterThan(big.size.width, small.size.width)
+      h.readings = [.upload: Reading(value: 123400), .download: Reading(value: 8)]
+      XCTAssertEqual(StatusController.image(pair, history: h, preferences: p).size, big.size)
+      p.resetDisplay()
+      XCTAssertEqual(p.width, .comfortable)
+    }
+  }
+  func testLegacyWidthsAndGlobalPresetsRoundTrip() throws {
+    let legacy = Data(
+      #"{"enabled":["cpu","gpu"],"split":false,"gigabytes":true,"interval":5,"totalWidth":273,"widths":{"cpu":77,"memory":59,"disk":32,"upload-download":160}}"#
+        .utf8)
+    var p = try JSONDecoder().decode(BarPreferences.self, from: legacy)
+    XCTAssertEqual(p.width, .comfortable)
+    p.setIcon(false, for: .gpu)
+    for size in MetricWidth.allCases {
+      p.width = size
+      XCTAssertEqual(p.enabled, [.cpu, .gpu])
+      XCTAssertFalse(p.usesIcon(.gpu))
+      XCTAssertTrue(p.gigabytes)
+      XCTAssertEqual(p.interval, 5)
+      let data = try JSONEncoder().encode(p)
+      XCTAssertEqual(try JSONDecoder().decode(BarPreferences.self, from: data), p)
+      XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("widths"))
+    }
+    p.resetDisplay()
+    XCTAssertEqual(p.width, .comfortable)
+    XCTAssertTrue(p.usesIcon(.gpu))
+  }
+  func testFixedWidthsNeverChangeWithReadingsOrUnits() async {
+    await MainActor.run {
+      _ = NSApplication.shared
+      var p = BarPreferences()
+      XCTAssertEqual(p.width, .comfortable)
+      XCTAssertEqual(MetricWidth.allCases.map(\.title), ["紧凑", "舒适", "宽松", "自动"])
+      for size in MetricWidth.allCases {
+        p.enabled = []
+        guard let points = size.points else { continue }
+        p.width = size
+        p.enabled = Set(Metric.allCases)
+        for split in [false, true] {
+          p.split = split
+          for icons in [false, true] {
+            for key in Metric.allCases { p.setIcon(icons, for: key) }
+            for value in [0.0, 1, 99, 100, 123456, 1_234_567] {
+              var h = History()
+              for metric in Metric.allCases {
+                h.readings[metric] = Reading(value: value)
+              }
+              let images = StatusController.images(history: h, preferences: p)
+              XCTAssertEqual(images.count, p.groups.count)
+              XCTAssertTrue(images.allSatisfy { $0.size.width == points })
+            }
+          }
+        }
+      }
+      XCTAssertTrue(GraphicsCard.image.isTemplate)
+      XCTAssertEqual(Metric.gpu.barSymbol, GraphicsCard.name)
+      XCTAssertEqual(Metric.gpuTemp.barSymbol, GraphicsCard.name)
+    }
   }
   func testSamplesAndCounterReset() {
     let first = SystemSampler.Traffic(sent: 1000, received: 0)
