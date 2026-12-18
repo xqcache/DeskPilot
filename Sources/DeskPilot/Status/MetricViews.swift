@@ -161,23 +161,27 @@ struct BarSettings: View {
   @ObservedObject var feed: StatusController
   private var p: BarPreferences { model.barPrefs }
   private var preview: some View {
-    let demo = p.enabled.isEmpty
+    let count = p.enabled.count + p.visibleDevices.count
+    let demo = count == 0
     var layout = p
     if demo { layout.enabled = Set(Metric.allCases) }
     let values = demo ? History.example : feed.history
-    let images = StatusController.images(history: values, preferences: layout)
+    let images = StatusController.images(history: values, preferences: layout) + p.visibleDevices.map { device in
+      let level = feed.batteries.reports.first { $0.id == device.id }?.level
+      return StatusController.batteryImage(device, level: level, mode: p.width)
+    }
     return VStack(spacing: 11) {
       HStack(spacing: 10) {
         Text("菜单栏预览").fontWeight(.semibold)
-        Text(demo ? "示例 · 当前全部关闭" : "已显示 \(p.enabled.count) 项").foregroundStyle(Color.quiet)
+        Text(demo ? "示例 · 当前全部关闭" : "已显示 \(count) 项").foregroundStyle(Color.quiet)
         Spacer()
         Text("宽度").foregroundStyle(Color.quiet)
         Picker("菜单栏指标宽度", selection: $model.barPrefs.width) {
           ForEach(MetricWidth.allCases, id: \.self) { size in
             Text(size.title).tag(size)
           }
-        }.labelsHidden().pickerStyle(.segmented).frame(width: 232)
-          .help("对全部指标生效。紧凑、舒适和宽松使用固定宽度，自动随读数变化。")
+        }.labelsHidden().pickerStyle(.segmented).frame(width: 180)
+          .help("对全部指标生效。紧凑随读数变化，舒适按 100% 预留空间，宽松增加间距。")
         Button("重置显示", systemImage: "arrow.counterclockwise") {
           model.barPrefs.resetDisplay()
         }.buttonStyle(.link).help("将全部指标恢复为图标和舒适宽度，保留已开启的项目")
@@ -267,6 +271,7 @@ struct BarSettings: View {
         }.labelsHidden().pickerStyle(.segmented).frame(width: 180)
       }.frame(height: 47)
       rows([.upload, .download])
+      BatterySettings(model: model, monitor: feed.batteries)
       HStack {
         Text("资源占用").font(.sectionTitle)
         Spacer()

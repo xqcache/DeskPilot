@@ -326,6 +326,19 @@ private final class InactiveKeys: KeyRegistry {
       PinCheck.fixture()
       return
     }
+    if CommandLine.arguments.dropFirst().first == "--check-batteries" {
+      let monitor = BatteryMonitor()
+      monitor.browse(true)
+      DispatchQueue.main.asyncAfter(deadline: .now() + 10) {
+        print("Bluetooth", monitor.message, "devices", monitor.reports.count)
+        for item in monitor.reports {
+          print(item.device.name, item.label, item.detail)
+        }
+        monitor.browse(false)
+        exit(0)
+      }
+      return
+    }
     if CommandLine.arguments.dropFirst().first == "--check-pin" {
       Task { @MainActor in exit(await PinCheck.run()) }
       return

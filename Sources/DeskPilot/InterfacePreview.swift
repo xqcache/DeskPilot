@@ -60,6 +60,12 @@ extension Pilot {
     m.remote.keysReady = true
     m.remote.status = "已连接"
     m.remote.battery = 86
+    let examples = [
+      BatteryReport(device: BatteryDevice(id: "demo-remote", name: "蓝牙遥控器"), level: 86),
+      BatteryReport(device: BatteryDevice(id: "demo-mouse", name: "无线鼠标"), level: 67),
+    ]
+    m.statusController.batteries.example(examples)
+    m.barPrefs.devices = examples.map { $0.device }
     for offset in [1, 2, 8, 21, 390] {
       guard let date = RemoteUsage.calendar.date(byAdding: .day, value: -offset, to: Date()) else {
         continue

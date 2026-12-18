@@ -354,7 +354,7 @@ struct Root: View {
           "辅助功能", "滚轮、侧键、媒体键、置顶时隐藏原窗和新文件重命名", "Accessibility", model.access, "accessibility", .blue,
           "隐私与安全性 › 辅助功能")
         permission(
-          "蓝牙", "连接小米遥控器，接收语音和设备状态", "Bluetooth", model.smoke ? true : RemoteControl.bluetooth,
+          "蓝牙", "读取蓝牙设备电量，连接小米遥控器并接收语音", "Bluetooth", model.smoke ? true : RemoteControl.bluetooth,
           "antenna.radiowaves.left.and.right", .indigo, "隐私与安全性 › 蓝牙")
         permission(
           "输入监控", "识别小米遥控器的实体按键", "ListenEvent",
@@ -476,7 +476,7 @@ struct Root: View {
     case .mouse: return "Mos 平滑 滚轮"
     case .zoom: return "Scroll to Zoom"
     case .energy: return "用电 功率 功耗 电价 电费 统计 峰谷 能耗"
-    case .status: return "功率 电费 监控 菜单栏 网速 上传 下载 CPU GPU 温度 内存 系统盘 硬盘 剩余空间"
+    case .status: return "功率 电费 监控 菜单栏 蓝牙 电量 耳机 鼠标 网速 上传 下载 CPU GPU 温度 内存 系统盘 硬盘 剩余空间"
     case .general: return "登录 主题 导出 备份 恢复"
     default: return "DeskPilot"
     }

@@ -30,6 +30,9 @@ final class StatusController: NSObject, ObservableObject {
       DispatchQueue.main.async { [weak self] in self?.storageIssue = true }
     }
   }
+  let batteries = BatteryMonitor()
+  private var batteryItems = [String: NSStatusItem]()
+  private var batteryObservations = [String: NSKeyValueObservation]()
   private var timer: Timer?
   private var items = [String: NSStatusItem]()
   private var observations = [String: NSKeyValueObservation]()
@@ -49,6 +52,16 @@ final class StatusController: NSObject, ObservableObject {
     guard next != prefs else { return }
     let previous = prefs
     prefs = next
+    batteries.changed = { [weak self] in
+      self?.objectWillChange.send()
+      self?.updateBatteries()
+    }
+    if previous.devices != next.devices {
+      close()
+      reconcileBatteries()
+      batteries.select(next.visibleDevices)
+    }
+    updateBatteries()
     if previous.groups != next.groups || previous.interval != next.interval {
       close()
       reconcile()
@@ -61,8 +74,11 @@ final class StatusController: NSObject, ObservableObject {
       history.points = history.points.filter { retained.contains($0.key) }
       history.readings = history.readings.filter { retained.contains($0.key) }
       history.pending = true
+      schedule()
+    }
+    if previous.sampled != next.sampled || previous.visibleDevices != next.visibleDevices {
       center.removeObserver(self)
-      if !next.sampled.isEmpty {
+      if !next.sampled.isEmpty || !next.visibleDevices.isEmpty {
         center.addObserver(
           self, selector: #selector(sleep), name: NSWorkspace.willSleepNotification, object: nil)
         center.addObserver(
@@ -70,7 +86,6 @@ final class StatusController: NSObject, ObservableObject {
       } else {
         sleeping = false
       }
-      schedule()
     }
     updateButtons()
   }
@@ -80,16 +95,20 @@ final class StatusController: NSObject, ObservableObject {
   }
   @objc private func sleep() {
     sleeping = true
+    batteries.pause(true)
     close()
     schedule()
   }
   @objc private func wake() {
     sleeping = false
+    batteries.pause(false)
     history = History()
     updateButtons()
     schedule()
   }
   func stop() {
+    batteryObservations.removeAll()
+    batteries.pause(true)
     center.removeObserver(self)
     revision += 1
     timer?.invalidate()
@@ -187,30 +206,63 @@ final class StatusController: NSObject, ObservableObject {
   ) -> NSImage {
     let gb = preferences.gigabytes
     let stacked = group.count == 2
-    let font = NSFont.monospacedDigitSystemFont(
-      ofSize: stacked ? 10 : 12, weight: stacked ? .semibold : .medium)
-    let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.black]
     let symbol = group.first.flatMap { key in
       !stacked && preferences.usesIcon(key) ? key.barSymbol.flatMap { symbols[$0] } : nil
     }
-    let offset: CGFloat = symbol == nil ? 0 : 18
     let labels = group.map { metric -> NSString in
       let sample = history.readings[metric]
       let icon = metric.network ? preferences.usesIcon(metric) : symbol != nil
       return (icon ? metric.iconValue(sample, gb: gb) : metric.label(sample, gb: gb))
         as NSString
     }
-    let sizes = labels.map { $0.size(withAttributes: attrs) }
-    let width = preferences.width.points ?? (offset + ceil(sizes.map(\.width).max() ?? 0) + 2)
-    // Anchor the symbol and the start of each line independently of the
-    // current reading, even when the number of digits or unit changes.
+    let reference: String?
     let reserve: CGFloat
     switch group.first {
-    case .upload, .download: reserve = stacked ? 60 : 70
-    case .memory where gb, .cost, .power: reserve = offset + 49
-    default: reserve = symbol == nil ? 67 : offset + 32
+    case .memory where gb, .cost, .power:
+      reference = nil
+      reserve = symbol == nil ? 49 : 67
+    case .cpu, .gpu, .disk, .memory:
+      let full = Reading(value: 100)
+      let metric = group[0]
+      reference = symbol == nil ? metric.label(full, gb: gb) : metric.iconValue(full, gb: gb)
+      reserve = 0
+    case .upload, .download:
+      reference = nil
+      reserve = stacked ? 60 : 70
+    default:
+      reference = nil
+      reserve = symbol == nil ? 67 : 50
     }
-    let inset = preferences.width == .automatic ? 0 : max(0, floor((width - reserve) / 2))
+    return render(labels, symbol: symbol, mode: preferences.width, reference: reference, reserve: reserve)
+  }
+
+  static func batteryImage(_ device: BatteryDevice, level: Int?, mode: MetricWidth) -> NSImage {
+    let symbol = device.text ? nil : NSImage(systemSymbolName: device.symbol, accessibilityDescription: nil)
+    let prefix = symbol == nil ? String(device.name.prefix(8)) + " " : ""
+    let value = level.map { "\($0)%" } ?? "—"
+    return render([(prefix + value) as NSString], symbol: symbol, mode: mode,
+      reference: prefix + "100%", reserve: 0)
+  }
+
+  private static func render(_ labels: [NSString], symbol: NSImage?, mode: MetricWidth,
+    reference: String?, reserve: CGFloat) -> NSImage {
+    let stacked = labels.count == 2
+    let font = NSFont.monospacedDigitSystemFont(
+      ofSize: stacked ? 10 : 12, weight: stacked ? .semibold : .medium)
+    let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.black]
+    let offset: CGFloat = symbol == nil ? 0 : 18
+    let sizes = labels.map { $0.size(withAttributes: attrs) }
+    // Scale the status item with the reading only in compact mode.
+    let width: CGFloat
+    let inset: CGFloat
+    if mode == .compact {
+      width = offset + ceil(sizes.map(\.width).max() ?? 0) + 2
+      inset = 0
+    } else {
+      let measured = reference.map { offset + ceil(($0 as NSString).size(withAttributes: attrs).width) + 2 }
+      width = (measured ?? 60) + (mode == .spacious ? 16 : 0)
+      inset = max(0, floor((width - (measured ?? reserve)) / 2))
+    }
     let available = width - inset - offset - 2
     let image = NSImage(size: NSSize(width: width, height: stacked ? 22 : 18), flipped: false) {
       _ in
@@ -238,6 +290,54 @@ final class StatusController: NSObject, ObservableObject {
     }
     image.isTemplate = true
     return image
+  }
+  private func reconcileBatteries() {
+    let visible = Set(prefs.visibleDevices.map(\.id))
+    for (id, item) in batteryItems where !visible.contains(id) {
+      batteryObservations[id] = nil
+      NSStatusBar.system.removeStatusItem(item)
+      batteryItems[id] = nil
+    }
+    for id in visible where batteryItems[id] == nil {
+      let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+      item.autosaveName = "DeskPilot.Battery." + id
+      item.behavior = [.removalAllowed]
+      item.isVisible = true
+      item.button?.target = self
+      item.button?.action = #selector(batteryClicked(_:))
+      batteryItems[id] = item
+      batteryObservations[id] = item.observe(\.isVisible, options: [.new]) { [weak self] item, _ in
+        DispatchQueue.main.async { [weak self, weak item] in
+          guard let self, let item, !item.isVisible, self.batteryItems[id] === item,
+            let index = self.prefs.devices.firstIndex(where: { $0.id == id }) else { return }
+          self.model?.barPrefs.devices[index].visible = false
+        }
+      }
+    }
+  }
+  private func updateBatteries() {
+    for device in prefs.visibleDevices {
+      guard let button = batteryItems[device.id]?.button else { continue }
+      let report = batteries.reports.first { $0.id == device.id }
+      button.image = Self.batteryImage(device, level: report?.level, mode: prefs.width)
+      let label = device.name + " · " + (report?.label ?? "未连接")
+      button.toolTip = label
+      button.setAccessibilityLabel(label)
+    }
+  }
+  @objc private func batteryClicked(_ sender: NSStatusBarButton) {
+    guard let device = prefs.visibleDevices.first(where: { batteryItems[$0.id]?.button === sender }) else { return }
+    close()
+    batteries.refresh()
+    let panel = NSPopover()
+    panel.behavior = .transient
+    panel.contentViewController = NSHostingController(
+      rootView: BatteryDetail(monitor: batteries, device: device) { [weak self] in
+        self?.close()
+        self?.model?.show(.status)
+      })
+    pop = panel
+    panel.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
   }
   private func reconcile() {
     let active = Set(prefs.groups.map(Self.key))

@@ -13,7 +13,7 @@
 <key>CFBundleIconFile</key><string>DeskPilot</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>LSUIElement</key><true/>
-<key>NSBluetoothAlwaysUsageDescription</key><string>连接你选择的小米遥控器，接收按键、电量和按住语音键期间的音频。</string>
+<key>NSBluetoothAlwaysUsageDescription</key><string>读取已连接蓝牙设备的电量，或连接你选择的小米遥控器，接收按键及按住语音键期间的音频。</string>
 <key>NSPrincipalClass</key><string>NSApplication</string>
 <key>NSAppleEventsUsageDescription</key><string>按你设置的快捷键或访达菜单新建访达或终端窗口，以及运行你指定的 AppleScript。</string>
 </dict></plist>

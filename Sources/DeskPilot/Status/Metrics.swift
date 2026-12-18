@@ -90,27 +90,29 @@ struct Reading: Equatable {
   }
 }
 enum MetricWidth: String, CaseIterable, Codable {
-  case compact, comfortable, spacious, automatic
+  case compact, comfortable, spacious
   var title: String {
     switch self {
     case .compact: return "紧凑"
     case .comfortable: return "舒适"
     case .spacious: return "宽松"
-    case .automatic: return "自动"
     }
   }
-  var points: CGFloat? {
-    switch self {
-    case .compact: return 48
-    case .comfortable: return 60
-    case .spacious: return 76
-    case .automatic: return nil
+
+  init(from decoder: Decoder) throws {
+    let container = try decoder.singleValueContainer()
+    let value = try container.decode(String.self)
+    // The former automatic mode is now called compact.
+    guard let mode = Self(rawValue: value == "automatic" ? "compact" : value) else {
+      throw DecodingError.dataCorruptedError(in: container, debugDescription: "Unknown menu width")
     }
+    self = mode
   }
 }
 
 struct BarPreferences: Codable, Equatable {
   var enabled = Set<Metric>()
+  var batteryDevices: [BatteryDevice]?
   var split = false
   var gigabytes = false
   var interval = 2
@@ -138,6 +140,7 @@ struct BarPreferences: Codable, Equatable {
     iconLabels = nil
     labelOverrides = nil
     width = .comfortable
+    for index in devices.indices { devices[index].text = false }
   }
   static func groupKey(_ group: [Metric]) -> String {
     group.map(\.rawValue).joined(separator: "-")
@@ -160,6 +163,8 @@ struct BarPreferences: Codable, Equatable {
   }
   var valid: Bool {
     [1, 2, 5].contains(interval) && (tariff?.valid ?? true)
+      && Set(devices.map(\.id)).count == devices.count
+      && devices.allSatisfy { !$0.id.isEmpty && !$0.name.isEmpty }
   }
   var groups: [[Metric]] {
     Metric.allCases.compactMap { key in

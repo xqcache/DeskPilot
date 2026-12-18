@@ -1,0 +1,75 @@
+import AppKit
+import XCTest
+
+@testable import DeskPilot
+
+final class BatteryTests: XCTestCase {
+  func testSelectionIsUnlimitedAndKeyedByDevice() throws {
+    var p = BarPreferences()
+    for i in 0..<20 {
+      let item = BatteryReport(device: BatteryDevice(id: String(i), name: "相同型号"), level: i)
+      p.addBattery(item)
+      p.addBattery(item)
+    }
+    for bad in [nil, -1, 101] as [Int?] {
+      p.addBattery(BatteryReport(device: BatteryDevice(id: "bad", name: "未上报"), level: bad))
+    }
+    XCTAssertEqual(p.visibleDevices.count, 20)
+    XCTAssertTrue(p.sampled.isEmpty)
+    p.devices[0].visible = false
+    p.devices[1].text = true
+    XCTAssertEqual(p.visibleDevices.count, 19)
+    XCTAssertEqual(try JSONDecoder().decode(BarPreferences.self, from: JSONEncoder().encode(p)), p)
+    p.resetDisplay()
+    XCTAssertFalse(p.devices[0].visible)
+    XCTAssertFalse(p.devices[1].text)
+    p.devices.removeAll { $0.id == "1" }
+    XCTAssertEqual(p.visibleDevices.count, 18)
+    let duplicate = p.devices[0]
+    p.devices.append(duplicate)
+    XCTAssertFalse(p.valid)
+  }
+
+  func testConnectedSystemReportsAndEarbuds() throws {
+    let data = Data(
+      """
+      {"SPBluetoothDataType":[{"device_connected":[
+        {"Headphones":{"device_address":"AA:01","device_batteryLevelLeft":"70%",
+          "device_batteryLevelRight":" 42 %","device_batteryLevelCase":"12%"}},
+        {"Mouse":{"device_address":"AA:02","device_batteryLevelMain":"0%"}},
+        {"Mouse":{"device_address":"AA:03","device_batteryLevelMain":100}},
+        {"Case":{"device_address":"AA:04","device_batteryLevelCase":"80%"}},
+        {"Unknown":{"device_address":"AA:05","device_batteryLevelMain":"250%"}}
+      ],"device_not_connected":[{"Old":{"device_address":"AA:06","device_batteryLevelMain":"99%"}}]}]}
+      """.utf8)
+    let items = BatteryReport.system(data)
+    XCTAssertEqual(items.count, 5)
+    XCTAssertEqual(items.map(\.level), [42, 0, 100, nil, nil])
+    XCTAssertTrue(items[0].detail.contains("盒 12%"))
+    XCTAssertEqual(BatteryReport.system(Data()).count, 0)
+    let merged = BatteryReport.merged(ble: [items[1]], system: items)
+    XCTAssertEqual(merged.count, 5)
+    XCTAssertEqual(merged.filter { $0.device.name == "Mouse" }.count, 2)
+  }
+
+  func testBatteryWidthsAndDisconnect() async {
+    await MainActor.run {
+      _ = NSApplication.shared
+      for name in ["蓝牙遥控器", "无线鼠标", "AirPods", "Accessory"] {
+        var device = BatteryDevice(id: name, name: name)
+        for text in [true, false] {
+          device.text = text
+          let sizes = [nil, 4, 42, 100].map {
+            StatusController.batteryImage(device, level: $0, mode: .comfortable).size.width
+          }
+          XCTAssertEqual(Set(sizes).count, 1)
+          XCTAssertEqual(
+            sizes.last, StatusController.batteryImage(device, level: 100, mode: .compact).size.width
+          )
+          XCTAssertLessThan(
+            StatusController.batteryImage(device, level: 4, mode: .compact).size.width, sizes[0])
+        }
+      }
+    }
+  }
+}

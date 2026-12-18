@@ -60,8 +60,13 @@ final class MetricTests: XCTestCase {
         p.setIcon(true, for: key)
         let compact = StatusController.image([key], history: history, preferences: p)
         XCTAssertTrue(compact.isTemplate)
-        XCTAssertEqual(plain.size, compact.size)
-        XCTAssertEqual(compact.size.width, 60)
+        if [.cpu, .gpu, .memory, .disk].contains(key) {
+          XCTAssertLessThan(compact.size.width, plain.size.width)
+          XCTAssertLessThan(compact.size.width, 60)
+        } else {
+          XCTAssertEqual(plain.size, compact.size)
+          XCTAssertEqual(compact.size.width, 60)
+        }
       }
       XCTAssertNotEqual(Metric.cpuTemp.barSymbol, Metric.gpuTemp.barSymbol)
       XCTAssertEqual(Metric.cpu.iconValue(Reading(value: 7), gb: false), "7%")
@@ -100,11 +105,11 @@ final class MetricTests: XCTestCase {
     XCTAssertTrue(p.split && p.gigabytes && p.recording)
     XCTAssertEqual(p.tariff, original.tariff)
   }
-  func testAutomaticIsOptInAndUsesTheLongerNetworkLine() async {
+  func testCompactUsesTheLongerNetworkLine() async {
     await MainActor.run {
       _ = NSApplication.shared
       var p = BarPreferences()
-      p.width = .automatic
+      p.width = .compact
       let pair: [Metric] = [.upload, .download]
       var h = History()
       h.readings = [.upload: Reading(value: 8), .download: Reading(value: 9)]
@@ -139,21 +144,57 @@ final class MetricTests: XCTestCase {
     XCTAssertEqual(p.width, .comfortable)
     XCTAssertTrue(p.usesIcon(.gpu))
   }
+  func testAutomaticMigratesToCompactWithoutLosingSettings() throws {
+    let json = #"{"enabled":["cpu"],"split":true,"gigabytes":false,"interval":5,"widthMode":"automatic"}"#
+    let p = try JSONDecoder().decode(BarPreferences.self, from: Data(json.utf8))
+    XCTAssertEqual(p.width, .compact)
+    XCTAssertEqual(p.enabled, [.cpu])
+    XCTAssertEqual(p.interval, 5)
+    XCTAssertTrue(p.split)
+  }
+
+  func testComfortableMatchesFullScaleWithoutJitter() async {
+    await MainActor.run {
+      _ = NSApplication.shared
+      var p = BarPreferences()
+      var h = History()
+      for key in [Metric.cpu, .gpu, .memory, .disk] {
+        for icon in [true, false] {
+          p.setIcon(icon, for: key)
+          func width(_ mode: MetricWidth, _ value: Double) -> CGFloat {
+            p.width = mode
+            h.readings[key] = Reading(value: value)
+            return StatusController.image([key], history: h, preferences: p).size.width
+          }
+          let full = width(.compact, 100)
+          XCTAssertLessThan(width(.compact, 4), width(.compact, 45))
+          XCTAssertLessThan(width(.compact, 45), full)
+          for value in [0.0, 4, 45, 99, 100] {
+            XCTAssertEqual(width(.comfortable, value), full)
+            XCTAssertEqual(width(.spacious, value), full + 16)
+          }
+        }
+      }
+      p.gigabytes = true
+      p.width = .comfortable
+      XCTAssertEqual(StatusController.image([.memory], history: h, preferences: p).size.width, 60)
+    }
+  }
+
   func testFixedWidthsNeverChangeWithReadingsOrUnits() async {
     await MainActor.run {
       _ = NSApplication.shared
       var p = BarPreferences()
       XCTAssertEqual(p.width, .comfortable)
-      XCTAssertEqual(MetricWidth.allCases.map(\.title), ["紧凑", "舒适", "宽松", "自动"])
-      for size in MetricWidth.allCases {
-        p.enabled = []
-        guard let points = size.points else { continue }
+      XCTAssertEqual(MetricWidth.allCases.map(\.title), ["紧凑", "舒适", "宽松"])
+      for size in [MetricWidth.comfortable, .spacious] {
         p.width = size
         p.enabled = Set(Metric.allCases)
         for split in [false, true] {
           p.split = split
           for icons in [false, true] {
             for key in Metric.allCases { p.setIcon(icons, for: key) }
+            let empty = StatusController.images(history: History(), preferences: p)
             for value in [0.0, 1, 99, 100, 123456, 1_234_567] {
               var h = History()
               for metric in Metric.allCases {
@@ -161,7 +202,7 @@ final class MetricTests: XCTestCase {
               }
               let images = StatusController.images(history: h, preferences: p)
               XCTAssertEqual(images.count, p.groups.count)
-              XCTAssertTrue(images.allSatisfy { $0.size.width == points })
+              XCTAssertEqual(images.map(\.size), empty.map(\.size))
             }
           }
         }
