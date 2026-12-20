@@ -1,26 +1,5 @@
 import SwiftUI
 
-extension Color {
-  static func pilot(_ light: Int, _ dark: Int) -> Color {
-    Color(
-      nsColor: NSColor(name: nil) { appearance in
-        let rgb = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
-        return NSColor(
-          srgbRed: CGFloat(rgb >> 16) / 255, green: CGFloat(rgb >> 8 & 255) / 255,
-          blue: CGFloat(rgb & 255) / 255, alpha: 1)
-      })
-  }
-  static let paper = pilot(0xFFFFFF, 0x292B34)
-  static let canvas = pilot(0xF7F8FB, 0x1C1D24)
-  static let textInk = pilot(0x202536, 0xF1F3FF)
-  static let quiet = pilot(0x656D80, 0xB5BCCC)
-  static let strokeLine = pilot(0xE3E7EF, 0x40424E)
-  static let action = pilot(0x296AF4, 0x5896FF)
-  static let soft = pilot(0xEFF2F7, 0x353845)
-}
-extension Font {
-  static let sectionTitle = Font.system(size: 15, weight: .semibold)
-}
 struct Art: View {
   let name: String
   init(_ name: String) { self.name = name }
@@ -207,8 +186,20 @@ struct Choice<Value: Hashable>: View {
   }
   var body: some View {
     Menu {
-      Picker(title, selection: $value) { ForEach(values, id: \.self) { v in Text(name(v)).tag(v) } }
-        .pickerStyle(.inline).labelsHidden()
+      // Inline Picker with hidden labels can produce untitled NSMenuItems on macOS.
+      ForEach(values, id: \.self) { option in
+        let caption = name(option)
+        Button {
+          value = option
+        } label: {
+          if option == value {
+            Label(caption, systemImage: "checkmark")
+          } else {
+            Text(verbatim: caption)
+          }
+        }.accessibilityLabel(Text(verbatim: caption))
+          .accessibilityAddTraits(option == value ? .isSelected : [])
+      }
     } label: {
       HStack {
         Text(name(value)).lineLimit(1).truncationMode(.middle)
@@ -238,11 +229,29 @@ struct Meter: View {
   }
 }
 
+struct NavigationHover: ViewModifier {
+  let selected: Bool
+  let cornerRadius: CGFloat
+  var verticalInset: CGFloat = 0
+  @State private var hovering = false
+
+  func body(content: Content) -> some View {
+    content
+      .background {
+        RoundedRectangle(cornerRadius: cornerRadius)
+          .fill(Color.action.opacity(hovering && !selected ? 0.12 : 0))
+          .padding(.vertical, verticalInset)
+          .animation(.easeOut(duration: 0.1), value: hovering)
+      }
+      .onHover { hovering = $0 }
+  }
+}
+
 struct SettingsTabs: View {
   let labels: [String]
   @Binding var tab: Int
   var body: some View {
-    HStack(spacing: 26) {
+    HStack(spacing: labels.count >= 8 ? 8 : 18) {
       ForEach(labels.indices, id: \.self) { i in
         Button {
           tab = i
@@ -254,8 +263,11 @@ struct SettingsTabs: View {
             .overlay(alignment: .bottom) {
               Capsule().fill(tab == i ? Color.action : .clear).frame(height: 3)
             }
+            .padding(.horizontal, 4)
             .contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityAddTraits(tab == i ? .isSelected : [])
+        }.buttonStyle(.plain)
+          .modifier(NavigationHover(selected: tab == i, cornerRadius: 8, verticalInset: 7))
+          .accessibilityAddTraits(tab == i ? .isSelected : [])
       }
       Spacer()
     }.background(alignment: .bottom) { Hairline() }

@@ -1,5 +1,4 @@
 import AppKit
-import CoreBluetooth
 import UserNotifications
 
 final class RemoteControl: ObservableObject {
@@ -45,17 +44,15 @@ final class RemoteControl: ObservableObject {
   private var observers = [NSObjectProtocol]()
   private var warned = false, requested = false
   private var lastAudio = 0.0
-  private weak var store: Store?
+  var recording: () -> Bool = { false }
+  var runRule: ((Rule) -> Void)?
   private let registry = "remoteDevices"
   private var now: Double { ProcessInfo.processInfo.systemUptime * 1000 }
-  static var bluetooth: Bool? {
-    switch CBManager.authorization {
-    case .notDetermined: return nil
-    case .allowedAlways: return true
-    default: return false
-    }
-  }
   init() {
+    voice.onSourceTimeout = { [weak self] in
+      self?.error = "未能切换到目标输入法，请确认输入法已启用后再试。"
+      self?.finish(abort: true)
+    }
     link.status = { [weak self] in self?.status = $0 }
     link.results = { [weak self] in self?.nearby = $0 }
     link.scanning = { [weak self] in self?.scanning = $0 }
@@ -74,7 +71,7 @@ final class RemoteControl: ObservableObject {
     link.command = { [weak self] in self?.control($0) }
     link.bytes = { [weak self] in self?.audio($0) }
     hid.clearsInput = { [weak self] key in
-      guard let self, self.store?.recording == false else { return false }
+      guard let self, !self.recording() else { return false }
       return self.options.mapping(key, app: self.mappingApp).clearsInput
     }
     hid.report = { [weak self] in self?.buttons($0) }
@@ -85,8 +82,7 @@ final class RemoteControl: ObservableObject {
       if !ready { self?.reset() }
     }
   }
-  func configure(_ p: RemotePreferences, store: Store) {
-    self.store = store
+  func configure(_ p: RemotePreferences) {
     if p.selectedProfileID != options.selectedProfileID
       || (!fixedApp.isEmpty && fixedApp != "*" && p.bindings.apps[fixedApp] == nil)
     {
@@ -252,7 +248,7 @@ final class RemoteControl: ObservableObject {
     finish(abort: true)
   }
   private func buttons(_ raw: Set<RemoteKey>) {
-    guard keysReady, options.enabled, active != nil, store?.recording == false, AXIsProcessTrusted()
+    guard keysReady, options.enabled, active != nil, !recording(), AXIsProcessTrusted()
     else {
       reset()
       return
@@ -274,16 +270,16 @@ final class RemoteControl: ObservableObject {
   }
   private func run(_ actions: [RemoteAction]) {
     timer?.cancel()
-    guard !testKeys, keysReady, store?.recording == false, AXIsProcessTrusted() else {
+    guard !testKeys, keysReady, !recording(), AXIsProcessTrusted() else {
       reset()
       return
     }
     for a in actions {
       switch a {
       case .none: break
-      case .rule(let r): store?.runner.perform(r)
-      case .system(let s): RemoteEvents.perform(s)
-      case .key(let k): RemoteEvents.tap(k)
+      case .rule(let r): runRule?(r)
+      case .system(let s): InputEvents.perform(s)
+      case .key(let k): InputEvents.tap(k)
       case .dictate: begin()
       }
     }
@@ -347,7 +343,7 @@ final class RemoteControl: ObservableObject {
       // Accept it once and avoid requesting a second stream on the HID edge.
       if !requested {
         let app = mappingApp
-        guard options.enabled, active != nil, keysReady, !testKeys, store?.recording == false,
+        guard options.enabled, active != nil, keysReady, !testKeys, !recording(),
           options.mapping(.voice, app: app).hold == .dictate
         else {
           link.write(Data([13, data[3]]))

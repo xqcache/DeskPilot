@@ -157,13 +157,15 @@ struct Root: View {
               Circle().fill(.orange).frame(width: 7, height: 7)
             }
           }.padding(.horizontal, 12).frame(height: 32).contentShape(Rectangle())
-            .background {
-              if page == p {
-                RoundedRectangle(cornerRadius: 12).fill(Color.paper).shadow(
-                  color: .black.opacity(0.06), radius: 3, y: 1)
-              }
+        }.buttonStyle(.plain)
+          .background {
+            if page == p {
+              RoundedRectangle(cornerRadius: 12).fill(Color.paper).shadow(
+                color: .black.opacity(0.06), radius: 3, y: 1)
             }
-        }.buttonStyle(.plain).accessibilityAddTraits(page == p ? .isSelected : [])
+          }
+          .modifier(NavigationHover(selected: page == p, cornerRadius: 12))
+          .accessibilityAddTraits(page == p ? .isSelected : [])
       }
     }
   }
@@ -189,8 +191,8 @@ struct Root: View {
       ScrollView {
         VStack(alignment: .leading, spacing: 4) {
           section([.home])
-          section(Page.modules, "功能")
-          section([.status, .energy, .general, .privacy, .about], "系统")
+          section(Page.features, "功能")
+          section([.energy, .general, .privacy, .about], "系统")
           if !query.isEmpty
             && !Page.allCases.contains(where: {
               ($0.rawValue + " " + $0.symbol + " " + keywords($0)).localizedCaseInsensitiveContains(
@@ -227,7 +229,7 @@ struct Root: View {
       } else {
         RuleLists(model: model, store: store)
       }
-    case .mouse, .zoom: MouseSettings(model: model, zoom: page == .zoom)
+    case .mouse: MouseSettings(model: model, devices: model.wheel.devices, tab: model.mouseTab)
     case .display: DisplaySettings(model: model, monitors: monitors, permissions: { go(.privacy) })
     case .pin: PinSettings(model: model, pins: pins, permissions: { go(.privacy) })
     case .remote: RemoteSettings(model: model, remote: model.remote)
@@ -269,7 +271,7 @@ struct Root: View {
         ) { model.toggleAll() }.buttonStyle(Pill(small: true))
       }.frame(height: 64)
       LazyVGrid(columns: [GridItem(.flexible(), spacing: 16), GridItem(.flexible())], spacing: 14) {
-        ForEach(Page.modules.filter { $0 != .remote }) { p in
+        ForEach(Page.features.filter { $0 != .remote }) { p in
           Box(inset: 18) {
             HStack(spacing: 12) {
               Button {
@@ -288,7 +290,9 @@ struct Root: View {
                   Spacer(minLength: 0)
                 }.frame(maxHeight: .infinity).contentShape(Rectangle())
               }.buttonStyle(.plain)
-              Toggle(p.rawValue, isOn: model.enabled(p)).toggleStyle(PilotSwitch(small: true))
+              if p != .status {
+                Toggle(p.rawValue, isOn: model.enabled(p)).toggleStyle(PilotSwitch(small: true))
+              }
             }.frame(height: 84)
           }
         }
@@ -354,7 +358,7 @@ struct Root: View {
           "辅助功能", "滚轮、侧键、媒体键、置顶时隐藏原窗和新文件重命名", "Accessibility", model.access, "accessibility", .blue,
           "隐私与安全性 › 辅助功能")
         permission(
-          "蓝牙", "读取蓝牙设备电量，连接小米遥控器并接收语音", "Bluetooth", model.smoke ? true : RemoteControl.bluetooth,
+          "蓝牙", "读取蓝牙设备电量，连接小米遥控器并接收语音", "Bluetooth", model.smoke ? true : BluetoothAccess.authorized,
           "antenna.radiowaves.left.and.right", .indigo, "隐私与安全性 › 蓝牙")
         permission(
           "输入监控", "识别小米遥控器的实体按键", "ListenEvent",
@@ -473,8 +477,7 @@ struct Root: View {
     case .keys: return "Shell AppleScript 录制"
     case .pin: return "Topit 悬浮"
     case .display: return "MonitorControl 亮度 音量"
-    case .mouse: return "Mos 平滑 滚轮"
-    case .zoom: return "Scroll to Zoom"
+    case .mouse: return "Mos 平滑 滚轮 滚动来缩放 Scroll to Zoom 按键映射 鼠标手势 DPI 罗技 应用配置"
     case .energy: return "用电 功率 功耗 电价 电费 统计 峰谷 能耗"
     case .status: return "功率 电费 监控 菜单栏 蓝牙 电量 耳机 鼠标 网速 上传 下载 CPU GPU 温度 内存 系统盘 硬盘 剩余空间"
     case .general: return "登录 主题 导出 备份 恢复"
@@ -490,8 +493,9 @@ struct Root: View {
       return
         "\(model.tree.children(nil).count) 个一级项 · \(model.tree.entries.filter(\.group).count) 个分组"
     case .mouse:
-      return (model.prefs.smooth ? "平滑滚动" : "原生滚动") + " · \(model.prefs.exceptions.count) 个例外"
-    case .zoom: return model.prefs.trigger.rawValue + " · \(model.prefs.modes.count) 条应用规则"
+      return "\(model.mouseConfig.apps("").count) 个应用 · " + (model.prefs.zoom ? "缩放已开启" : "缩放已关闭")
+    case .status:
+      return "\(model.barPrefs.enabled.count + model.barPrefs.visibleDevices.count) 项指标已开启"
     case .pin: return "\(pins.pinned.count) 个窗口已置顶"
     default: return "\(monitors.list.count) 台显示器"
     }
@@ -500,12 +504,12 @@ struct Root: View {
     guard model.enabled(p).wrappedValue else { return nil }
     switch p {
     case .remote
-    where !model.access || !CGPreflightListenEventAccess() || RemoteControl.bluetooth == false:
+    where !model.access || !CGPreflightListenEventAccess() || BluetoothAccess.authorized == false:
       return "遥控器需要蓝牙、输入监控和辅助功能权限"
     case .finder: return model.finderProblem
     case .pin where !model.screen: return pins.captureDenied ? "屏幕捕捉受限，请检查权限" : "窗口置顶需要录屏权限"
     case .pin where !model.access: return "隐藏原窗口需要辅助功能权限，当前仅支持在原位置同步置顶"
-    case .mouse, .zoom:
+    case .mouse:
       return !model.access
         ? "请在辅助功能中允许 DeskPilot" : !model.wheel.active ? "鼠标监听启动失败，请检查权限并重新启用" : nil
     default: return nil

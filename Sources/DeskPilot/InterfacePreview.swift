@@ -67,7 +67,7 @@ extension Pilot {
     m.statusController.batteries.example(examples)
     m.barPrefs.devices = examples.map { $0.device }
     for offset in [1, 2, 8, 21, 390] {
-      guard let date = RemoteUsage.calendar.date(byAdding: .day, value: -offset, to: Date()) else {
+      guard let date = UsagePeriod.calendar.date(byAdding: .day, value: -offset, to: Date()) else {
         continue
       }
       for _ in 0..<23 {
@@ -86,6 +86,13 @@ extension Pilot {
     m.remotePrefs.addProfile("影音")
     m.remotePrefs.bindings.apps["com.apple.Safari"] = [:]
     m.prefs.exceptions = ["com.apple.Preview", "com.apple.Notes"]
+    m.prefs.migrateMouse()
+    m.wheel.devices.connected = [
+      MouseDevice(
+        id: "1133:45108", name: "MX Master 3S", transport: "Bluetooth",
+        buttons: [0, 1, 2, 3, 4, 1010, 1011, 1012, 1013], battery: 82)
+    ]
+    m.mouseConfig.remembered["1133:45108"] = "MX Master 3S"
     m.front = TargetApp("com.apple.Safari")
     m.screenPreflight = true
     m.access = true
@@ -221,14 +228,26 @@ extension Pilot {
             return self.previewWindow(AnyView(view.background(Color.canvas)), dark: dark)
           }
         ))
-      for (i, label) in ["应用例外", "按键映射", "缩放应用", "高级"].enumerated() {
+      for (i, label) in [
+        "设备管理", "滚动设置", "滚动来缩放", "按键映射", "鼠标手势", "应用配置", "鼠标高级设置", "鼠标统计", "侧视映射", "鼠标快捷面板",
+      ].enumerated() {
         shots.append(
           (
             label + suffix,
             {
-              let root = MouseSettings(model: m, zoom: i >= 2, tab: i % 2 + 1)
-                .frame(width: 738, height: 580, alignment: .topLeading).padding(20)
-                .font(.system(size: 14)).foregroundStyle(Color.textInk).background(Color.canvas)
+              if i == 9 {
+                let v = MouseQuick(model: m, devices: m.wheel.devices, back: {}).frame(width: 362)
+                  .padding(16).background(Color.canvas)
+                return self.previewWindow(AnyView(v), dark: dark)
+              }
+              let scope = MouseScope(
+                model: "1133:45108", app: i == 3 || i == 5 || i == 8 ? "com.microsoft.VSCode" : "")
+              let root = MouseSettings(
+                model: m, devices: m.wheel.devices, tab: i == 8 ? 3 : i, scope: scope,
+                selected: i == 8 ? 3 : 2, layout: i == 8 ? 1 : 0
+              )
+              .frame(width: 738, height: 580, alignment: .topLeading).padding(20)
+              .font(.system(size: 14)).foregroundStyle(Color.textInk).background(Color.canvas)
               return self.previewWindow(AnyView(root), dark: dark)
             }
           ))
@@ -256,6 +275,14 @@ extension Pilot {
     }
     if let app = PermissionApp() {
       shots.append(("拖动浮窗", { m.permissionPanel.makePanel(app) }))
+    }
+    if ProcessInfo.processInfo.environment["DESKPILOT_MOUSE_PREVIEW"] == "1" {
+      shots.removeAll { entry in
+        ![
+          "概览", "滚动设置", "滚动来缩放", "鼠标增强", "鼠标手势", "应用配置", "按键映射", "侧视映射", "设备管理", "鼠标统计", "鼠标快捷面板",
+          "鼠标高级设置", "菜单栏增强",
+        ].contains(entry.0.replacingOccurrences(of: "-dark", with: ""))
+      }
     }
     func next(_ i: Int) {
       guard i < shots.count else {

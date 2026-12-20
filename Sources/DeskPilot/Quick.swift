@@ -35,6 +35,7 @@ struct Quick: View {
   @ObservedObject var monitors: Monitors
   var dismissQuick: () -> Void = {}
   @State private var displayID: UInt32?
+  @State private var showMouse = false
   private var app: TargetApp? { model.target }
   private var display: Monitors.Display? {
     monitors.list.first { $0.id == displayID } ?? monitors.list.first
@@ -44,83 +45,89 @@ struct Quick: View {
   }
   private var hasWarning: Bool {
     (model.remotePrefs.enabled && !model.smoke
-      && (!model.access || !CGPreflightListenEventAccess() || RemoteControl.bluetooth == false))
+      && (!model.access || !CGPreflightListenEventAccess() || BluetoothAccess.authorized == false))
       || (model.prefs.pin && (!model.screen || !model.access))
       || (model.tree.enabled && model.finderProblem != nil)
-      || ((model.prefs.mouse || model.prefs.zoom || (model.prefs.display && model.prefs.media))
+      || ((model.prefs.mouse || (model.prefs.display && model.prefs.media))
         && !model.access)
   }
 
   var body: some View {
     VStack(spacing: 12) {
       header
-      QuickCard {
-        targetMenu
-        Divider().padding(.vertical, 6)
-        scrollRow
-        zoomRow
-        pinRow
-        if model.prefs.pin && model.screen && !pins.issue.isEmpty {
-          Text(pins.issue).font(.caption).foregroundStyle(.orange).fixedSize(
-            horizontal: false, vertical: true)
-        }
-      }
-      if model.prefs.display, let display { monitor(display) }
-      if model.remotePrefs.enabled {
-        QuickCard { RemoteQuick(model: model, remote: model.remote) }
-      }
-      HStack {
-        Text("全局开关").font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
-        Spacer()
-        Button {
-          model.toggleAll()
-        } label: {
-          Label(
-            model.suspended == nil ? "暂停全部" : "恢复全部",
-            systemImage: model.suspended == nil ? "pause.fill" : "play.fill"
-          )
-          .font(.system(size: 11, weight: .medium)).foregroundStyle(Color.accentColor)
-          .padding(.horizontal, 5).padding(.vertical, 3)
-        }.buttonStyle(QuietButton())
-      }.padding(.leading, 5)
-      QuickCard {
-        Grid(horizontalSpacing: 19, verticalSpacing: 6) {
-          GridRow {
-            module(.keys)
-            module(.finder)
-          }
-          GridRow {
-            module(.mouse)
-            module(.zoom)
-          }
-          GridRow {
-            module(.display)
-            module(.pin)
-          }
-          GridRow {
-            module(.remote)
-            Color.clear.frame(height: 1)
+      if showMouse {
+        MouseQuick(model: model, devices: model.wheel.devices, back: { showMouse = false })
+      } else {
+        QuickCard {
+          targetMenu
+          Divider().padding(.vertical, 6)
+          Button {
+            showMouse = true
+          } label: {
+            row(.mouse, "鼠标增强") {
+              Text(model.prefs.zoom ? "缩放已开启" : "缩放已关闭").foregroundStyle(Color.quiet)
+              Image(systemName: "chevron.right")
+            }.contentShape(Rectangle())
+          }.buttonStyle(QuietButton())
+          pinRow
+          if model.prefs.pin && model.screen && !pins.issue.isEmpty {
+            Text(pins.issue).font(.caption).foregroundStyle(.orange).fixedSize(
+              horizontal: false, vertical: true)
           }
         }
-      }
-      HStack {
-        Button {
-          model.show(.privacy)
-        } label: {
-          HStack(spacing: 5) {
-            PageIcon(page: .privacy, size: 22)
-            Text("权限管理")
-            if hasWarning { Circle().fill(.orange).frame(width: 6, height: 6) }
-          }.padding(.vertical, 5).padding(.horizontal, 6)
+        if model.prefs.display, let display { monitor(display) }
+        if model.remotePrefs.enabled {
+          QuickCard { RemoteQuick(model: model, remote: model.remote) }
         }
-        Spacer()
-        Button {
-          NSApp.terminate(nil)
-        } label: {
-          Text("退出 DeskPilot").padding(.vertical, 5).padding(.horizontal, 6)
-        }.help("退出 DeskPilot")
-      }.buttonStyle(QuietButton()).font(.system(size: 12, weight: .medium)).foregroundStyle(
-        .secondary)
+        HStack {
+          Text("全局开关").font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
+          Spacer()
+          Button {
+            model.toggleAll()
+          } label: {
+            Label(
+              model.suspended == nil ? "暂停全部" : "恢复全部",
+              systemImage: model.suspended == nil ? "pause.fill" : "play.fill"
+            )
+            .font(.system(size: 11, weight: .medium)).foregroundStyle(Color.accentColor)
+            .padding(.horizontal, 5).padding(.vertical, 3)
+          }.buttonStyle(QuietButton())
+        }.padding(.leading, 5)
+        QuickCard {
+          Grid(horizontalSpacing: 19, verticalSpacing: 6) {
+            GridRow {
+              module(.keys)
+              module(.finder)
+            }
+            GridRow {
+              module(.mouse)
+              module(.remote)
+            }
+            GridRow {
+              module(.display)
+              module(.pin)
+            }
+          }
+        }
+        HStack {
+          Button {
+            model.show(.privacy)
+          } label: {
+            HStack(spacing: 5) {
+              PageIcon(page: .privacy, size: 22)
+              Text("权限管理")
+              if hasWarning { Circle().fill(.orange).frame(width: 6, height: 6) }
+            }.padding(.vertical, 5).padding(.horizontal, 6)
+          }
+          Spacer()
+          Button {
+            NSApp.terminate(nil)
+          } label: {
+            Text("退出 DeskPilot").padding(.vertical, 5).padding(.horizontal, 6)
+          }.help("退出 DeskPilot")
+        }.buttonStyle(QuietButton()).font(.system(size: 12, weight: .medium)).foregroundStyle(
+          .secondary)
+      }
     }
     .font(.system(size: 13)).toggleStyle(PilotSwitch(small: true)).foregroundStyle(Color.textInk)
     .tint(Color.action)
@@ -203,52 +210,6 @@ struct Quick: View {
       Spacer(minLength: 5)
       control()
     }.frame(height: 43)
-  }
-  private var scrollRow: some View {
-    row(.mouse, "平滑滚动") {
-      if let app, model.prefs.mouse && model.prefs.smooth {
-        Toggle(
-          "平滑滚动",
-          isOn: Binding(
-            get: { !model.prefs.exceptions.contains(app.id) },
-            set: {
-              if $0 {
-                model.prefs.exceptions.remove(app.id)
-              } else {
-                model.prefs.exceptions.insert(app.id)
-              }
-            })
-        ).labelsHidden().controlSize(.small)
-      } else {
-        Button("前往设置") { model.show(.mouse) }.buttonStyle(.link).font(.callout)
-      }
-    }
-  }
-  private var zoomRow: some View {
-    row(.zoom, "滚动来缩放") {
-      if let app, model.prefs.zoom {
-        Menu {
-          ForEach(ZoomMode.allCases, id: \.self) { mode in
-            Button {
-              model.prefs.modes[app.id] = mode
-            } label: {
-              if model.prefs.mode(app.id) == mode {
-                Label(mode.rawValue, systemImage: "checkmark")
-              } else {
-                Text(mode.rawValue)
-              }
-            }
-          }
-          Divider()
-          Button("使用全局设置") { model.prefs.modes[app.id] = nil }
-        } label: {
-          menuText(model.prefs.mode(app.id).rawValue)
-        }
-        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-      } else {
-        Button("前往设置") { model.show(.zoom) }.buttonStyle(.link).font(.callout)
-      }
-    }
   }
   private func menuText(_ value: String) -> some View {
     HStack(spacing: 5) {

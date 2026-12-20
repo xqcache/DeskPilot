@@ -31,14 +31,15 @@ struct Editor: View {
   @StateObject private var editor = RuleEditor()
   @State var item: MenuEntry
   let finder: Bool
-  var remoteSave: ((Rule) -> Void)? = nil
+  var actionSave: ((Rule) -> Void)? = nil
+  var actionPage: Page = .keys
   @Environment(\.dismiss) var dismiss
   @State private var warning = ""
   @State private var monitor: Any?
   @State private var active = false
   @State private var scenario = SceneKind.background
   private var title: String {
-    if remoteSave != nil { return "遥控器动作" }
+    if actionSave != nil { return actionPage.rawValue + "动作" }
     let newItem = item.name.trimmed.isEmpty
     if item.group { return newItem ? "新建菜单分组" : "编辑菜单分组" }
     if finder { return newItem ? "添加菜单项" : "编辑菜单项" }
@@ -57,10 +58,10 @@ struct Editor: View {
   var body: some View {
     VStack(spacing: 0) {
       HStack(spacing: 13) {
-        PageIcon(page: remoteSave != nil ? .remote : finder ? .finder : .keys, size: 30)
+        PageIcon(page: actionSave != nil ? actionPage : finder ? .finder : .keys, size: 30)
         Text(title).font(.system(size: 18, weight: .semibold))
         Spacer()
-        if remoteSave == nil {
+        if actionSave == nil {
           Text("启用").font(.system(size: 13)).foregroundStyle(Color.quiet)
           Toggle("启用", isOn: $editor.draft.enabled).toggleStyle(PilotSwitch(small: true))
         }
@@ -70,7 +71,7 @@ struct Editor: View {
         VStack(alignment: .leading, spacing: finder ? 12 : 15) {
           if finder {
             menuForm
-          } else if remoteSave != nil {
+          } else if actionSave != nil {
             row("名称") { TextField("动作名称", text: $editor.draft.name) }
           } else {
             general
@@ -248,7 +249,7 @@ struct Editor: View {
   func save() {
     stopRecording()
     editor.draft.name = editor.draft.name.trimmed
-    if let remoteSave {
+    if let actionSave {
       guard !editor.draft.name.isEmpty else {
         warning = "请输入动作名称。"
         return
@@ -259,7 +260,7 @@ struct Editor: View {
       }
       editor.draft.enabled = true
       editor.draft.combo = nil
-      remoteSave(editor.draft)
+      actionSave(editor.draft)
       dismiss()
       return
     }

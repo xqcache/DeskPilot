@@ -1,3 +1,4 @@
+import SQLite3
 import XCTest
 
 @testable import DeskPilot
@@ -11,6 +12,30 @@ final class EnergyTests: XCTestCase {
   private func date(_ d: Int, _ hour: Int = 0, _ min: Int = 0, _ sec: Int = 0) -> Date {
     cal.date(
       from: DateComponents(year: 2026, month: 12, day: d, hour: hour, minute: min, second: sec))!
+  }
+  func testStatisticsTablesAreCreatedByTheirOwners() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let url = dir.appendingPathComponent("statistics.sqlite3")
+    let db = try StatisticsDB(url: url)
+    func tables() throws -> Set<String> {
+      let query = try db.statement("SELECT name FROM sqlite_master WHERE type='table'")
+      defer { sqlite3_finalize(query) }
+      var result = Set<String>()
+      while sqlite3_step(query) == SQLITE_ROW {
+        result.insert(String(cString: sqlite3_column_text(query, 0)))
+      }
+      return result
+    }
+    XCTAssertTrue(try tables().isEmpty)
+    let mouse = MouseUsage()
+    mouse.load(url)
+    XCTAssertTrue(try EnergyLedger(url: url, readOnly: true).days.isEmpty)
+    XCTAssertEqual(try tables(), ["mouse_daily"])
+    try db.prepareRemote()
+    XCTAssertEqual(try tables(), ["mouse_daily", "remote_daily"])
+    _ = try EnergyLedger(url: url)
+    XCTAssertEqual(try tables(), ["mouse_daily", "remote_daily", "energy_hours"])
   }
   func testPreviouslySavedPreferencesAndOptIn() throws {
     let data = Data(#"{"enabled":["cpu"],"interval":2,"split":false,"gigabytes":false}"#.utf8)

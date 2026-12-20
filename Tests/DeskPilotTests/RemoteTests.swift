@@ -27,7 +27,7 @@ final class RemoteTests: XCTestCase {
     let url = dir.appending(path: "test.sqlite3")
     let usage = RemoteUsage(storage, url: url)
     func date(_ year: Int, _ month: Int, _ day: Int) -> Date {
-      RemoteUsage.calendar.date(from: DateComponents(year: year, month: month, day: day, hour: 12))!
+      UsagePeriod.calendar.date(from: DateComponents(year: year, month: month, day: day, hour: 12))!
     }
     let today = date(2027, 1, 2)
     for day in [date(2026, 12, 27), date(2026, 12, 28), date(2027, 1, 1), today] {
@@ -236,6 +236,41 @@ final class RemoteTests: XCTestCase {
       XCTAssertFalse(try handle(media, 0xa00, 1.2))
     }
   }
+  func testVoiceReportAfterNativeKeyDownFiltersOnlyMatchingRepeats() {
+    for code: Int64 in [96, 34] {
+      var edges = RemoteKeyEdges()
+      XCTAssertFalse(edges.consume(code, down: true, repeated: false, now: 0))
+      edges.arm([code], now: 0.01, heldVoice: code)
+      edges.arm([], now: 0.02, heldVoice: code)
+      XCTAssertFalse(edges.consume(36, down: true, repeated: true, now: 0.4))
+      XCTAssertTrue(edges.consume(code, down: true, repeated: true, now: 0.5))
+      edges.arm([], now: 1)
+      XCTAssertFalse(edges.consume(code, down: true, repeated: true, now: 1.01))
+      // The original key-down passed through, so its key-up must too.
+      XCTAssertFalse(edges.consume(code, down: false, repeated: false, now: 1.02))
+    }
+  }
+
+  func testVoiceReleaseAndFreshKeyboardPressClearRepeatFallback() {
+    var edges = RemoteKeyEdges()
+    edges.arm([34], now: 0, heldVoice: 34)
+    edges.arm([], now: 0.05)
+    XCTAssertFalse(edges.consume(34, down: true, repeated: false, now: 0.06))
+    edges.arm([96], now: 1, heldVoice: 96)
+    XCTAssertFalse(edges.consume(96, down: true, repeated: false, now: 1.4))
+    XCTAssertFalse(edges.consume(96, down: true, repeated: true, now: 1.7))
+  }
+
+  func testVoiceShortcutWaitsForSelectedInputSource() {
+    let activation = VoiceActivation(target: "wetype", deadline: 1.35)
+    XCTAssertEqual(activation.decision(current: "abc", now: 1.055), .wait)
+    XCTAssertEqual(activation.decision(current: nil, now: 1.08), .wait)
+    XCTAssertEqual(activation.decision(current: "wetype", now: 1.12), .send)
+    XCTAssertEqual(activation.decision(current: "abc", now: 1.35), .expired)
+    let manual = VoiceActivation(target: nil, deadline: 1.35)
+    XCTAssertEqual(manual.decision(current: "abc", now: 1.055), .send)
+  }
+
   func testRemoteFilterLeavesUnrelatedKeysAlone() {
     var edges = RemoteKeyEdges()
     XCTAssertFalse(edges.consume(96, down: true, repeated: false, now: 0))
@@ -345,25 +380,25 @@ final class RemoteTests: XCTestCase {
       editor.string = text
       editor.setSelectedRange(NSRange(location: 1, length: 1))
       editor.isEditable = false
-      XCTAssertFalse(RemoteText.clearEditor(editor))
+      XCTAssertFalse(EditableText.clearEditor(editor))
       XCTAssertEqual(editor.string, text)
       editor.isEditable = true
-      XCTAssertTrue(RemoteText.clearEditor(editor))
+      XCTAssertTrue(EditableText.clearEditor(editor))
       XCTAssertTrue(editor.string.isEmpty)
     }
   }
   func testClearRequiresEditableText() {
     XCTAssertTrue(
-      RemoteText.accepts(role: kAXTextAreaRole, subrole: nil, enabled: true, writable: true))
+      EditableText.accepts(role: kAXTextAreaRole, subrole: nil, enabled: true, writable: true))
     XCTAssertFalse(
-      RemoteText.accepts(
+      EditableText.accepts(
         role: kAXTextFieldRole, subrole: kAXSecureTextFieldSubrole, enabled: true, writable: true))
     XCTAssertFalse(
-      RemoteText.accepts(role: kAXListRole, subrole: nil, enabled: true, writable: true))
+      EditableText.accepts(role: kAXListRole, subrole: nil, enabled: true, writable: true))
     XCTAssertFalse(
-      RemoteText.accepts(role: kAXTextAreaRole, subrole: nil, enabled: true, writable: false))
+      EditableText.accepts(role: kAXTextAreaRole, subrole: nil, enabled: true, writable: false))
     XCTAssertFalse(
-      RemoteText.accepts(role: kAXTextFieldRole, subrole: nil, enabled: false, writable: true))
+      EditableText.accepts(role: kAXTextFieldRole, subrole: nil, enabled: false, writable: true))
   }
   func testRepeatsAndRelease() {
     var g = RemoteGestures()

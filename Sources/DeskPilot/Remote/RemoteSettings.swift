@@ -313,7 +313,7 @@ struct RemoteSettings: View {
         Button("语音诊断", systemImage: "waveform.path.ecg") { details = true }
       }
     }.sheet(isPresented: $recording) {
-      RemoteRecorder(store: model.keys) { model.remotePrefs.shortcut = $0 }
+      InputRecorder(recording: $model.recordingInput) { model.remotePrefs.shortcut = $0 }
     }
   }
   private func detailHeader(_ title: String) -> some View {

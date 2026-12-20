@@ -142,10 +142,6 @@ struct MenuEntry: Identifiable, Codable, Equatable {
     throw Issue("同名文件过多。")
   }
 }
-struct Issue: LocalizedError {
-  var errorDescription: String?
-  init(_ message: String) { errorDescription = message }
-}
 struct MenuTree: Codable, Equatable {
   var enabled = true
   var entries = MenuEntry.defaults

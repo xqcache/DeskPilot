@@ -2,42 +2,22 @@ import AppKit
 import ApplicationServices
 
 enum FinderRename {
-  static func value(_ node: AXUIElement, _ name: String) -> CFTypeRef? {
-    var result: CFTypeRef?
-    guard AXUIElementCopyAttributeValue(node, name as CFString, &result) == .success else {
-      return nil
-    }
-    return result
-  }
-  static func child(_ node: AXUIElement, _ name: String) -> AXUIElement? {
-    guard let result = value(node, name), CFGetTypeID(result) == AXUIElementGetTypeID() else {
-      return nil
-    }
-    return (result as! AXUIElement)
-  }
-  static func children(_ node: AXUIElement, _ name: String = kAXChildrenAttribute) -> [AXUIElement]
-  {
-    value(node, name) as? [AXUIElement] ?? []
-  }
-  static func role(_ node: AXUIElement) -> String {
-    value(node, kAXRoleAttribute) as? String ?? ""
-  }
-
   // List view exposes selected rows, while icon, column and gallery views expose
   // selected groups. Limit traversal to the one selected item and its cells.
   private static func selectedURL(in focus: AXUIElement) -> URL? {
     let selected: [AXUIElement]
-    switch role(focus) {
-    case kAXOutlineRole, kAXTableRole: selected = children(focus, kAXSelectedRowsAttribute)
-    case kAXListRole: selected = children(focus, kAXSelectedChildrenAttribute)
+    switch Accessibility.role(focus) {
+    case kAXOutlineRole, kAXTableRole:
+      selected = Accessibility.children(focus, kAXSelectedRowsAttribute)
+    case kAXListRole: selected = Accessibility.children(focus, kAXSelectedChildrenAttribute)
     default: return nil
     }
     guard selected.count == 1, let item = selected.first else { return nil }
-    for node in [item] + children(item) {
-      if let url = value(node, kAXURLAttribute) as? URL { return url }
-      if role(node) == kAXCellRole {
-        for element in children(node) {
-          if let url = value(element, kAXURLAttribute) as? URL { return url }
+    for node in [item] + Accessibility.children(item) {
+      if let url = Accessibility.value(node, kAXURLAttribute) as? URL { return url }
+      if Accessibility.role(node) == kAXCellRole {
+        for element in Accessibility.children(node) {
+          if let url = Accessibility.value(element, kAXURLAttribute) as? URL { return url }
         }
       }
     }
@@ -45,7 +25,7 @@ enum FinderRename {
   }
 
   private static func selected(_ file: URL, in app: AXUIElement) -> Bool {
-    guard let focus = child(app, kAXFocusedUIElementAttribute),
+    guard let focus = Accessibility.child(app, kAXFocusedUIElementAttribute),
       let selected = selectedURL(in: focus), selected.isFileURL
     else { return false }
     return selected.path == file.path
@@ -57,15 +37,16 @@ enum FinderRename {
   private static func renameCommand(_ app: AXUIElement, finder: NSRunningApplication)
     -> AXUIElement?
   {
-    guard let bar = child(app, kAXMenuBarAttribute) else { return nil }
+    guard let bar = Accessibility.child(app, kAXMenuBarAttribute) else { return nil }
     let title =
       finder.bundleURL.flatMap { Bundle(url: $0) }?.localizedString(
         forKey: "OPI-Bm-bCw.title", value: "Rename", table: "MenuBar") ?? "Rename"
     // Apple, Finder, File. Never click an item by position.
-    if let menu = children(bar).dropFirst(2).first {
-      for list in children(menu) {
-        for entry in children(list) where value(entry, kAXTitleAttribute) as? String == title {
-          if value(entry, kAXEnabledAttribute) as? Bool == true { return entry }
+    if let menu = Accessibility.children(bar).dropFirst(2).first {
+      for list in Accessibility.children(menu) {
+        for entry in Accessibility.children(list)
+        where Accessibility.value(entry, kAXTitleAttribute) as? String == title {
+          if Accessibility.value(entry, kAXEnabledAttribute) as? Bool == true { return entry }
         }
       }
     }
@@ -121,13 +102,14 @@ enum FinderRename {
     for _ in 0..<12 {
       try? await Task.sleep(for: .milliseconds(30))
       guard finder.isActive, !Task.isCancelled else { return }
-      guard let field = child(app, kAXFocusedUIElementAttribute),
-        role(field) == kAXTextFieldRole || role(field) == kAXTextAreaRole
+      guard let field = Accessibility.child(app, kAXFocusedUIElementAttribute),
+        Accessibility.role(field) == kAXTextFieldRole
+          || Accessibility.role(field) == kAXTextAreaRole
       else { continue }
-      guard let text = value(field, kAXValueAttribute) as? String,
+      guard let text = Accessibility.value(field, kAXValueAttribute) as? String,
         var range = nameRange(file: file, text: text),
         range.length < text.utf16.count,
-        value(field, kAXSelectedTextAttribute) as? String == text,
+        Accessibility.value(field, kAXSelectedTextAttribute) as? String == text,
         let selection = AXValueCreate(.cfRange, &range)
       else { return }
       AXUIElementSetAttributeValue(field, kAXSelectedTextRangeAttribute as CFString, selection)

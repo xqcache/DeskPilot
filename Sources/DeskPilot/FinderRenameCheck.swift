@@ -33,12 +33,15 @@ extension FinderRename {
     let dir = file.deletingLastPathComponent()
     for _ in 0..<70 {
       try await Task.sleep(for: .milliseconds(55))
-      guard finder.isActive, let field = child(app, kAXFocusedUIElementAttribute) else { continue }
-      guard role(field) == kAXTextFieldRole || role(field) == kAXTextAreaRole,
-        let text = value(field, kAXValueAttribute) as? String,
+      guard finder.isActive, let field = Accessibility.child(app, kAXFocusedUIElementAttribute)
+      else { continue }
+      guard
+        Accessibility.role(field) == kAXTextFieldRole
+          || Accessibility.role(field) == kAXTextAreaRole,
+        let text = Accessibility.value(field, kAXValueAttribute) as? String,
         text == file.lastPathComponent || text == expected,
-        value(field, kAXSelectedTextAttribute) as? String == expected,
-        let raw = value(field, kAXSelectedTextRangeAttribute),
+        Accessibility.value(field, kAXSelectedTextAttribute) as? String == expected,
+        let raw = Accessibility.value(field, kAXSelectedTextRangeAttribute),
         CFGetTypeID(raw) == AXValueGetTypeID()
       else { continue }
       var range = CFRange()
@@ -46,10 +49,10 @@ extension FinderRename {
         range.length == expected.utf16.count
       else { continue }
       print("PASS", text, "→", expected, range)
-      if let win = children(app, kAXWindowsAttribute).first(where: {
-        value($0, kAXTitleAttribute) as? String == dir.lastPathComponent
+      if let win = Accessibility.children(app, kAXWindowsAttribute).first(where: {
+        Accessibility.value($0, kAXTitleAttribute) as? String == dir.lastPathComponent
       }),
-        let close = child(win, kAXCloseButtonAttribute)
+        let close = Accessibility.child(win, kAXCloseButtonAttribute)
       {
         AXUIElementPerformAction(close, kAXPressAction as CFString)
       }

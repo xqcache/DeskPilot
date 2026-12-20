@@ -18,7 +18,7 @@ private struct ScrollSurface: NSViewRepresentable {
 
 struct WheelPreview: View {
   let zoom: Bool
-  let prefs: Preferences
+  let prefs: ScrollSettings
   @State private var amount = 1.0
   @Environment(\.colorScheme) var scheme
   var body: some View {

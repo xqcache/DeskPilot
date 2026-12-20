@@ -2,225 +2,361 @@ import SwiftUI
 
 struct MouseSettings: View {
   @ObservedObject var model: Model
-  let zoom: Bool
+  @ObservedObject var devices: MouseDevices
   @State var tab = 0
-  var labels: [String] { zoom ? ["触发与手感", "各应用选项", "高级"] : ["滚动", "应用例外", "按键映射"] }
+  @State var scope = MouseScope()
+  @State var selected = 3
+  @State var layout = 0
+  @State var learning = false
+  @State var hardware: MouseDevice?
+  @State var editor: MouseEdit?
+  @State var direction = 6
+  @State var trial = false
+  @State var search = ""
+  @State var modified = false
+  @State var zoomDialog = false
+  @State var reset = false
+  @State var recorder = false
+  @State var message = ""
+  var config: MouseConfig { model.mouseConfig }
+  var current: MouseProfile { config.resolved(scope) }
+  var custom: MouseProfile { config.profiles[scope.id] ?? MouseProfile() }
+  var device: MouseDevice? { devices.connected.first { $0.id == scope.model } }
+  var isMaster: Bool { device?.master ?? (scope.model == "1133:45108") }
+  var controls: [Int] {
+    let common = devices.connected.flatMap(\.controls)
+    var keys = Set(device?.controls ?? (scope.model.isEmpty ? common : [0, 1, 2, 3, 4]))
+    if scope.model.isEmpty {
+      for actual in config.learned.values { keys.formUnion(actual) }
+    } else {
+      keys.formUnion(config.learned[scope.model] ?? [])
+    }
+    if keys.isEmpty { keys = [0, 1, 2, 3, 4, MouseKey.up, MouseKey.down] }
+    return keys.sorted()
+  }
+  func binding<T>(_ key: WritableKeyPath<MouseProfile, T?>) -> Binding<T> {
+    model.mouseValue(scope, key)
+  }
+  func edit(_ fn: (inout MouseProfile) -> Void) { model.mouseEdit(scope, fn) }
   var body: some View {
-    VStack(alignment: .leading, spacing: 25) {
-      SettingsTabs(labels: labels, tab: $tab)
-      if tab == 0 {
-        HStack(alignment: .top, spacing: 20) {
-          if zoom { zoomOptions } else { scrollOptions }
-          WheelPreview(zoom: zoom, prefs: model.prefs).frame(width: 288)
-        }
-      } else if tab == 1 {
-        exceptions
-      } else if zoom {
-        advanced
-      } else {
-        mapping
-      }
-    }
-  }
-  var scrollOptions: some View {
-    VStack(alignment: .leading, spacing: 13) {
-      Text("滚动方式").font(.sectionTitle)
-      Box {
-        Setting("平滑滚动") { Toggle("平滑滚动", isOn: $model.prefs.smooth).toggleStyle(PilotSwitch()) }
-        Hairline()
-        Setting("平滑方向") {
-          HStack(spacing: 24) {
-            Toggle("垂直", isOn: $model.prefs.vertical)
-            Toggle("水平", isOn: $model.prefs.horizontal)
-          }.toggleStyle(.checkbox).disabled(!model.prefs.smooth)
-        }
-        Hairline()
-        Setting("反向滚动") { Toggle("反向滚动", isOn: $model.prefs.reverse).toggleStyle(PilotSwitch()) }
-      }
-      Text("滚动手感").font(.sectionTitle).padding(.top, 12)
-      Box {
-        Meter(
-          name: "每格距离", value: $model.prefs.speed, range: 8...180,
-          display: "\(Int(model.prefs.speed)) 像素")
-        Hairline()
-        Meter(
-          name: "滚动速度", value: $model.prefs.rate, range: 0.5...5,
-          display: String(format: "%.1f×", model.prefs.rate))
-        Hairline()
-        Meter(
-          name: "滚动阈值", value: $model.prefs.dead, range: 0...10,
-          display: "\(Int(model.prefs.dead)) 像素"
-        ).help("忽略小于该距离的滚动")
-        Hairline()
-        Meter(
-          name: "平滑时长", value: $model.prefs.duration, range: 40...650,
-          display: "\(Int(model.prefs.duration)) 毫秒")
-      }
-      Label("仅调整鼠标滚轮，触控板保留系统手感。", systemImage: "info.circle").font(.system(size: 12.5))
-        .foregroundStyle(Color.quiet)
-    }
-  }
-  var zoomOptions: some View {
-    VStack(alignment: .leading, spacing: 13) {
-      Text("触发方式").font(.sectionTitle)
-      Box {
-        Setting("触发按键", 62) {
-          Choice("触发按键", $model.prefs.trigger, Trigger.allCases, width: 176) { $0.rawValue }
-        }
-        Hairline()
-        Setting("默认方式", 62) {
-          Choice("默认方式", $model.prefs.zoomMode, ZoomMode.allCases) { $0.rawValue }
-        }
-        Hairline()
-        Setting("反转缩放方向", 62) {
-          Toggle("反转缩放方向", isOn: $model.prefs.invertZoom).toggleStyle(PilotSwitch())
-        }
-      }
-      Text("缩放手感").font(.sectionTitle).padding(.top, 13)
-      Box {
-        Meter(
-          name: "缩放速度", value: $model.prefs.power, range: 0.25...3,
-          display: String(format: "%.2f×", model.prefs.power)
-        ).frame(height: 76)
-      }
-      HStack(spacing: 13) {
-        Text(model.prefs.trigger.rawValue).fontWeight(.medium).padding(.horizontal, 12).frame(
-          height: 28
-        ).background(Color.paper, in: RoundedRectangle(cornerRadius: 7)).overlay(
-          RoundedRectangle(cornerRadius: 7).stroke(Color.strokeLine))
-        Image(systemName: "plus")
-        Image(systemName: "computermouse").font(.title2)
-        Image(systemName: "arrow.up.arrow.down")
-      }.padding(.vertical, 14)
-      Group {
-        Text("按住 \(model.prefs.trigger.rawValue) 并滚动鼠标滚轮，即可放大或缩小。")
-        Text("不支持捏合的应用，可单独改用 ⌘ + / −。")
-      }.font(.system(size: 13)).foregroundStyle(Color.quiet)
-    }
-  }
-  var exceptions: some View {
-    let ids = zoom ? Array(model.prefs.modes.keys).sorted() : model.prefs.exceptions.sorted()
-    return VStack(alignment: .leading, spacing: 16) {
-      HStack {
-        Text(zoom ? "为应用单独设置缩放方式" : "使用系统滚动的应用").font(.sectionTitle)
-        Spacer()
-        AppPicker(model: model, title: "添加应用") { app in
-          if zoom {
-            if model.prefs.modes[app.id] == nil { model.prefs.modes[app.id] = model.prefs.zoomMode }
-          } else {
-            model.prefs.exceptions.insert(app.id)
-          }
-        }
-      }
-      Box {
-        if ids.isEmpty {
-          Label(zoom ? "所有应用都使用默认缩放方式" : "尚未添加例外应用", systemImage: "square.stack").foregroundStyle(
-            Color.quiet
-          ).frame(maxWidth: .infinity, minHeight: 115)
-        }
-        ForEach(ids, id: \.self) { id in
-          if id != ids.first { Hairline() }
-          HStack(spacing: 18) {
-            AppGlyph(id: id)
-            Text(TargetApp(id).name).fontWeight(.medium).lineLimit(1).help(id)
-            Spacer()
-            if zoom {
-              Choice(
-                "此应用的缩放方式",
-                Binding(get: { model.prefs.mode(id) }, set: { model.prefs.modes[id] = $0 }),
-                ZoomMode.allCases
-              ) { $0.rawValue }
-            } else {
-              Text("系统滚动").font(.callout).foregroundStyle(Color.quiet)
-            }
-            Button {
-              if zoom { model.prefs.modes[id] = nil } else { model.prefs.exceptions.remove(id) }
-            } label: {
-              Image(systemName: "minus.circle").font(.system(size: 17))
-            }.buttonStyle(.plain).foregroundStyle(Color.quiet).help("移除 " + TargetApp(id).name)
-          }.frame(height: 76)
-        }
-      }
-      Label(zoom ? "移除应用后，缩放方式会恢复为全局设置。" : "这些应用不使用平滑滚动，移除后恢复全局设置。", systemImage: "info.circle")
-        .font(.system(size: 13)).foregroundStyle(Color.quiet)
-    }.padding(.top, 5)
-  }
-  var advanced: some View {
     VStack(alignment: .leading, spacing: 16) {
-      Text("触控板与连续滚动设备").font(.sectionTitle)
-      Box {
-        HStack(spacing: 18) {
-          Image(systemName: "rectangle.and.hand.point.up.left").font(.title).foregroundStyle(
-            Color.action
-          ).frame(width: 36)
-          Caption(title: "接管连续滚动设备", note: "在触控板上也可使用设置的触发键缩放。")
-          Spacer()
-          Toggle("接管连续滚动设备", isOn: $model.prefs.continuous)
-        }.frame(height: 82)
-        Hairline()
-        HStack(spacing: 18) {
-          Image(systemName: "wind").font(.title).foregroundStyle(.teal).frame(width: 36)
-          Caption(title: "允许惯性缩放", note: "手指离开触控板后，缩放逐渐停止。")
-          Spacer()
-          Toggle("允许惯性缩放", isOn: $model.prefs.inertia).disabled(!model.prefs.continuous)
-        }.frame(height: 82)
-      }.toggleStyle(PilotSwitch())
-      Label("如果希望保留触控板的原生手势，可关闭接管。", systemImage: "info.circle").font(.system(size: 13))
-        .foregroundStyle(Color.quiet)
-    }.padding(.top, 9)
+      SettingsTabs(
+        labels: ["设备管理", "滚动设置", "滚动来缩放", "按键映射", "鼠标手势", "应用配置", "高级设置", "使用统计"], tab: $tab)
+      if !message.isEmpty { Text(message).font(.callout).foregroundStyle(.orange) }
+      switch tab {
+      case 0: if learning { learningView } else { devicesView }
+      case 1: scroll
+      case 2: zoom
+      case 3: mappingView
+      case 4: gestureView
+      case 5: apps
+      case 6: advanced
+      default: MouseStats(model: model, devices: devices)
+      }
+    }.toggleStyle(PilotSwitch()).buttonStyle(.plain)
+      .onAppear {
+        if !model.smoke { devices.rescan() }
+      }
+      .onChange(of: tab) { _, new in
+        if new != 0 || !learning {
+          devices.testing = false
+          learning = false
+        }
+        message = ""
+        model.mouseTab = new
+      }
+      .onChange(of: model.mouseTab) { _, n in tab = n }
+      .onChange(of: scope.model) { _, _ in
+        if !controls.contains(selected) { selected = controls.first ?? 2 }
+        layout =
+          isMaster ? (selected == 3 || selected == 4 || selected == MouseKey.thumb ? 1 : 0) : 2
+        if !learning { devices.testing = false }
+      }
+      .onChange(of: devices.testing) { _, active in if !active { learning = false } }
+      .onChange(of: devices.last) { _, key in
+        if let key, devices.testing, tab == 3 {
+          selected = key
+          layout =
+            key == 3 || key == 4 || key == MouseKey.thumb
+            ? 1 : key <= 2 || key == MouseKey.mode ? 0 : 2
+        }
+      }
+      .onReceive(
+        NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)
+      ) { _ in devices.testing = false }
+      .onDisappear { devices.testing = false }
+      .sheet(item: $hardware) { dev in MouseHardware(model: model, devices: devices, device: dev) }
+      .sheet(item: $editor) { draft in MouseEditor(model: model, edit: draft) }
+      .sheet(isPresented: $zoomDialog) { MouseZoomChoice(model: model, scope: scope) }
+      .sheet(isPresented: $recorder) {
+        InputRecorder(recording: $model.recordingInput) { c in
+          if c.valid && !model.keys.rules.contains(where: { $0.combo == c && $0.enabled }) {
+            model.mouseConfig.emergency = c
+            message = ""
+          } else {
+            message = "请使用带修饰键且未被快捷键占用的组合。"
+          }
+        }
+      }
+      .sheet(isPresented: $trial) { GestureTrial(profile: current) }
+      .alert("还原鼠标增强配置？", isPresented: $reset) {
+        Button("取消", role: .cancel) {}
+        Button("还原", role: .destructive) {
+          var c = MouseConfig()
+          c.record = config.record
+          c.remembered = config.remembered
+          c.learned = config.learned
+          for (id, mode) in Preferences().modes {
+            c.profiles["|" + id] = MouseProfile(zoomMode: mode)
+          }
+          model.mouseConfig = c
+          scope = MouseScope()
+        }
+      } message: {
+        Text("移除自定义映射和应用规则。保留统计记录和设备检测结果。")
+      }
   }
-  var mapping: some View {
+  var scopes: some View {
+    MouseScopePicker(model: model, devices: devices, scope: $scope)
+  }
+  var devicesView: some View {
     VStack(alignment: .leading, spacing: 14) {
-      Text("鼠标侧键").font(.sectionTitle)
-      Box {
-        HStack(spacing: 30) {
-          ZStack {
-            RoundedRectangle(cornerRadius: 14).fill(Color.soft)
-            Capsule().fill(Color.paper).frame(width: 80, height: 118).shadow(
-              color: .black.opacity(0.12), radius: 5, y: 2)
-            Capsule().fill(Color.quiet.opacity(0.3)).frame(width: 9, height: 25).offset(y: -28)
-            ForEach([3, 4], id: \.self) { key in
-              HStack(spacing: 0) {
-                Text("\(key)").font(.caption.bold()).frame(width: 20, height: 20).foregroundStyle(
-                  .white
-                ).background(Color.action, in: Circle())
-                Color.action.frame(width: 15, height: 1)
-                Capsule().fill(Color.action).frame(width: 6, height: 23)
-              }.offset(x: -57, y: key == 3 ? 16 : -13)
+      HStack {
+        Text("已连接 · \(devices.connected.count)").font(.sectionTitle)
+        Spacer()
+        Button("重新检测", systemImage: "arrow.clockwise") { devices.rescan() }.buttonStyle(Pill())
+      }
+      if !CGPreflightListenEventAccess() && !model.smoke {
+        HStack {
+          Text("允许输入监控后可识别鼠标型号和额外按键。").foregroundStyle(.orange)
+          Spacer()
+          Button("打开设置") { model.settings("ListenEvent") }.buttonStyle(Pill())
+        }
+      }
+      if !devices.status.isEmpty { Text(devices.status).foregroundStyle(.orange) }
+      if devices.connected.isEmpty {
+        Box {
+          Setting("所有鼠标", 82) {
+            Button("通用按键映射") {
+              scope = MouseScope()
+              layout = 2
+              tab = 3
+            }.buttonStyle(Pill(primary: true))
+          }
+        }
+      }
+      ForEach(devices.connected) { dev in
+        Box(inset: 16) {
+          HStack(spacing: 23) {
+            ZStack {
+              RoundedRectangle(cornerRadius: 14).fill(Color.soft)
+              MouseArtwork(master: dev.master, side: false).padding(12)
+            }.frame(width: 169, height: 168)
+            VStack(alignment: .leading, spacing: 12) {
+              HStack {
+                Text(dev.name).font(.title2.bold()).lineLimit(1)
+                if devices.hardware[dev.id]?.available == true {
+                  Text("增强模式").font(.caption).foregroundStyle(.green)
+                }
+                Spacer()
+                if let battery = dev.battery
+                  ?? model.statusController.batteries.reports.first(where: {
+                    $0.device.name == dev.name
+                  })?.level
+                {
+                  Label("\(battery)%", systemImage: "battery.75percent").foregroundStyle(.green)
+                }
+              }
+              Text(dev.transport + "  ·  " + dev.id).font(.callout).foregroundStyle(Color.quiet)
+              Hairline()
+              Text(
+                "可配置 \(dev.availableControls(config.learned[dev.id]).count) 项（含滚轮方向）   ·   已实测 \(config.learned[dev.id]?.count ?? 0) 项"
+              )
+              .foregroundStyle(Color.quiet)
+              HStack {
+                Button("按键映射") {
+                  scope = MouseScope(model: dev.id)
+                  layout = dev.master ? 0 : 2
+                  selected = dev.controls.contains(2) ? 2 : dev.controls.first ?? 0
+                  tab = 3
+                }.buttonStyle(Pill(primary: true, small: true))
+                Button("学习与检测") {
+                  scope = MouseScope(model: dev.id)
+                  startTest()
+                }.buttonStyle(Pill(small: true))
+                if devices.hardware[dev.id] != nil {
+                  Button("硬件设置") { hardware = dev }.buttonStyle(Pill(small: true))
+                }
+              }
             }
-          }.frame(width: 195, height: 152)
-          VStack(spacing: 0) {
-            Setting("映射鼠标侧键", 63) {
-              Toggle("映射鼠标侧键", isOn: $model.prefs.side).toggleStyle(PilotSwitch())
-            }
-            Hairline()
-            Setting("侧键 3", 63) {
-              Choice("侧键 3", $model.prefs.back, SideAction.allCases) { $0.rawValue }.disabled(
-                !model.prefs.side)
-            }
-            Hairline()
-            Setting("侧键 4", 63) {
-              Choice("侧键 4", $model.prefs.forward, SideAction.allCases) { $0.rawValue }.disabled(
-                !model.prefs.side)
+          }.padding(.vertical, 16)
+        }
+      }
+      let gone = config.remembered.keys.filter { id in !devices.connected.contains { $0.id == id } }
+        .sorted()
+      if !gone.isEmpty {
+        DisclosureGroup("未连接的鼠标 · \(gone.count)") {
+          ForEach(gone, id: \.self) { id in
+            Setting(config.remembered[id] ?? id) {
+              Button("编辑配置") {
+                scope = MouseScope(model: id)
+                tab = 3
+              }.buttonStyle(.link)
             }
           }
         }
       }
-      Text("按住修饰键滚动").font(.sectionTitle).padding(.top, 12)
-      Box {
-        modifier("加速滚动", $model.prefs.accelerate)
-        Hairline()
-        modifier("切换滚动轴", $model.prefs.swap)
-        Hairline()
-        modifier("临时禁用", $model.prefs.bypass)
-      }
-      Text("后退与前进使用 ⌘[ 和 ⌘]。侧键同时用于缩放时，优先触发缩放。").font(.callout).foregroundStyle(Color.quiet)
-    }.padding(.top, 4)
+      Text("同型号共用配置。无法确认来源时，使用「所有鼠标」的规则。").font(.callout).foregroundStyle(Color.quiet)
+    }
   }
-  func modifier(_ name: String, _ binding: Binding<Trigger?>) -> some View {
-    Setting(name, 56) {
-      Choice(name, binding, [nil] + Trigger.allCases.prefix(5).map(Optional.some), width: 182) {
-        $0?.rawValue ?? "无"
+  func startTest() {
+    guard model.prefs.mouse && model.wheel.active else {
+      message = "请先启用鼠标增强，并检查辅助功能权限。"
+      return
+    }
+    learning = true
+    devices.testing = true
+  }
+  var learningView: some View {
+    VStack(alignment: .leading, spacing: 14) {
+      Box {
+        HStack {
+          Badge(symbol: "scope", color: .blue, size: 38)
+          Caption(title: "学习与检测", note: "按下实体键进行识别。按 Esc 退出，不执行映射或计入统计。")
+          Spacer()
+          Button("结束检测") {
+            devices.testing = false
+            learning = false
+          }.buttonStyle(Pill()).keyboardShortcut(.cancelAction)
+        }.frame(minHeight: 76)
+      }
+      HStack(alignment: .top, spacing: 16) {
+        VStack(spacing: 18) {
+          Text(device?.name ?? "所有鼠标").font(.headline)
+          MouseDiagram(
+            master: isMaster,
+            side: [3, 4, MouseKey.thumb, MouseKey.left, MouseKey.right].contains(
+              devices.last ?? -1), selected: devices.last, keys: controls
+          ) { _ in }.frame(height: 245)
+          Text(devices.last.map { "刚刚按下  ·  " + MouseKey.name($0) } ?? "等待按键…").foregroundStyle(
+            Color.action)
+        }.frame(maxWidth: .infinity).padding(.vertical, 18).background(
+          Color.soft, in: RoundedRectangle(cornerRadius: 16))
+        Box {
+          Setting("检测结果") { Text("本次 \(devices.observed.count) 项").foregroundStyle(Color.quiet) }
+          ForEach(Array(Set(controls).union(devices.observed)).sorted(), id: \.self) { k in
+            let seen =
+              devices.observed.contains(k) || config.learned[scope.model]?.contains(k) == true
+            Hairline()
+            Setting(MouseKey.name(k), 39) {
+              if k < 32 { Text("按键 \(k)").font(.caption).foregroundStyle(Color.quiet) }
+              Text(seen ? "已识别" : "待验证").foregroundStyle(seen ? .green : .orange)
+            }
+          }
+        }
+      }
+    }
+  }
+  var scroll: some View {
+    VStack(alignment: .leading, spacing: 16) {
+      HStack {
+        scopes
+        Spacer()
+        Button(scope.global ? "恢复默认" : "恢复继承") { edit { $0.clearScroll() } }.foregroundStyle(
+          Color.action)
+      }
+      Box {
+        Setting("平滑滚动", 62) {
+          Toggle("垂直", isOn: binding(\.vertical)).toggleStyle(.checkbox)
+          Toggle("水平", isOn: binding(\.horizontal)).toggleStyle(.checkbox).padding(.trailing, 18)
+          Toggle("平滑滚动", isOn: binding(\.smooth))
+        }
+        Hairline()
+        Setting("反向滚动", 59) { Toggle("反向滚动", isOn: binding(\.reverse)) }
+      }
+      HStack(alignment: .top, spacing: 18) {
+        VStack(spacing: 16) {
+          Box {
+            Meter(
+              name: "每格距离", value: binding(\.speed), range: 8...180,
+              display: "\(Int(current.speed!)) 像素")
+            Hairline()
+            Meter(
+              name: "滚动速度", value: binding(\.rate), range: 0.5...5,
+              display: String(format: "%.1f×", current.rate!))
+            Hairline()
+            Meter(
+              name: "滚动死区", value: binding(\.dead), range: 0...10,
+              display: "\(Int(current.dead!)) 像素")
+            Hairline()
+            Meter(
+              name: "动画时长", value: binding(\.duration), range: 40...650,
+              display: "\(Int(current.duration!)) 毫秒")
+          }
+          Box {
+            modifier("加速滚动", \.accelerate)
+            Hairline()
+            modifier("切换滚动轴", \.swap)
+            Hairline()
+            modifier("临时禁用", \.bypass)
+          }
+        }
+        WheelPreview(zoom: false, prefs: model.prefs.preview(scope)).frame(width: 288)
+      }
+      Button("调整滚动来缩放 ›") { tab = 2 }.foregroundStyle(Color.action)
+    }
+  }
+  func modifier(_ name: String, _ path: WritableKeyPath<MouseProfile, MouseBoost?>) -> some View {
+    Setting(name) { Choice(name, binding(path), MouseBoost.allCases) { $0.rawValue } }
+  }
+  var zoom: some View {
+    VStack(alignment: .leading, spacing: 16) {
+      Box {
+        HStack(spacing: 14) {
+          Badge(symbol: "plus.magnifyingglass", color: .teal, size: 40)
+          Caption(
+            title: "启用滚动来缩放",
+            note: model.prefs.zoom ? "适用于所有鼠标和应用，可在下方单独调整。" : "已保留配置。平滑滚动、按键映射和手势仍可独立使用。")
+          Spacer()
+          Toggle("启用滚动来缩放", isOn: $model.prefs.zoom)
+        }.frame(minHeight: 75)
+      }
+      VStack(spacing: 16) {
+        HStack {
+          scopes
+          Spacer()
+          Button(scope.global ? "恢复默认" : "恢复继承") { edit { $0.clearZoom() } }.foregroundStyle(
+            Color.action)
+        }
+        HStack(alignment: .top, spacing: 16) {
+          Box {
+            Setting("触发键", 62) {
+              Choice("触发键", binding(\.trigger), Trigger.allCases, width: 182) { $0.rawValue }
+            }
+            Hairline()
+            Setting("缩放方式", 62) {
+              Choice("缩放方式", binding(\.zoomMode), ZoomMode.allCases, width: 182) { $0.rawValue }
+            }
+            Hairline()
+            Meter(
+              name: "灵敏度", value: binding(\.power), range: 0.25...3,
+              display: String(format: "%.2f×", current.power!))
+            Hairline()
+            Setting("反转缩放方向", 62) { Toggle("反转", isOn: binding(\.invertZoom)) }
+            Hairline()
+            Setting("接管连续滚动设备", 62) { Toggle("接管连续滚动设备", isOn: binding(\.continuous)) }
+            Hairline()
+            Setting("惯性缩放", 62) {
+              Toggle("惯性缩放", isOn: binding(\.inertia)).disabled(!current.continuous!)
+            }
+          }
+          WheelPreview(zoom: true, prefs: model.prefs.preview(scope)).frame(width: 288)
+        }
+      }.disabled(!model.prefs.zoom).opacity(model.prefs.zoom ? 1 : 0.53)
+      HStack {
+        Label("缩放跟随指针所在的窗口", systemImage: "rectangle.on.rectangle").foregroundStyle(Color.quiet)
+        Spacer()
+        Button("管理应用规则 ›") { tab = 5 }.foregroundStyle(Color.action)
       }
     }
   }

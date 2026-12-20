@@ -131,13 +131,15 @@ final class RemoteHID {
           let new = usages.subtracting(monitor.heldUsages)
           monitor.heldUsages = usages
           // Suppress the native key too (e.g. Return would submit the field).
+          let voice = usages.first { RemoteKey.usages[$0] == .voice }
           monitor.filterKeys.arm(
             Set(
               new.compactMap { usage -> Int64? in
                 guard let key = RemoteKey.usages[usage] else { return nil }
                 return RemoteNativeKey.code(
                   usage, intercept: monitor.testing || monitor.clearsInput(key))
-              }))
+              }),
+            heldVoice: voice.flatMap { RemoteNativeKey.code($0, intercept: true) })
         }
         monitor.report(keys)
       }, ctx)

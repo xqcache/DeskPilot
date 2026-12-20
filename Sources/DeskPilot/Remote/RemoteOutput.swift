@@ -29,105 +29,6 @@ struct VoiceSource: Identifiable {
     }
   }
 }
-enum RemoteText {
-  static func accepts(role: String, subrole: String?, enabled: Bool, writable: Bool) -> Bool {
-    (role == kAXTextFieldRole || role == kAXTextAreaRole)
-      && subrole != kAXSecureTextFieldSubrole && enabled && writable
-  }
-
-  // Address only the focused editor. Never broadcast Select All + Delete,
-  // which can select files, rows or other objects in a non-text context.
-  @discardableResult static func clear() -> Bool {
-    guard let target = NSWorkspace.shared.frontmostApplication else { return false }
-    if target.processIdentifier == getpid() {
-      guard let editor = NSApp.keyWindow?.firstResponder as? NSTextView else { return false }
-      return clearEditor(editor)
-    }
-    guard target.isActive, AXIsProcessTrusted() else { return false }
-    let app = AXUIElementCreateApplication(target.processIdentifier)
-    AXUIElementSetMessagingTimeout(app, 0.25)
-    guard let field = FinderRename.child(app, kAXFocusedUIElementAttribute) else { return false }
-    var writable = DarwinBoolean(false)
-    guard
-      AXUIElementIsAttributeSettable(field, kAXValueAttribute as CFString, &writable) == .success,
-      accepts(
-        role: FinderRename.role(field),
-        subrole: FinderRename.value(field, kAXSubroleAttribute) as? String,
-        enabled: FinderRename.value(field, kAXEnabledAttribute) as? Bool == true,
-        writable: writable.boolValue),
-      target.isActive, FinderRename.child(app, kAXFocusedUIElementAttribute) == field
-    else { return false }
-    return AXUIElementSetAttributeValue(field, kAXValueAttribute as CFString, "" as CFString)
-      == .success
-  }
-
-  @discardableResult static func clearEditor(_ editor: NSTextView) -> Bool {
-    guard editor.isEditable, !(editor.delegate is NSSecureTextField),
-      let storage = editor.textStorage
-    else { return false }
-    editor.insertText("", replacementRange: NSRange(location: 0, length: storage.length))
-    return storage.length == 0
-  }
-}
-
-enum RemoteEvents {
-  static func send(_ combo: Combo, down: Bool) {
-    guard combo.code < 128,
-      let event = CGEvent(
-        keyboardEventSource: CGEventSource(stateID: .hidSystemState),
-        virtualKey: CGKeyCode(combo.code), keyDown: down)
-    else { return }
-    var flags = CGEventFlags()
-    for (m, f) in [
-      (Combo.cmd, CGEventFlags.maskCommand), (Combo.ctrl, .maskControl),
-      (Combo.opt, .maskAlternate), (Combo.shift, .maskShift),
-    ] where combo.modifiers & m != 0 { flags.insert(f) }
-    let modifier: [UInt32: CGEventFlags] = [
-      63: .maskSecondaryFn, 54: [.maskCommand, CGEventFlags(rawValue: 16)],
-      55: [.maskCommand, CGEventFlags(rawValue: 8)],
-      58: [.maskAlternate, CGEventFlags(rawValue: 32)],
-      61: [.maskAlternate, CGEventFlags(rawValue: 64)],
-    ]
-    if let mask = modifier[combo.code] {
-      event.type = .flagsChanged
-      flags = down ? mask : []
-    }
-    event.flags = flags
-    event.post(tap: .cghidEventTap)
-  }
-  static func tap(_ k: Combo) {
-    send(k, down: true)
-    send(k, down: false)
-  }
-  static func perform(_ s: RemoteSystem) {
-    if let key = s.media {
-      for down in [true, false] {
-        let value = down ? 0xa00 : 0xb00
-        NSEvent.otherEvent(
-          with: .systemDefined, location: .zero, modifierFlags: .init(rawValue: UInt(value)),
-          timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: 0, context: nil,
-          subtype: 8, data1: (key << 16) | value, data2: -1)?.cgEvent?.post(tap: .cghidEventTap)
-      }
-    } else if s == .clearInput {
-      RemoteText.clear()
-    } else if s == .context, let point = CGEvent(source: nil)?.location {
-      for type in [CGEventType.rightMouseDown, .rightMouseUp] {
-        CGEvent(
-          mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .right)?
-          .post(tap: .cghidEventTap)
-      }
-    } else if s == .desktop {
-      tap(Combo(103, 0))
-    } else if s == .mission {
-      tap(Combo(126, Combo.ctrl))
-    } else if s == .sleep {
-      let p = Process()
-      p.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
-      p.arguments = ["displaysleepnow"]
-      try? p.run()
-    }
-  }
-}
 final class VoiceMeter: ObservableObject {
   @Published var bars = [CGFloat](repeating: 0, count: 29)
   @Published var seconds = 0
@@ -194,12 +95,24 @@ struct VoiceShortcut {
     send(combo, false)
   }
 }
+// TISSelectInputSource may return before macOS has switched the active input source.
+struct VoiceActivation {
+  enum Decision { case wait, send, expired }
+  let target: String?
+  let deadline: TimeInterval
+  func decision(current: String?, now: TimeInterval) -> Decision {
+    if target == nil || current == target { return .send }
+    return now < deadline ? .wait : .expired
+  }
+}
+
 final class VoiceSession {
   let meter = VoiceMeter()
   private var audio: VoiceOutput?
   private var pressWork: DispatchWorkItem?
+  var onSourceTimeout: () -> Void = {}
   private var previous: TISInputSource?, selected: String?
-  private var shortcut = VoiceShortcut(send: RemoteEvents.send)
+  private var shortcut = VoiceShortcut(send: InputEvents.send)
   private var hud: VoicePanel?
   private var finishWork: DispatchWorkItem?
   private var previewTimer: Timer?
@@ -223,6 +136,7 @@ final class VoiceSession {
           cancel()
           throw Issue("请在系统设置中启用目标输入法，或关闭自动切换。")
         }
+        selected = target.id
         let old = TISCopyCurrentKeyboardInputSource().takeRetainedValue()
         if VoiceSource.value(old, kTISPropertyInputSourceID) != target.id {
           guard TISSelectInputSource(target.source) == noErr else {
@@ -230,18 +144,29 @@ final class VoiceSession {
             throw Issue("无法切换输入法。")
           }
           previous = old
-          selected = target.id
         }
       }
-      // Allow the remote’s native key and any input source switch to settle first.
-      let press = DispatchWorkItem { [weak self] in
-        guard let self, self.active else { return }
-        self.shortcut.press(p.shortcut)
-      }
-      pressWork = press
-      DispatchQueue.main.asyncAfter(deadline: .now() + 0.055, execute: press)
+      let activation = VoiceActivation(
+        target: selected, deadline: ProcessInfo.processInfo.systemUptime + 0.35)
+      schedulePress(p.shortcut, activation, delay: 0.055)
     }
     if p.showVoiceOverlay { show(typing: p.typing) }
+  }
+  private func schedulePress(_ combo: Combo, _ activation: VoiceActivation, delay: TimeInterval) {
+    let press = DispatchWorkItem { [weak self] in
+      guard let self, self.active else { return }
+      let current = activation.target.flatMap { _ in
+        VoiceSource.value(
+          TISCopyCurrentKeyboardInputSource().takeRetainedValue(), kTISPropertyInputSourceID)
+      }
+      switch activation.decision(current: current, now: ProcessInfo.processInfo.systemUptime) {
+      case .send: self.shortcut.press(combo)
+      case .wait: self.schedulePress(combo, activation, delay: 0.025)
+      case .expired: self.onSourceTimeout()
+      }
+    }
+    pressWork = press
+    DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: press)
   }
   func play(_ samples: [Float]) -> Bool {
     guard active, let audio else { return false }

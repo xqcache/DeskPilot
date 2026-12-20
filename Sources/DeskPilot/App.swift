@@ -7,8 +7,7 @@ enum Page: String, CaseIterable, Identifiable {
   case home = "概览"
   case keys = "快捷键"
   case finder = "访达增强"
-  case mouse = "鼠标与滚动"
-  case zoom = "滚动来缩放"
+  case mouse = "鼠标增强"
   case display = "显示器"
   case pin = "窗口置顶"
   case remote = "遥控器"
@@ -18,12 +17,12 @@ enum Page: String, CaseIterable, Identifiable {
   case privacy = "权限管理"
   case about = "关于"
   var id: Self { self }
-  static let modules: [Self] = [.keys, .finder, .mouse, .zoom, .display, .pin, .remote]
+  static let modules: [Self] = [.keys, .finder, .mouse, .display, .pin, .remote]
+  static let features: [Self] = [.keys, .finder, .mouse, .status, .display, .pin, .remote]
   var color: Color {
     switch self {
     case .energy: return .green
     case .remote: return .indigo
-    case .zoom: return .teal
     case .pin: return .pink
     case .mouse: return .purple
     case .display: return .orange
@@ -38,7 +37,6 @@ enum Page: String, CaseIterable, Identifiable {
     case .keys: return "command"
     case .finder: return "folder"
     case .mouse: return "computermouse"
-    case .zoom: return "plus.magnifyingglass"
     case .display: return "display"
     case .pin: return "pin.fill"
     case .remote: return "av.remote.fill"
@@ -118,9 +116,14 @@ final class Model: ObservableObject {
     set { prefs.remote = newValue }
   }
   let keys: Store
+  var recordingInput: Bool {
+    get { keys.recording }
+    set { keys.recording = newValue }
+  }
   let permissionPanel = PermissionPanel()
   let wheel = Wheel(), pins = Pins(), monitors = Monitors()
   let smoke: Bool
+  @Published var mouseTab = 0
   var show: (Page) -> Void = { _ in }
   var openQuick: () -> Void = {}
   var pickWindow: () -> Void = {}
@@ -133,9 +136,14 @@ final class Model: ObservableObject {
     } else {
       keys = Store()
       if let data = UserDefaults.standard.data(forKey: "preferences"),
-        let p = try? JSONDecoder().decode(Preferences.self, from: data)
+        var p = try? JSONDecoder().decode(Preferences.self, from: data)
       {
+        p.migrateMouse()
         prefs = p
+      }
+      if prefs.mouseConfig == nil {
+        prefs.side = true
+        prefs.migrateMouse()
       }
       do {
         tree = try MenuTree.load()
@@ -143,7 +151,15 @@ final class Model: ObservableObject {
       } catch { message = error.localizedDescription }
       keys.runner.internalAction = { [weak self] in self?.run($0) }
       wheel.media = { [weak self] key, down in self?.monitors.adjust(key, execute: down) ?? false }
-      wheel.action = { [weak self] in _ = self?.run($0) }
+      wheel.runRule = { [weak self] r in self?.keys.runner.perform(r) }
+      remote.runRule = { [weak self] r in self?.keys.runner.perform(r) }
+      remote.recording = { [weak self] in self?.recordingInput ?? true }
+      wheel.pause = { [weak self] in self?.prefs.mouse = false }
+      wheel.recording = { [weak self] in self?.recordingInput ?? false }
+      wheel.learned = { [weak self] id, key in
+        guard let self, self.mouseConfig.learned[id]?.contains(key) != true else { return }
+        self.mouseConfig.learned[id, default: []].insert(key)
+      }
       refresh()
       apply(nil)
     }
@@ -152,8 +168,9 @@ final class Model: ObservableObject {
     switch action {
     case .quick: openQuick()
     case .smooth:
-      guard prefs.mouse else { return "请先启用鼠标与滚动。" }
-      prefs.smooth.toggle()
+      guard prefs.mouse else { return "请先启用鼠标增强。" }
+      let v = mouseValue(MouseScope(), \.smooth)
+      v.wrappedValue.toggle()
     case .pin:
       guard prefs.pin, screen else { return "请先开启窗口置顶和录屏权限。" }
       let current = NSWorkspace.shared.frontmostApplication
@@ -190,7 +207,7 @@ final class Model: ObservableObject {
       $0.name.localizedStandardCompare($1.name) == .orderedAscending
     }
     if prefs.pin && screenPreflight { pins.refresh() } else if !screenPreflight { pins.stop() }
-    if !access || !wheel.active { wheel.apply(prefs) }
+    if !access || !wheel.active { wheel.apply(prefs.mouseRuntime) }
   }
   func apply(_ old: Preferences?) {
     if smoke { return }
@@ -202,14 +219,14 @@ final class Model: ObservableObject {
       }
     }
     if old?.remote != prefs.remote {
-      remote.configure(remotePrefs, store: keys)
+      remote.configure(remotePrefs)
       if var previous = old {
         previous.remote = prefs.remote
         if previous == prefs { return }
       }
     }
     keys.paused = !prefs.keys
-    wheel.apply(prefs)
+    wheel.apply(prefs.mouseRuntime)
     if prefs.pin {
       pins.update(prefs)
       if old?.pin == false { pins.refresh() }
@@ -241,7 +258,6 @@ final class Model: ObservableObject {
         case .keys: return self.prefs.keys
         case .finder: return self.tree.enabled
         case .mouse: return self.prefs.mouse
-        case .zoom: return self.prefs.zoom
         case .display: return self.prefs.display
         case .pin: return self.prefs.pin
         default: return false
@@ -253,7 +269,6 @@ final class Model: ObservableObject {
         case .keys: self.prefs.keys = v
         case .finder: self.commit { $0.enabled = v }
         case .mouse: self.prefs.mouse = v
-        case .zoom: self.prefs.zoom = v
         case .display: self.prefs.display = v
         case .pin: self.prefs.pin = v
         default: break
@@ -326,6 +341,20 @@ private final class InactiveKeys: KeyRegistry {
       PinCheck.fixture()
       return
     }
+    if CommandLine.arguments.dropFirst().first == "--check-mouse" {
+      let input = MouseDevices()
+      print("accessibility", AXIsProcessTrusted(), "monitor", CGPreflightListenEventAccess())
+      input.start()
+      DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+        print("status", input.status)
+        for d in input.connected {
+          print(d.id, d.name, d.transport, d.buttons.sorted(), input.hardware[d.id] as Any)
+        }
+        input.stop()
+        exit(0)
+      }
+      return
+    }
     if CommandLine.arguments.dropFirst().first == "--check-batteries" {
       let monitor = BatteryMonitor()
       monitor.browse(true)
@@ -366,7 +395,9 @@ private final class InactiveKeys: KeyRegistry {
     NotificationCenter.default.addObserver(
       self, selector: #selector(screens), name: NSApplication.didChangeScreenParametersNotification,
       object: nil)
-    if CommandLine.arguments.contains("--permissions") {
+    if CommandLine.arguments.contains("--mouse") {
+      show(.mouse)
+    } else if CommandLine.arguments.contains("--permissions") {
       show(.privacy)
     } else if !UserDefaults.standard.bool(forKey: "welcomed") {
       UserDefaults.standard.set(true, forKey: "welcomed")
@@ -486,6 +517,7 @@ private final class InactiveKeys: KeyRegistry {
   }
   func windowWillClose(_ notification: Notification) {
     guard let closing = notification.object as? NSWindow, closing === window else { return }
+    model.wheel.devices.testing = false
     model.remote.testKeys = false
     model.remote.micTest = false
     model.permissionPanel.hide()

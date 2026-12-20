@@ -38,6 +38,29 @@ set_property(DIRECTORY APPEND PROPERTY ADDITIONAL_CLEAN_FILES
     "${app}" "${out}/swiftpm" "${out}/symbols" "${out}/universal")
 
 enable_testing()
+
+# Each core is type-checked without the application shell or sibling features.
+# Listing the sources explicitly makes any new dependency visible in review.
+set(pilot_sources "${src}/Sources/DeskPilot")
+file(GLOB shared_sources CONFIGURE_DEPENDS "${pilot_sources}/Shared/*.swift")
+function(check_feature name)
+    add_test(NAME "Isolation.${name}"
+        COMMAND xcrun swiftc -typecheck -whole-module-optimization -parse-as-library
+                -module-name "Check${name}" Rule.swift StatisticsDB.swift ${shared_sources} ${ARGN}
+        WORKING_DIRECTORY "${pilot_sources}")
+endfunction()
+check_feature(Shared)
+check_feature(Mouse Wheel.swift AppResolver.swift SmoothScroller.swift
+    Mouse/MouseConfig.swift Mouse/MouseTarget.swift Mouse/MouseDevices.swift
+    Mouse/LogiLink.swift Mouse/MouseUsage.swift)
+check_feature(Remote Remote/RemoteAudio.swift Remote/RemoteControl.swift
+    Remote/RemoteKeyFilter.swift Remote/RemoteLink.swift Remote/RemoteOutput.swift
+    Remote/RemoteRules.swift Remote/RemoteStatistics.swift Remote/RemoteUsage.swift
+    Remote/VoicePanel.swift)
+check_feature(Energy Status/Energy.swift)
+check_feature(FinderRename FinderRename.swift)
+check_feature(PinPlacement PinPlacement.swift PinFrame.swift PinBorder.swift)
+
 add_test(NAME SwiftTests
     COMMAND swift test --configuration "${config}" --scratch-path "${out}/swiftpm"
     WORKING_DIRECTORY "${src}")

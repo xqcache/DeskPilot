@@ -37,10 +37,7 @@ enum PinGeometry {
       x: edge.contains(.left) ? target.maxX - actual.width : target.minX,
       y: edge.contains(.top) ? target.maxY - actual.height : target.minY)
   }
-  static func near(_ a: CGRect, _ b: CGRect) -> Bool {
-    abs(a.minX - b.minX) <= 2 && abs(a.minY - b.minY) <= 2 && abs(a.width - b.width) <= 2
-      && abs(a.height - b.height) <= 2
-  }
+  static func near(_ a: CGRect, _ b: CGRect) -> Bool { WindowTarget.near(a, b) }
 }
 
 // No title-based guesses. Only a single matching window of the same process
@@ -82,12 +79,13 @@ final class PinPlacement {
     self.id = id
     self.pid = pid
   }
-  var current: CGRect? {
-    guard let rows = CGWindowListCopyWindowInfo(.optionIncludingWindow, id) as? [[String: Any]],
-      let row = rows.first, row[kCGWindowOwnerPID as String] as? pid_t == pid,
-      let rect = row[kCGWindowBounds as String] as? NSDictionary
-    else { return nil }
-    return CGRect(dictionaryRepresentation: rect)
+  private var targetWindow: WindowTarget { WindowTarget(id: id, pid: pid) }
+  var current: CGRect? { targetWindow.current }
+  func sourceWindow() throws -> AXUIElement {
+    try targetWindow.sourceWindow(matching: moved ?? linked)
+  }
+  func raise(_ window: AXUIElement, activate: Bool) {
+    targetWindow.raise(window, activate: activate)
   }
   // LaunchServices can omit the launch date for GUI processes started
   // directly from a shell. Use the process start time to guard against PID reuse.
@@ -102,59 +100,6 @@ final class PinPlacement {
     }
     return NSRunningApplication(processIdentifier: pid)?.launchDate
   }
-  private static func frame(_ element: AXUIElement) -> CGRect? {
-    var origin: CFTypeRef?
-    var size: CFTypeRef?
-    guard
-      AXUIElementCopyAttributeValue(element, kAXPositionAttribute as CFString, &origin) == .success,
-      AXUIElementCopyAttributeValue(element, kAXSizeAttribute as CFString, &size) == .success,
-      let origin, let size, CFGetTypeID(origin) == AXValueGetTypeID(),
-      CFGetTypeID(size) == AXValueGetTypeID()
-    else { return nil }
-    var rect = CGRect.zero
-    guard AXValueGetValue(origin as! AXValue, .cgPoint, &rect.origin),
-      AXValueGetValue(size as! AXValue, .cgSize, &rect.size)
-    else { return nil }
-    return rect
-  }
-  private static func find(_ pid: pid_t, at rect: CGRect) -> AXUIElement? {
-    guard AXIsProcessTrusted() else { return nil }
-    let app = AXUIElementCreateApplication(pid)
-    AXUIElementSetMessagingTimeout(app, 0.25)
-    var result: CFTypeRef?
-    let status = AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &result)
-    guard status == .success,
-      let windows = result as? [AXUIElement]
-    else { return nil }
-    let matches = windows.filter { window in
-      guard let frame = frame(window) else { return false }
-      return PinGeometry.near(frame, rect)
-    }
-    guard matches.count == 1, let w = matches.first else { return nil }
-    AXUIElementSetMessagingTimeout(w, 0.25)
-    return w
-  }
-  // Resolve the exact AX control before handing off the window. Never send a
-  // keystroke to the frontmost app, which may have changed in the meantime.
-  func sourceWindow() throws -> AXUIElement {
-    guard AXIsProcessTrusted() else { throw Issue("请先在系统设置中允许 DeskPilot 使用辅助功能。") }
-    guard let rect = current, let window = Self.find(pid, at: rect),
-      (moved ?? linked).map({ CFEqual($0, window) }) ?? true,
-      let rows = CGWindowListCopyWindowInfo(.optionAll, kCGNullWindowID) as? [[String: Any]]
-    else { throw Issue("无法唯一定位原窗口，请检查是否有同一应用的窗口完全重叠。") }
-    let matches = rows.filter { row in
-      guard row[kCGWindowOwnerPID as String] as? pid_t == pid,
-        row[kCGWindowLayer as String] as? Int == 0,
-        let bounds = row[kCGWindowBounds as String] as? NSDictionary,
-        let other = CGRect(dictionaryRepresentation: bounds)
-      else { return false }
-      return PinGeometry.near(other, rect)
-    }
-    guard matches.count == 1, matches.first?[kCGWindowNumber as String] as? CGWindowID == id
-    else { throw Issue("无法确认目标窗口，请先将重叠的窗口分开。") }
-    return window
-  }
-
   func button(_ attribute: String, on window: AXUIElement) -> AXUIElement? {
     var value: CFTypeRef?
     guard AXUIElementCopyAttributeValue(window, attribute as CFString, &value) == .success,
@@ -177,33 +122,29 @@ final class PinPlacement {
   }
 
   func supportsResizing(_ window: AXUIElement) -> Bool {
-    Self.canSet(kAXSizeAttribute, on: window) && Self.canSet(kAXPositionAttribute, on: window)
-  }
-  private static func canSet(_ key: String, on window: AXUIElement) -> Bool {
-    var flag = DarwinBoolean(false)
-    return AXUIElementIsAttributeSettable(window, key as CFString, &flag) == .success
-      && flag.boolValue
+    WindowTarget.canSet(kAXSizeAttribute, on: window)
+      && WindowTarget.canSet(kAXPositionAttribute, on: window)
   }
   private static func setFrame(_ target: CGRect, of window: AXUIElement, edge: PinBorder = [])
     -> CGRect?
   {
-    guard let old = frame(window) else { return nil }
+    guard let old = WindowTarget.frame(window) else { return nil }
     var actual = old
-    if old.size != target.size, canSet(kAXSizeAttribute, on: window) {
+    if old.size != target.size, WindowTarget.canSet(kAXSizeAttribute, on: window) {
       let origin = PinGeometry.preResizeOrigin(from: old, to: target)
       if origin != old.origin, !move(window, to: origin) { return nil }
       var size = target.size
       if let value = AXValueCreate(.cgSize, &size) {
         AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, value)
       }
-      guard let resized = frame(window) else { return nil }
+      guard let resized = WindowTarget.frame(window) else { return nil }
       actual = resized
     }
     // A window can impose a minimum size or snap to text cell increments.
     let origin = PinGeometry.anchoredOrigin(target: target, actual: actual.size, edge: edge)
     if actual.origin == origin { return actual }
     move(window, to: origin)
-    return frame(window)
+    return WindowTarget.frame(window)
   }
   @discardableResult private static func move(_ window: AXUIElement, to position: CGPoint) -> Bool {
     var position = position
@@ -220,21 +161,21 @@ final class PinPlacement {
       PinGeometry.overlaps(target, displays: PinGeometry.displays)
     else { return nil }
     if linked == nil {
-      guard let start = current, let window = verified ?? Self.find(pid, at: start),
-        let actual = Self.frame(window), PinGeometry.near(actual, start)
+      guard let start = current, let window = verified ?? WindowTarget.find(pid, at: start),
+        let actual = WindowTarget.frame(window), WindowTarget.near(actual, start)
       else { return nil }
       linked = window
       linkedOrigin = start
     }
     guard let window = linked else { return nil }
-    if !edge.isEmpty && !Self.canSet(kAXSizeAttribute, on: window) { return nil }
+    if !edge.isEmpty && !WindowTarget.canSet(kAXSizeAttribute, on: window) { return nil }
     return Self.setFrame(target, of: window, edge: edge)
   }
 
   // An application that allows offscreen windows can reflow there as well.
   // Never bring it back on screen just to implement the green button.
   func resizeParked(_ size: CGSize) -> CGSize? {
-    guard let window = moved, let record = saved, let previous = Self.frame(window) else {
+    guard let window = moved, let record = saved, let previous = WindowTarget.frame(window) else {
       return nil
     }
     if previous.size == size { return size }
@@ -252,9 +193,9 @@ final class PinPlacement {
   // single ordering operation. The original retains its own normal window level.
   func unpin(at target: CGRect, activate: Bool = true) {
     let source = current
-    let candidate = moved ?? linked ?? source.flatMap { Self.find(pid, at: $0) }
-    guard let window = candidate, let source, let actual = Self.frame(window),
-      PinGeometry.near(actual, source)
+    let candidate = moved ?? linked ?? source.flatMap { WindowTarget.find(pid, at: $0) }
+    guard let window = candidate, let source, let actual = WindowTarget.frame(window),
+      WindowTarget.near(actual, source)
     else {
       restore()
       if source != nil && activate && !AXIsProcessTrusted() {
@@ -278,21 +219,12 @@ final class PinPlacement {
     raise(window, activate: activate)
   }
 
-  func raise(_ window: AXUIElement, activate: Bool) {
-    if activate {
-      NSRunningApplication(processIdentifier: pid)?.activate(options: [])
-      if Self.canSet(kAXMainAttribute, on: window) {
-        AXUIElementSetAttributeValue(window, kAXMainAttribute as CFString, kCFBooleanTrue)
-      }
-    }
-    AXUIElementPerformAction(window, kAXRaiseAction as CFString)
-  }
   @discardableResult func park() -> Bool {
     let screens = PinGeometry.displays
     guard moved == nil, let rect = current, PinGeometry.overlaps(rect, displays: screens),
-      let launch = Self.startDate(pid), let window = Self.find(pid, at: rect),
-      Self.canSet(kAXPositionAttribute, on: window),
-      let checked = current, PinGeometry.near(rect, checked)
+      let launch = Self.startDate(pid), let window = WindowTarget.find(pid, at: rect),
+      WindowTarget.canSet(kAXPositionAttribute, on: window),
+      let checked = current, WindowTarget.near(rect, checked)
     else { return false }
     let others = Self.records.filter { $0.id != id }
     var slot = 0
@@ -308,7 +240,7 @@ final class PinPlacement {
     Self.records = others + [record]
     saved = record
     moved = window
-    guard Self.move(window, to: point), let after = Self.frame(window),
+    guard Self.move(window, to: point), let after = WindowTarget.frame(window),
       !PinGeometry.overlaps(after, displays: screens)
     else {
       restore()
@@ -323,8 +255,9 @@ final class PinPlacement {
     return true
   }
   func restore() {
-    if let linked, let origin = linkedOrigin, let actual = Self.frame(linked), let source = current,
-      PinGeometry.near(actual, source)
+    if let linked, let origin = linkedOrigin, let actual = WindowTarget.frame(linked),
+      let source = current,
+      WindowTarget.near(actual, source)
     {
       var target = origin
       target.origin = PinGeometry.recoveryPoint(for: origin, displays: PinGeometry.displays)
@@ -351,9 +284,9 @@ final class PinPlacement {
       guard let launch = startDate(record.pid),
         abs(launch.timeIntervalSince(record.launch)) < 0.01,
         let frame = PinPlacement(id: record.id, pid: record.pid).current,
-        PinGeometry.near(frame, record.parked)
+        WindowTarget.near(frame, record.parked)
       else { return false }
-      guard let element = find(record.pid, at: frame) else { return true }
+      guard let element = WindowTarget.find(record.pid, at: frame) else { return true }
       let origin = PinGeometry.recoveryPoint(for: record.original, displays: screens)
       guard let restored = setFrame(CGRect(origin: origin, size: record.original.size), of: element)
       else { return true }

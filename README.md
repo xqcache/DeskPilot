@@ -1,16 +1,45 @@
-# DeskPilot 0.5.1
+# DeskPilot 0.6.1
 
-DeskPilot 是一款原生 macOS 菜单栏工具，把全局快捷键、访达增强、鼠标滚动与缩放、显示器控制、窗口置顶、小米遥控器和菜单栏监控放在同一个设置窗口里。功能模块和监控指标可以单独启用。
+DeskPilot 是一款原生 macOS 菜单栏工具，把全局快捷键、访达增强、鼠标增强、显示器控制、窗口置顶、小米遥控器和菜单栏监控放在同一个设置窗口里。功能模块和监控指标可以单独启用。
 
 [![macOS 构建与测试](https://github.com/xqcache/DeskPilot/actions/workflows/macos.yml/badge.svg)](https://github.com/xqcache/DeskPilot/actions/workflows/macos.yml) · [MIT 许可证](LICENSE) · [界面设计稿](Media/Promo/DeskPilot-Review.pdf) · [原生界面截图](Media/Native-0.5.0)
 
-[菜单栏增强](#菜单栏增强) · [用电统计](#用电统计) · [功能图解](#功能图解) · [遥控器与语音输入](#遥控器与语音输入) · [默认应用示例](#默认应用示例) · [本机构建](#本机构建) · [使用说明](#启动和切换) · [完整图库](#完整图库)
+[鼠标增强](#鼠标增强) · [菜单栏增强](#菜单栏增强) · [用电统计](#用电统计) · [功能图解](#功能图解) · [遥控器与语音输入](#遥控器与语音输入) · [默认应用示例](#默认应用示例) · [本机构建](#本机构建) · [使用说明](#启动和切换) · [完整图库](#完整图库)
 
-[下载 macOS 通用版 DMG 和校验文件](https://github.com/xqcache/DeskPilot/releases/tag/v0.5.1) · macOS 14 及以上，支持 Apple 芯片和 Intel。GitHub Actions 构建使用临时签名，未经 Apple 公证，系统可能阻止打开。
+[下载 v0.6.1 通用版 DMG 和校验文件](https://github.com/xqcache/DeskPilot/releases/tag/v0.6.1) · macOS 14 及以上，支持 Apple 芯片和 Intel。GitHub Actions 构建使用临时签名，未经 Apple 公证，系统可能阻止打开。
+
+## 按使用场景查找功能
+
+DeskPilot is an open-source macOS menu bar utility built with SwiftUI and AppKit. It supports per-app mouse profiles, Finder context menus, always-on-top windows, system monitoring, and push-to-talk dictation with a Xiaomi Bluetooth remote and WeType.
+
+| 在 Mac 上想做什么？ | DeskPilot 功能与入口 | English keywords |
+| --- | --- | --- |
+| 用小米电视遥控器按住说话，松开后输入文字 | [遥控器与语音输入](#遥控器与语音输入) · 小米蓝牙遥控器 2 / 2 Pro（RC001、RC003）、虚拟麦克风、微信输入法转写、按键映射 | Xiaomi Bluetooth remote, WeType, push-to-talk, speech-to-text |
+| 让罗技 MX Master 3S 侧键在 VS Code 中前进、后退 | [鼠标增强](#鼠标增强) · 按型号和应用改键、平滑滚动、滚轮缩放、鼠标手势 | Logitech HID++, mouse button remapping, smooth scrolling, scroll to zoom |
+| 右键访达空白处新建文件，或在终端、VS Code 打开当前目录 | [访达菜单](#访达菜单) · 右键分组、新建 TXT / Markdown / DOCX、自动重命名 | Finder extension, context menu, new file, open in Terminal |
+| 按文件后缀批量更换默认打开应用 | [默认打开方式](#默认打开方式) · 搜索后缀、按文件类型分组设置 | default apps, file associations |
+| 把参考窗口固定在其他窗口上方 | [窗口置顶](#窗口与启动) · 点选窗口、实时镜像、调整大小、鼠标穿透 | always on top, pin window, click-through |
+| 用全局快捷键启动应用或运行脚本 | [自定义动作](#自定义动作) · 录制组合键、执行 Shell 命令和 AppleScript | global hotkeys, app launcher, automation |
+| 用键盘调节外接显示器的亮度和音量 | [显示器控制](#缩放与显示器) · 支持 DDC/CI 的硬件调节和软件调光 | external monitor control, DDC/CI, brightness |
+| 在菜单栏看实时网速、CPU、GPU、内存、温度和外设电量 | [菜单栏增强](#菜单栏增强) · 上下行网速、系统盘剩余空间、[蓝牙设备电量](#蓝牙设备电量) | menu bar system monitor, network speed, Bluetooth battery |
+| 估算 Mac 每天耗电量和电费 | [用电统计](#用电统计) · 系统功率、统一电价、峰谷电价、用电趋势 | power consumption, energy monitor, electricity cost |
+
+## 鼠标增强
+
+[查看鼠标增强宣传册](Media/Promo/DeskPilot-Mouse.pdf) · 18 个场景，含浅色和深色设计。下载后可用「预览」点击目录、页签和缩放开关。图中的硬件参数、统计读数为演示数据，下方图库保留了旧版独立页面。
+
+在「功能 → 鼠标增强」中开启总开关，并允许辅助功能。设备识别需要输入监控。旧版应用例外和缩放规则会自动迁移。「滚动来缩放」可单独关闭，原有配置会保留。也可以在快捷面板进入鼠标增强，单独切换全局缩放。
+
+- **设备与应用** 选择所有鼠标或具体型号，再选择应用。每个字段按「型号与应用 → 此应用的通用配置 → 型号默认 → 全局默认」查找。无法识别型号时使用通用规则。相同型号使用同一套配置。设备列表按 HID 接口的主用途识别鼠标，忽略键盘和媒体控制接口。通用 USB 接收器可能只提供接收器名称，请用「学习与检测」核对实际按键。
+- **滚动与缩放** 滚轮跟随指针所在窗口。缩放可使用捏合或键盘模拟。在「应用配置」点选某个应用的缩放行即可单独关闭。
+- **按键映射** 可使用鼠标图或列表配置单击、双击、长按、修饰键和连发。侧键 3、4 的智能导航在 VS Code 中使用 [Mac 默认后退与前进键](https://code.visualstudio.com/shortcuts/keyboard-shortcuts-macos.pdf) ⌃− 和 ⌃⇧−，自行改键后可改为录制组合键。发送键盘动作前会激活并核对按下时指针所在的窗口，无法确认时跳过。
+- **检测与手势** 在「学习与检测」查看实际收到的按键。按 Esc 结束。可选中键或侧键作为手势触发键，移动后松开执行，按 Esc 取消。主键默认受保护，默认紧急暂停为 ⌃⌥⌘Esc。
+- **罗技设备** 根据 [HID++ 功能](https://github.com/Logitech/cpg-docs/blob/master/hidpp20/README.rst) 读取设备支持的选项。蓝牙、接收器和第三方驱动对专用按键的支持可能不同。只在硬件页主动允许后临时接管可用的特殊键。切换设备前请核对硬件参数，DPI 等参数会写入鼠标。
+- **使用统计** 默认关闭，开启后在本机 SQLite 中按日累计按键、滚动、缩放及手势，按应用标识汇总按键次数。清空鼠标统计不影响用电和遥控器统计。
 
 ## 菜单栏增强
 
-在「系统 → 菜单栏增强」中选择指标。十项内置指标默认关闭，另可按设备添加蓝牙电量。两者都独立于「暂停全部」。按住 ⌘ 拖动指标可排序，拖出菜单栏即可关闭。点击菜单栏的 D 形图标打开快捷面板。
+在「功能 → 菜单栏增强」中选择指标。十项内置指标默认关闭，另可按设备添加蓝牙电量。两者都独立于「暂停全部」。按住 ⌘ 拖动指标可排序，拖出菜单栏即可关闭。点击菜单栏的 D 形图标打开快捷面板。
 
 预览区的**宽度**同时控制全部指标。默认「舒适」，读数从一位变成三位时，旁边的项目仍留在原位。
 
@@ -239,7 +268,7 @@ DeskPilot 是一款原生 macOS 菜单栏工具，把全局快捷键、访达增
 
 ## 遥控器与语音输入
 
-面向小米蓝牙遥控器 2 和 2 Pro（RC001 / RC003）。模块默认关闭。本地开发版已在固件 2671 的小米蓝牙语音遥控器上验证按住说话、MiRemoteV 2ch 和微信输入法转写。其他型号和固件仍需实测。
+面向小米蓝牙遥控器 2 和 2 Pro（RC001 / RC003）。模块默认关闭。已在固件 2671 的小米蓝牙语音遥控器上验证按住说话、MiRemoteV 2ch 和微信输入法转写。其他型号和固件仍需实测。
 
 | 遥控器按键映射 | 语音输入 |
 | --- | --- |
@@ -251,6 +280,8 @@ DeskPilot 是一款原生 macOS 菜单栏工具，把全局快捷键、访达增
 4. 「显示 DeskPilot 录音浮窗」在语音输入模式下默认关闭，纯麦克风模式单独记忆开关。点击「预览」可拖动浮窗并保存位置，双击复位。
 5. 「高级设置」提供独占和兼容模式。系统拒绝独占时自动改用兼容模式，过滤匹配的遥控器语音键，普通按键仍可能同时触发系统行为。
 6. 「使用统计」按今天、本周（周一起）、今年和累计展示语音时长与次数。点选时间范围可查看各按键次数。音频按成功送入虚拟麦克风的采样数计时，包含按住时的停顿，整次计入开始当天。长按连发只算一次，按键测试和麦克风测试不计入。仅在本机保存每日汇总，不读取输入法生成的文字。
+
+**按住语音键时微信输入法没有弹出？** 在「遥控器 → 语音输入 → 语音诊断」点「测试语音输入」，把光标放进测试框，再按住语音键。先看「音频接收」和「音频解码」，再看微信的语音浮窗。前两项只说明 DeskPilot 收到并解码了音频。若微信没有响应，确认已退出「按键测试」和「测试麦克风」，并检查两边的按住说话快捷键。若有浮窗却没有文字，再核对麦克风选择和网络连接。
 
 DeskPilot 在本地解码遥控器音频并写入虚拟设备，不保存录音，也不修改系统默认输入输出。语音转文字由所选输入法处理。自动选择顺序为 `DeskPilot Mic`、`MiRemoteV 2ch`、`BlackHole 2ch`。手动选定的设备离线时停止输出。已有可用设备时可跳过驱动安装。
 
@@ -313,9 +344,9 @@ cmake --preset release
 cmake --build --preset release --target dmg
 ```
 
-该目标依次完成 Release 构建、Swift 单测、只读访达通信测试、虚拟麦克风回环测试和项目内安装，再从 `install/release/DeskPilot.app` 制作压缩镜像。镜像包含通用版 DeskPilot、指向「应用程序」的快捷方式以及可选驱动安装和卸载包。打包脚本会只读挂载镜像，核对主程序、访达扩展与 XPC 服务的签名、版本、架构和文件内容，然后弹出镜像。
+该目标依次完成 Release 构建、功能独立性检查、Swift 单测、只读访达通信测试、虚拟麦克风回环测试和项目内安装，再从 `install/release/DeskPilot.app` 制作压缩镜像。镜像包含通用版 DeskPilot、指向「应用程序」的快捷方式以及可选驱动安装和卸载包。打包脚本会只读挂载镜像，核对主程序、访达扩展与 XPC 服务的签名、版本、架构和文件内容，然后弹出镜像。
 
-文件名来自实际版本、构建号和处理器架构，例如 `build/release/DeskPilot-0.5.1-21-macOS-universal.dmg`。同目录的 `.dmg.sha256` 可用以下命令校验。
+文件名来自实际版本、构建号和处理器架构，例如 `build/release/DeskPilot-0.6.1-23-macOS-universal.dmg`。同目录的 `.dmg.sha256` 可用以下命令校验。
 
 ```sh
 (cd build/release && shasum -a 256 -c DeskPilot-*.dmg.sha256)
@@ -361,7 +392,15 @@ cmake --build --preset release --target dmg
 
 DeskFinder.appex 在展示菜单时只传递场景类型，点击动作后传递路径和动作标识。Launcher.xpc 验证客户端签名、重新读取用户配置、验证所选动作在当前场景可用，然后执行。执行命令具有当前用户权限。只恢复可信的 DeskPilot 备份。备份含有脚本正文和路径。配置保存在 ~/Library/Application Support/DeskPilot/ 以及应用偏好设置中，原型 JSON 与原生配置格式不同。
 
+## 功能边界
+
+鼠标、遥控器等功能各自维护设备状态、映射规则和生命周期。通用按键、系统动作、窗口定位与统计周期放在 `Sources/DeskPilot/Shared/`。应用层在 `App.swift` 连接各项能力，`Preferences.swift` 保持原有配置格式。各功能共用 SQLite 连接工具，各自创建和维护自己的表。
+
+新增功能时，把核心逻辑与设置界面分开。需要其他功能配合时，由应用层传入回调，明确回调缺失时的行为。将核心文件加入 `CMakeLists.txt` 的 `check_feature`，确保移除其他功能的源码后仍能通过类型检查。目前这些核心随主应用一起打包。
+
 ## 验证
+
+- 配置 CMake 后，运行 `ctest --preset release -R Isolation --output-on-failure` 可分别检查共享层、鼠标、遥控器、用电统计、访达重命名和置顶窗口定位的依赖边界。
 
 - `swift test` 覆盖组合键注册逻辑、取消与恢复、菜单层级、上下文过滤、Shell 和 AppleScript 参数、同名保护、DOCX 压缩包、配置校验、DDC 校验和、平滑滚动、遥控器配置、语音解码、菜单栏布局和指标计算。
 - `./test-xpc.sh` 使用已构建的 Release，`./test-xpc.sh debug` 使用 Debug。测试用独立沙盒进程读取菜单，不调用真实动作。

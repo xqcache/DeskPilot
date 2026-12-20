@@ -156,6 +156,24 @@ final class EnergyLedger {
   private var meter = EnergyMeter()
   init(url: URL = StatisticsDB.url, readOnly: Bool = false) throws {
     db = try StatisticsDB(url: url, readOnly: readOnly)
+    if readOnly {
+      // Other features can create the database before energy tracking is enabled.
+      let query = try db.statement(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='energy_hours'")
+      defer { sqlite3_finalize(query) }
+      switch sqlite3_step(query) {
+      case SQLITE_DONE: return
+      case SQLITE_ROW: break
+      default: throw StatisticsDB.Failure()
+      }
+    } else {
+      try db.exec(
+        """
+        CREATE TABLE IF NOT EXISTS energy_hours (
+          hour INTEGER PRIMARY KEY, seconds REAL NOT NULL, kwh REAL NOT NULL, cost REAL NOT NULL,
+          priced_seconds REAL NOT NULL, peak REAL NOT NULL);
+        """)
+    }
     let stmt = try db.statement(
       "SELECT hour,seconds,kwh,cost,priced_seconds,peak FROM energy_hours ORDER BY hour")
     defer { sqlite3_finalize(stmt) }

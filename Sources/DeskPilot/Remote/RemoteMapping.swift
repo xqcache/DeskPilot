@@ -565,36 +565,6 @@ struct RemoteMapping: View {
     }
   }
 }
-struct RemoteRecorder: View {
-  let store: Store
-  let save: (Combo) -> Void
-  @Environment(\.dismiss) var dismiss
-  @State private var listener: Any?
-  var body: some View {
-    VStack(spacing: 17) {
-      Image(systemName: "keyboard").font(.largeTitle)
-      Text("请按下单键或组合键").font(.title3)
-      HStack {
-        Button("使用 Esc 键") {
-          save(Combo(53, 0))
-          dismiss()
-        }
-        Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
-      }
-    }.padding(44).onAppear {
-      store.recording = true
-      listener = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-        let combo = Combo(event: event)
-        if combo.code != 53 || combo.modifiers != 0 { save(combo) }
-        dismiss()
-        return nil
-      }
-    }.onDisappear {
-      if let listener { NSEvent.removeMonitor(listener) }
-      store.recording = false
-    }
-  }
-}
 struct PlanEditor: View {
   @ObservedObject var model: Model
   let button: RemoteKey, app: String
@@ -632,7 +602,7 @@ struct PlanEditor: View {
     }
   }
   private var systemOptions: some View {
-    ForEach(RemoteSystem.allCases, id: \.self) { s in
+    ForEach(SystemAction.allCases, id: \.self) { s in
       Button {
         assign(.system(s))
       } label: {
@@ -815,11 +785,14 @@ struct PlanEditor: View {
       }.padding(.top, 23)
     }.font(.system(size: 14)).buttonStyle(.plain).foregroundStyle(Color.textInk)
       .padding(24).frame(width: 480).background(Color.pilot(0xF6F7FB, 0x262832))
-      .sheet(isPresented: $recording) { RemoteRecorder(store: model.keys) { assign(.key($0)) } }
+      .sheet(isPresented: $recording) {
+        InputRecorder(recording: $model.recordingInput) { assign(.key($0)) }
+      }
       .sheet(item: $rule) { r in
         Editor(
           store: model.keys, runner: model.keys.runner, model: model,
-          item: MenuEntry(name: r.name, rule: r), finder: false, remoteSave: { assign(.rule($0)) })
+          item: MenuEntry(name: r.name, rule: r), finder: false, actionSave: { assign(.rule($0)) },
+          actionPage: .remote)
       }
   }
 }

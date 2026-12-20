@@ -65,62 +65,25 @@ enum RemoteKey: String, Codable, CaseIterable, Identifiable {
   }
 }
 
-enum RemoteSystem: String, Codable, CaseIterable {
-  case louder = "提高音量"
-  case quieter = "降低音量"
-  case mute = "切换静音"
-  case brighter = "提高亮度"
-  case dim = "降低亮度"
-  case play = "播放或暂停"
-  case next = "下一首"
-  case previous = "上一首"
-  case clearInput = "清空输入"
-  case context = "鼠标右键"
-  case desktop = "显示桌面"
-  case mission = "调度中心"
-  case sleep = "关闭显示器"
-  var media: Int? {
-    switch self {
-    case .louder: return 0
-    case .quieter: return 1
-    case .brighter: return 2
-    case .dim: return 3
-    case .mute: return 7
-    case .play: return 16
-    case .next: return 17
-    case .previous: return 18
-    default: return nil
-    }
-  }
-}
+// Preserve the on-disk names of existing actions. Only the remote supports dictation.
 enum RemoteAction: Codable, Equatable {
   case none, dictate
   case key(Combo)
-  case system(RemoteSystem)
+  case system(SystemAction)
   case rule(Rule)
-  var title: String {
+
+  private var input: InputAction? {
     switch self {
-    case .none: return "未设置"
-    case .dictate: return "按住说话"
-    case .key(let k): return k.label
-    case .system(let s): return s.rawValue
-    case .rule(let r): return r.name
+    case .none: return InputAction.none
+    case .key(let key): return .key(key)
+    case .system(let action): return .system(action)
+    case .rule(let rule): return .rule(rule)
+    case .dictate: return nil
     }
   }
-  var repeatable: Bool {
-    switch self {
-    case .key: return true
-    case .system(let s): return [.louder, .quieter, .brighter, .dim].contains(s)
-    default: return false
-    }
-  }
-  var valid: Bool {
-    switch self {
-    case .key(let c): return c.code < 128 && c.modifiers & ~Combo.mask == 0
-    case .rule(let r): return r.enabled && !r.name.trimmed.isEmpty && r.combo == nil
-    default: return true
-    }
-  }
+  var title: String { input?.title ?? "按住说话" }
+  var valid: Bool { input?.valid ?? true }
+  var repeatable: Bool { input?.repeatable ?? false }
 }
 struct KeyPlan: Codable, Equatable {
   var tap: RemoteAction, twice: RemoteAction, hold: RemoteAction

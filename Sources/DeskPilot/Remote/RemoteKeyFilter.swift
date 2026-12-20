@@ -41,15 +41,24 @@ enum RemoteNativeKey {
 struct RemoteKeyEdges {
   private var armed: [Int64: Double] = [:]
   private var blocked = Set<Int64>()
-  mutating func arm(_ codes: Set<Int64>, now: Double) {
+  // The native key-down can precede the HID report. In that case only
+  // suppress repeats while the same voice usage is physically held.
+  private var voiceRepeat: Int64?
+  mutating func arm(_ codes: Set<Int64>, now: Double, heldVoice: Int64? = nil) {
+    if let old = voiceRepeat, old != heldVoice {
+      armed[old] = nil
+      voiceRepeat = nil
+    }
+    if let heldVoice, codes.contains(heldVoice) { voiceRepeat = heldVoice }
     for code in codes { armed[code] = now + 0.16 }
   }
   mutating func consume(_ code: Int64, down: Bool, repeated: Bool, now: Double) -> Bool {
+    if down && repeated { return blocked.contains(code) || voiceRepeat == code }
+    if voiceRepeat == code { voiceRepeat = nil }
     if !down {
       armed[code] = nil
       return blocked.remove(code) != nil
     }
-    if repeated { return blocked.contains(code) }
     blocked.remove(code)
     guard let until = armed.removeValue(forKey: code), now <= until else { return false }
     blocked.insert(code)
@@ -61,12 +70,20 @@ final class RemoteKeyFilter {
   private var tap: CFMachPort?
   private var source: CFRunLoopSource?
   private var edges = RemoteKeyEdges()
-  var available: Bool { tap != nil }
-  func arm(_ codes: Set<Int64>) {
-    edges.arm(codes, now: ProcessInfo.processInfo.systemUptime)
+  var available: Bool {
+    guard let tap else { return false }
+    return CFMachPortIsValid(tap) && CGEvent.tapIsEnabled(tap: tap)
+  }
+  func arm(_ codes: Set<Int64>, heldVoice: Int64?) {
+    if !codes.isEmpty && !available { start() }
+    edges.arm(codes, now: ProcessInfo.processInfo.systemUptime, heldVoice: heldVoice)
   }
   func start() {
-    guard tap == nil else { return }
+    if let tap, CFMachPortIsValid(tap) {
+      CGEvent.tapEnable(tap: tap, enable: true)
+      if available { return }
+    }
+    stop()
     let mask = CGEventMask(
       1 << CGEventType.keyDown.rawValue | 1 << CGEventType.keyUp.rawValue | 1 << 14)
     guard

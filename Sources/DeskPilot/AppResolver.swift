@@ -29,6 +29,7 @@ enum AppResolver {
   struct WindowCandidate: Equatable {
     let pid: pid_t /* 所属进程 */
     let layer: Int32 /* 窗口层级：0 = 普通窗口 */
+    var number: CGWindowID = 0
     let bounds: CGRect /* 屏幕坐标下的矩形 */
   }
 
@@ -116,6 +117,7 @@ enum AppResolver {
         WindowCandidate(
           pid: pid_t(pidNumber.int32Value),
           layer: layerNumber.int32Value,
+          number: (entry[kCGWindowNumber as String] as? NSNumber)?.uint32Value ?? 0,
           bounds: bounds))
     }
     return result
@@ -140,7 +142,7 @@ enum AppResolver {
   }
 
   /* 带缓存的窗口列表（只在缓存过期时才真正调用系统 API）。 */
-  private static func listWithCache() -> [WindowCandidate] {
+  static func listWithCache() -> [WindowCandidate] {
     cache.value(producing: windowsOnScreen)
   }
 
