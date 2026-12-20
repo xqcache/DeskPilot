@@ -3,6 +3,7 @@ import SwiftUI
 struct MouseSettings: View {
   @ObservedObject var model: Model
   @ObservedObject var devices: MouseDevices
+  @StateObject private var batteries = BatteryMonitor()
   @State var tab = 0
   @State var scope = MouseScope()
   @State var selected = 3
@@ -124,7 +125,10 @@ struct MouseSettings: View {
       HStack {
         Text("已连接 · \(devices.connected.count)").font(.sectionTitle)
         Spacer()
-        Button("重新检测", systemImage: "arrow.clockwise") { devices.rescan() }.buttonStyle(Pill())
+        Button("重新检测", systemImage: "arrow.clockwise") {
+          devices.rescan()
+          batteries.refresh()
+        }.buttonStyle(Pill())
       }
       if !CGPreflightListenEventAccess() && !model.smoke {
         HStack {
@@ -159,12 +163,17 @@ struct MouseSettings: View {
                   Text("增强模式").font(.caption).foregroundStyle(.green)
                 }
                 Spacer()
-                if let battery = dev.battery
-                  ?? model.statusController.batteries.reports.first(where: {
-                    $0.device.name == dev.name
-                  })?.level
-                {
-                  Label("\(battery)%", systemImage: "battery.75percent").foregroundStyle(.green)
+                if dev.isBluetooth {
+                  let level = dev.batteryLevel(in: batteries.reports)
+                  let label = level.map { "\($0)%" } ?? "—"
+                  Label(label, systemImage: "battery.\(min(4, ((level ?? 0) + 12) / 25) * 25)")
+                    .font(.headline).monospacedDigit().fixedSize()
+                    .foregroundStyle(level.map { $0 <= 20 ? Color.orange : .green } ?? Color.quiet)
+                    .accessibilityLabel("鼠标电量 \(label)")
+                    .help(
+                      level == nil
+                        ? (batteries.message.isEmpty ? "暂未读到电量" : batteries.message)
+                        : "剩余电量 \(label)")
                 }
               }
               Text(dev.transport + "  ·  " + dev.id).font(.callout).foregroundStyle(Color.quiet)
@@ -208,6 +217,10 @@ struct MouseSettings: View {
       }
       Text("同型号共用配置。无法确认来源时，使用「所有鼠标」的规则。").font(.callout).foregroundStyle(Color.quiet)
     }
+    .onChange(of: Set(devices.connected.flatMap(\.batteryIDs)), initial: true) { _, ids in
+      if !model.smoke { batteries.selectIDs(ids) }
+    }
+    .onDisappear { batteries.selectIDs([]) }
   }
   func startTest() {
     guard model.prefs.mouse && model.wheel.active else {

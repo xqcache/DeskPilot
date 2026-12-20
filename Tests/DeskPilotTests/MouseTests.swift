@@ -4,6 +4,39 @@ import XCTest
 @testable import DeskPilot
 
 final class MouseTests: XCTestCase {
+  func testMouseBatteryUsesPhysicalDeviceNotProfileOrName() {
+    var mouse = MouseDevice(
+      id: "1133:45108", name: "MX Master 3S", transport: "Bluetooth Low Energy",
+      buttons: [], bluetoothID: "one", addressID: BatteryReport.addressID("AA-BB-CC-DD-EE-FF"))
+    let reports = [
+      BatteryReport(device: BatteryDevice(id: "two", name: mouse.name), level: 97),
+      BatteryReport(device: BatteryDevice(id: "one", name: "Renamed"), level: 50),
+      BatteryReport(device: BatteryDevice(id: "bt-aa-bb-cc-dd-ee-ff", name: mouse.name), level: 70),
+    ]
+    XCTAssertEqual(mouse.batteryLevel(in: reports), 50)
+    mouse.bluetoothID = "two"
+    XCTAssertEqual(mouse.batteryLevel(in: reports), 97)
+    mouse.bluetoothID = nil
+    XCTAssertEqual(mouse.batteryLevel(in: reports), 70)
+    mouse.addressID = nil
+    XCTAssertNil(mouse.batteryLevel(in: reports))
+  }
+
+  func testMouseBatteryTransportAndBounds() {
+    var mouse = MouseDevice(
+      id: "1:2", name: "Mouse", transport: "BLE", buttons: [], bluetoothID: "id")
+    for level in [-1, 0, 100, 101] {
+      mouse.battery = level
+      XCTAssertEqual(mouse.batteryLevel(in: []), (0...100).contains(level) ? level : nil)
+    }
+    mouse.battery = 50
+    for transport in ["USB", "Logi Bolt"] {
+      mouse.transport = transport
+      XCTAssertTrue(mouse.batteryIDs.isEmpty)
+      XCTAssertNil(mouse.batteryLevel(in: []))
+    }
+  }
+
   func testMergedNavigation() {
     XCTAssertEqual(
       Page.features.filter { [.finder, .mouse, .status].contains($0) }, [.finder, .mouse, .status])

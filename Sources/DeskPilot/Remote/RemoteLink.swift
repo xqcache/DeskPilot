@@ -47,7 +47,7 @@ final class RemoteHID {
   private var manager: IOHIDManager?
   var report: (Set<RemoteKey>) -> Void = { _ in }
   var changed: (String, Bool) -> Void = { _, _ in }
-  private var devices = Set<UInt64>()
+  private var devices = [UInt64: Set<UInt64>]()
   private var exclusiveIDs = Set<UInt64>()
   private let filterKeys = RemoteKeyFilter()
   private var heldUsages = Set<UInt8>()
@@ -56,27 +56,55 @@ final class RemoteHID {
   var modelRead: (String) -> Void = { _ in }
   var canTest: Bool { seized || filterKeys.available }
   private var preferExclusive = false
-  var seized: Bool { devices.count == 1 && devices == exclusiveIDs }
+  var seized: Bool { devices.count == 1 && devices.keys.allSatisfy(exclusiveIDs.contains) }
+
+  // The sender can be the HID device itself or its child keyboard event service.
+  // Resolve this once at attachment, never walk the registry in the event callback.
+  private static func senders(for service: io_service_t, id: UInt64) -> Set<UInt64> {
+    var ids: Set<UInt64> = [id]
+    var iterator: io_iterator_t = 0
+    guard
+      IORegistryEntryCreateIterator(
+        service, kIOServicePlane, IOOptionBits(kIORegistryIterateRecursively), &iterator
+      ) == KERN_SUCCESS
+    else { return ids }
+    defer { IOObjectRelease(iterator) }
+    while true {
+      let entry = IOIteratorNext(iterator)
+      guard entry != 0 else { break }
+      defer { IOObjectRelease(entry) }
+      var child: UInt64 = 0
+      if IOObjectConformsTo(entry, "IOHIDEventService") != 0
+        || IOObjectConformsTo(entry, "IOHIDInterface") != 0,
+        IORegistryEntryGetRegistryEntryID(entry, &child) == KERN_SUCCESS
+      {
+        ids.insert(child)
+      }
+    }
+    return ids
+  }
+
   private func update(_ device: IOHIDDevice, added: Bool) {
     let service = IOHIDDeviceGetService(device)
     var id: UInt64 = 0
     guard IORegistryEntryGetRegistryEntryID(service, &id) == KERN_SUCCESS else { return }
     if added {
-      guard devices.insert(id).inserted else { return }
+      guard devices[id] == nil else { return }
+      devices[id] = Self.senders(for: service, id: id)
       if preferExclusive {
         IOHIDDeviceClose(device, 0)
         let code = IOHIDDeviceOpen(device, IOOptionBits(kIOHIDOptionsTypeSeizeDevice))
         if code == kIOReturnSuccess {
           exclusiveIDs.insert(id)
         } else if IOHIDDeviceOpen(device, 0) != kIOReturnSuccess {
-          devices.remove(id)
+          devices[id] = nil
           changed("遥控器按键接入失败", false)
           return
         }
       }
     } else {
       exclusiveIDs.remove(id)
-      devices.remove(id)
+      devices[id] = nil
     }
     if added && devices.count == 1 {
       let number =
@@ -86,7 +114,11 @@ final class RemoteHID {
       if let value = RemoteDevice.normalizedModel(number) { modelRead(value) }
     }
     heldUsages = []
-    if !seized && devices.count == 1 { filterKeys.start() } else { filterKeys.stop() }
+    if !seized, devices.count == 1, let senders = devices.values.first {
+      filterKeys.start(senders: senders)
+    } else {
+      filterKeys.stop()
+    }
     changed(
       devices.count == 1
         ? (seized ? "已接入" : "已接入 · 兼容模式") : devices.isEmpty ? "等待遥控器唤醒" : "请只连接一只小米遥控器",

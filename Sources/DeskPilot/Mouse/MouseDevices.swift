@@ -4,6 +4,24 @@ import IOKit.hid
 struct MouseDevice: Identifiable, Equatable {
   var id: String, name: String, transport: String, buttons: Set<Int>
   var battery: Int? = nil
+  // The model ID groups mappings, but a battery belongs to one physical mouse.
+  var bluetoothID: String?
+  var addressID: String?
+  var isBluetooth: Bool {
+    transport.localizedCaseInsensitiveContains("bluetooth") || transport.uppercased() == "BLE"
+  }
+  var batteryIDs: [String] {
+    isBluetooth ? [bluetoothID, addressID].compactMap { $0 } : []
+  }
+  func batteryLevel(in reports: [BatteryReport]) -> Int? {
+    guard isBluetooth else { return nil }
+    for id in batteryIDs {
+      if let value = reports.first(where: { $0.id == id })?.level, (0...100).contains(value) {
+        return value
+      }
+    }
+    return battery.flatMap { (0...100).contains($0) ? $0 : nil }
+  }
   var master: Bool { name.lowercased().contains("mx master 3s") || id == "1133:45108" }
   var logitech: Bool { id.hasPrefix("1133:") }
   var controls: [Int] {
@@ -57,6 +75,14 @@ struct MouseDevice: Identifiable, Equatable {
     var device = Self(
       id: id, name: name, transport: transport, buttons: keys,
       battery: prop("BatteryPercent") as? Int)
+    if device.isBluetooth {
+      if let uid = prop("PhysicalDeviceUniqueID") as? String {
+        device.bluetoothID = UUID(uuidString: uid)?.uuidString
+      }
+      if let address = prop("DeviceAddress") as? String, !address.isEmpty {
+        device.addressID = BatteryReport.addressID(address)
+      }
+    }
     device.trimReservedButtons()
     return device
   }

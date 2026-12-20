@@ -387,7 +387,8 @@ private final class InactiveKeys: KeyRegistry {
     status = item
     item.button?.image = DeskMark.menu
     item.button?.target = self
-    item.button?.action = #selector(toggle)
+    item.button?.action = #selector(statusClick(_:))
+    item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
     pop.behavior = .transient
     pop.delegate = self
     pop.contentViewController = NSHostingController(
@@ -448,6 +449,78 @@ private final class InactiveKeys: KeyRegistry {
     show(model.page)
     return true
   }
+  static func isContextClick(_ type: NSEvent.EventType, flags: NSEvent.ModifierFlags) -> Bool {
+    type == .rightMouseUp || (type == .leftMouseUp && flags.contains(.control))
+  }
+
+  @objc private func statusClick(_ button: NSStatusBarButton) {
+    guard let event = NSApp.currentEvent,
+      Self.isContextClick(event.type, flags: event.modifierFlags)
+    else {
+      toggle()
+      return
+    }
+    pop.close()
+    let anchor = NSPoint(
+      x: button.bounds.minX, y: button.isFlipped ? button.bounds.maxY : button.bounds.minY)
+    button.highlight(true)
+    defer { button.highlight(false) }
+    statusMenu().popUp(positioning: nil, at: anchor, in: button)
+  }
+
+  func statusMenu() -> NSMenu {
+    let menu = NSMenu()
+    let restart = menu.addItem(
+      withTitle: "重启 DeskPilot", action: #selector(restartDeskPilot), keyEquivalent: "")
+    restart.target = self
+    restart.image = NSImage(systemSymbolName: "arrow.clockwise", accessibilityDescription: nil)
+    let quit = menu.addItem(
+      withTitle: "退出 DeskPilot", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
+    quit.target = NSApp
+    quit.image = NSImage(systemSymbolName: "power", accessibilityDescription: nil)
+    return menu
+  }
+
+  // Wait outside the application so normal termination can flush statistics,
+  // release shortcuts and restore pinned windows before Launch Services runs.
+  nonisolated static func relaunchProcess(waitingFor pid: pid_t, bundle: URL) -> Process {
+    let helper = Process()
+    helper.executableURL = URL(fileURLWithPath: "/bin/sh")
+    helper.arguments = [
+      "-c",
+      """
+      i=0
+      while kill -0 "$1" 2>/dev/null; do
+        [ "$i" -lt 300 ] || exit 1
+        /bin/sleep 0.1
+        i=$((i+1))
+      done
+      shift
+      exec "$@"
+      """,
+      "DeskPilot-restart", String(pid), "/usr/bin/open", bundle.path,
+    ]
+    helper.standardInput = FileHandle.nullDevice
+    return helper
+  }
+
+  @objc func restartDeskPilot() {
+    do {
+      let bundle = Bundle.main.bundleURL
+      guard bundle.pathExtension == "app", let executable = Bundle.main.executablePath,
+        FileManager.default.isExecutableFile(atPath: executable)
+      else { throw Issue("找不到可重新启动的 DeskPilot.app。") }
+      let helper = Self.relaunchProcess(waitingFor: getpid(), bundle: bundle)
+      try helper.run()
+      NSApp.terminate(nil)
+    } catch {
+      let alert = NSAlert()
+      alert.messageText = "无法重启 DeskPilot"
+      alert.informativeText = error.localizedDescription
+      alert.runModal()
+    }
+  }
+
   @objc func toggle() {
     if model.pins.picker.active {
       model.pins.picker.cancel()

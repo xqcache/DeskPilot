@@ -236,6 +236,75 @@ final class RemoteTests: XCTestCase {
       XCTAssertFalse(try handle(media, 0xa00, 1.2))
     }
   }
+  func testOrderRecoveryOnlyForActiveInputMethodAheadOfRemoteTap() {
+    var order = RemoteTapOrder()
+    var ours = CGEventTapInformation()
+    ours.tapPoint = .cghidEventTap
+    ours.options = .defaultTap
+    ours.enabled = true
+    ours.tappingProcess = 10
+    ours.eventsOfInterest = RemoteKeyFilter.mask
+    ours.eventTapID = 1
+    var ime = ours
+    ime.eventTapID = 2
+    ime.tappingProcess = 11
+    ime.eventsOfInterest = 0x2001c0a
+    func candidate(_ list: [CGEventTapInformation], at time: Double = 10) -> UInt32? {
+      order.candidate(list, owner: 10, mask: RemoteKeyFilter.mask, now: time) { $0 == 11 }
+    }
+    XCTAssertNil(candidate([ours, ime]))
+    XCTAssertNil(candidate([ime]))
+    var other = ime
+    other.tappingProcess = 12
+    XCTAssertNil(candidate([other, ours]))
+    other = ime
+    other.enabled = false
+    XCTAssertNil(candidate([other, ours]))
+    other = ime
+    other.options = .listenOnly
+    XCTAssertNil(candidate([other, ours]))
+    other = ime
+    other.tapPoint = .cgSessionEventTap
+    XCTAssertNil(candidate([other, ours]))
+    other = ime
+    other.eventsOfInterest = 1 << CGEventType.flagsChanged.rawValue
+    XCTAssertNil(candidate([other, ours]))
+    other = ime
+    other.processBeingTapped = 23
+    XCTAssertNil(candidate([other, ours]))
+
+    XCTAssertEqual(candidate([ime, ours]), 2)
+    // A failed installation leaves the same repair eligible for a retry.
+    XCTAssertEqual(candidate([ime, ours]), 2)
+    order.didRepair(2, now: 10)
+    XCTAssertNil(candidate([ime, ours], at: 12))
+    ime.eventTapID = 3
+    XCTAssertNil(candidate([ime, ours], at: 10.5))
+    XCTAssertEqual(candidate([ime, ours], at: 12), 3)
+    XCTAssertNil(candidate([ours, ime], at: 12))
+  }
+
+  func testVoiceSenderFiltersFirstEventBeforeHIDAndPreservesPhysicalKeyboard() {
+    for code: Int64 in [96, 34] {
+      var edges = RemoteKeyEdges()
+      XCTAssertTrue(edges.consume(code, down: true, repeated: false, now: 0, fromRemote: true))
+      edges.arm([code], now: 0.01, heldVoice: code)
+      for repeatKey in [false, true] {
+        XCTAssertFalse(
+          edges.consume(code, down: true, repeated: repeatKey, now: 0.02, fromRemote: false))
+      }
+      XCTAssertFalse(
+        edges.consume(code, down: false, repeated: false, now: 0.03, fromRemote: false))
+      XCTAssertTrue(edges.consume(code, down: true, repeated: true, now: 2))
+      XCTAssertTrue(edges.consume(code, down: true, repeated: true, now: 3, fromRemote: true))
+      edges.arm([], now: 4)
+      XCTAssertTrue(edges.consume(code, down: false, repeated: false, now: 4.01, fromRemote: true))
+      XCTAssertFalse(edges.consume(code, down: true, repeated: true, now: 4.1))
+      XCTAssertFalse(edges.consume(code, down: true, repeated: false, now: 4.2))
+      XCTAssertFalse(edges.consume(36, down: true, repeated: false, now: 4.3, fromRemote: true))
+    }
+  }
+
   func testVoiceReportAfterNativeKeyDownFiltersOnlyMatchingRepeats() {
     for code: Int64 in [96, 34] {
       var edges = RemoteKeyEdges()
