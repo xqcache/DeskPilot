@@ -26,10 +26,14 @@ enum Metric: String, CaseIterable, Codable, Identifiable {
     if self == .gpu { return "当前显卡驱动未提供利用率。" }
     return "暂时没有可用读数。"
   }
-  static func speed(_ value: Double) -> String {
+  static func speed(_ value: Double?, short: Bool = false) -> String {
+    guard let value, value.isFinite else { return "—" }
+    if value > 0 && value < 1 { return String(format: "%.0f B/s", value * 1000) }
     if value < 1000 { return String(format: "%.0f KB/s", value) }
-    if value < 1_000_000 { return String(format: "%.1f MB/s", value / 1000) }
-    return String(format: "%.1f GB/s", value / 1_000_000)
+    let mb = value < 1_000_000
+    let rate = value / (mb ? 1000 : 1_000_000)
+    // Keep the stacked readout within four characters without shrinking its font.
+    return String(format: short && rate >= 99.95 ? "%.0f" : "%.1f", rate) + (mb ? " MB/s" : " GB/s")
   }
   func value(_ number: Double?, bar: Bool = false) -> String {
     guard let number, number.isFinite else { return "—" }
@@ -57,18 +61,22 @@ enum Metric: String, CaseIterable, Codable, Identifiable {
     if sample == nil { return thermal ? "—°C" : "—%" }
     return value(sample?.value)
   }
-  func label(_ sample: Reading?, gb: Bool) -> String {
+  func labelParts(_ sample: Reading?, gb: Bool) -> (prefix: String, value: String) {
     let n = value(sample?.value, bar: true)
     switch self {
-    case .power: return n == "—" ? "— W" : n
-    case .cost: return n == "—" ? "¥—/h" : n
-    case .upload: return "上传 " + n
-    case .download: return "下载 " + n
-    case .cpu, .cpuTemp: return "CPU: " + n
-    case .gpu, .gpuTemp: return "GPU: " + n
-    case .memory: return "MEM: " + (gb ? sample?.capacity?.amount ?? "—" : n)
-    case .disk: return "磁盘剩余: " + n
+    case .power: return ("", n == "—" ? "— W" : n)
+    case .cost: return ("", n == "—" ? "¥—/h" : n)
+    case .upload: return ("上传 ", n)
+    case .download: return ("下载 ", n)
+    case .cpu, .cpuTemp: return ("CPU: ", n)
+    case .gpu, .gpuTemp: return ("GPU: ", n)
+    case .memory: return ("MEM: ", gb ? sample?.capacity?.amount ?? "—" : n)
+    case .disk: return ("磁盘剩余: ", n)
     }
+  }
+  func label(_ sample: Reading?, gb: Bool) -> String {
+    let parts = labelParts(sample, gb: gb)
+    return parts.prefix + parts.value
   }
 }
 struct Capacity: Equatable {

@@ -187,11 +187,12 @@ struct BarSettings: View {
         }.buttonStyle(.link).help("将全部指标恢复为图标和舒适宽度，保留已开启的项目")
       }.font(.system(size: 12.5))
       GeometryReader { geo in
-        let width = images.reduce(CGFloat(32)) { $0 + $1.size.width + 12 }
+        let padding: CGFloat = p.width == .comfortable ? StatusController.comfortablePadding : 6
+        let width = images.reduce(CGFloat(32)) { $0 + $1.size.width + 2 * padding }
         HStack(spacing: 0) {
           Image(nsImage: DeskMark.menu).renderingMode(.template).frame(width: 32)
           ForEach(images.indices, id: \.self) { index in
-            Image(nsImage: images[index]).renderingMode(.template).padding(.horizontal, 6)
+            Image(nsImage: images[index]).renderingMode(.template).padding(.horizontal, padding)
           }
         }.foregroundStyle(Color.textInk).fixedSize().scaleEffect(
           min(1, (geo.size.width - 12) / width)

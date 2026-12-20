@@ -22,7 +22,7 @@ final class MetricTests: XCTestCase {
     p.enabled.remove(.gpuTemp)
     XCTAssertTrue(p.enabled.contains(.cpuTemp))
   }
-  func testCompactStatusImagesFitBothTransferRates() async {
+  func testComfortableStatusImagesFitBothTransferRates() async {
     await MainActor.run {
       _ = NSApplication.shared
       var history = History()
@@ -34,7 +34,14 @@ final class MetricTests: XCTestCase {
         .upload: Reading(value: 9), .download: Reading(value: 8), .memory: Reading(value: 45),
       ]
       let small = image(pair)
-      XCTAssertEqual(small.size.width, 60)
+      let fourDigits = [Metric.upload: Reading(value: 999.9), .download: Reading(value: 999.9)]
+      var full = History()
+      full.readings = fourDigits
+      var compact = BarPreferences()
+      compact.width = .compact
+      let required = StatusController.image(pair, history: full, preferences: compact)
+      XCTAssertGreaterThanOrEqual(small.size.width, required.size.width)
+      XCTAssertLessThanOrEqual(small.size.width, 61)
       XCTAssertLessThan(image([.memory]).size.width, 72)
       history.readings[.download] = Reading(value: 123400)
       let large = image(pair)
@@ -63,9 +70,19 @@ final class MetricTests: XCTestCase {
         if [.cpu, .gpu, .memory, .disk].contains(key) {
           XCTAssertLessThan(compact.size.width, plain.size.width)
           XCTAssertLessThan(compact.size.width, 60)
-        } else {
+        } else if key.network {
           XCTAssertEqual(plain.size, compact.size)
           XCTAssertEqual(compact.size.width, 60)
+        } else {
+          let font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+          let sample = Reading(value: key == .cost ? 0.123 : 18.5)
+          for (image, label, offset) in [
+            (plain, key.label(sample, gb: false), 0.0),
+            (compact, key.iconValue(sample, gb: false), 18.0),
+          ] {
+            let required = (label as NSString).size(withAttributes: [.font: font]).width
+            XCTAssertGreaterThanOrEqual(image.size.width - offset - 2, required)
+          }
         }
       }
       XCTAssertNotEqual(Metric.cpuTemp.barSymbol, Metric.gpuTemp.barSymbol)
@@ -105,6 +122,52 @@ final class MetricTests: XCTestCase {
     XCTAssertTrue(p.split && p.gigabytes && p.recording)
     XCTAssertEqual(p.tariff, original.tariff)
   }
+  func testStackedRatesAlignArrowsAndLetUnitsFollowNumbers() async throws {
+    try await MainActor.run {
+      _ = NSApplication.shared
+      var h = History()
+      for (up, down) in [(0.258, 123.0), (2, 222), (1, 99_900), (999.9, 1_500_000)] {
+        h.readings = [.upload: Reading(value: up), .download: Reading(value: down)]
+        for mode in MetricWidth.allCases {
+          var p = BarPreferences()
+          p.width = mode
+          let image = StatusController.image([.upload, .download], history: h, preferences: p)
+          let pixels = try XCTUnwrap(NSBitmapImageRep(data: XCTUnwrap(image.tiffRepresentation)))
+          let half = pixels.pixelsHigh / 2
+          func ink(_ range: Range<Int>) -> [Int] {
+            (0..<pixels.pixelsWide).filter { x in
+              range.contains { y in (pixels.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.2 }
+            }
+          }
+          let top = ink(0..<half)
+          let bottom = ink(half..<pixels.pixelsHigh)
+          XCTAssertEqual(try XCTUnwrap(top.first), try XCTUnwrap(bottom.first), accuracy: 1)
+          let topEnd = try XCTUnwrap(top.last)
+          let bottomEnd = try XCTUnwrap(bottom.last)
+          XCTAssertGreaterThan(abs(topEnd - bottomEnd), 2)
+          XCTAssertGreaterThan(max(topEnd, bottomEnd), pixels.pixelsWide / 2)
+          if up == 2 {
+            // The first digit of "2 KB/s" and "222 KB/s" should start together.
+            let scale = CGFloat(pixels.pixelsWide) / image.size.width
+            let afterArrow = try XCTUnwrap(top.first) + Int(7 * scale)
+            XCTAssertEqual(try XCTUnwrap(top.first { $0 >= afterArrow }),
+              try XCTUnwrap(bottom.first { $0 >= afterArrow }), accuracy: 1)
+          }
+        }
+      }
+    }
+  }
+
+  func testStackedRatesUseFourCharactersAndKeepDetailPrecision() {
+    XCTAssertEqual(Metric.speed(0.258), "258 B/s")
+    XCTAssertEqual(Metric.speed(1), "1 KB/s")
+    XCTAssertEqual(Metric.speed(123_400), "123.4 MB/s")
+    XCTAssertEqual(Metric.speed(123_400, short: true), "123 MB/s")
+    XCTAssertEqual(Metric.speed(999.9, short: true), "1000 KB/s")
+    XCTAssertEqual(Metric.speed(99_900, short: true), "99.9 MB/s")
+    XCTAssertEqual(Metric.speed(nil, short: true), "—")
+  }
+
   func testCompactUsesTheLongerNetworkLine() async {
     await MainActor.run {
       _ = NSApplication.shared
@@ -153,6 +216,105 @@ final class MetricTests: XCTestCase {
     XCTAssertTrue(p.split)
   }
 
+  func testComfortableNarrowsStatusMarginsWithoutShrinkingImages() async throws {
+    try await MainActor.run {
+      _ = NSApplication.shared
+      let bar = NSStatusBar.system
+      let item = bar.statusItem(withLength: NSStatusItem.variableLength)
+      defer { bar.removeStatusItem(item) }
+      let button = try XCTUnwrap(item.button)
+      var history = History()
+      history.readings[.cpu] = Reading(value: 100)
+      let initial = StatusController.image([.cpu], history: history)
+      StatusController.display(initial, on: button, mode: .comfortable)
+      let margin = (button.bounds.width - initial.size.width) / 2
+      let expected = min(5, max(0, margin - 3))
+      XCTAssertEqual(initial.alignmentRect.minX, expected)
+      for mode: MetricWidth in [.comfortable, .compact, .comfortable, .spacious, .comfortable] {
+        var prefs = BarPreferences()
+        prefs.width = mode
+        for group: [Metric] in [[.upload, .download], [.cpu]] {
+          let image = StatusController.image(group, history: history, preferences: prefs)
+          let size = image.size
+          StatusController.display(image, on: button, mode: mode)
+          let inset: CGFloat = mode == .comfortable ? expected : 0
+          XCTAssertEqual(image.alignmentRect, NSRect(origin: .zero, size: size).insetBy(dx: inset, dy: 0))
+          XCTAssertEqual(button.image?.size, size)
+          XCTAssertEqual(item.length, NSStatusItem.variableLength)
+        }
+      }
+    }
+  }
+
+  func testComfortableCentersPercentagesAndPowerWithFixedPrefixes() async throws {
+    try await MainActor.run {
+      _ = NSApplication.shared
+      let font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+      func verify(_ prefix: String, levels: [Int] = [5, 46, 100], image: (Int) -> NSImage) throws {
+        let start: CGFloat = prefix.isEmpty ? 18 : (prefix as NSString).size(withAttributes: [.font: font]).width
+        var firstPrefix: [Int]?
+        for level in levels {
+          let result = image(level)
+          let pixels = try XCTUnwrap(NSBitmapImageRep(data: XCTUnwrap(result.tiffRepresentation)))
+          let scale = CGFloat(pixels.pixelsWide) / result.size.width
+          let ink = (0..<pixels.pixelsWide).filter { x in
+            (0..<pixels.pixelsHigh).contains { y in
+              (pixels.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.2
+            }
+          }
+          let left = ink.filter { $0 < Int(start * scale) }
+          XCTAssertFalse(left.isEmpty)
+          if let firstPrefix { XCTAssertEqual(left, firstPrefix) } else { firstPrefix = left }
+          let digits = ink.dropFirst(left.count)
+          let center = CGFloat(try XCTUnwrap(digits.first) + XCTUnwrap(digits.last) + 1) / (2 * scale)
+          XCTAssertEqual(center, (start + result.size.width) / 2, accuracy: 1.5,
+            "prefix=\(prefix), level=\(level)")
+        }
+      }
+      try verify("", levels: [5, 18, 200, 999]) { watts in
+        var h = History()
+        h.readings[.power] = Reading(value: Double(watts) + 0.9)
+        return StatusController.image([.power], history: h)
+      }
+      for icon in [true, false] {
+        for key in [Metric.cpu, .gpu, .memory, .disk] {
+          var prefs = BarPreferences()
+          prefs.setIcon(icon, for: key)
+          try verify(icon ? "" : key.labelParts(nil, gb: false).prefix) { level in
+            var h = History()
+            h.readings[key] = Reading(value: Double(level))
+            return StatusController.image([key], history: h, preferences: prefs)
+          }
+        }
+        var device = BatteryDevice(id: "test", name: "无线鼠标")
+        device.text = !icon
+        try verify(icon ? "" : "无线鼠标 ") { level in
+          StatusController.batteryImage(device, level: level, mode: .comfortable)
+        }
+      }
+    }
+  }
+
+  func testComfortablePowerFitsThreeDigitsAndOneDecimal() async {
+    await MainActor.run {
+      _ = NSApplication.shared
+      let font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+      XCTAssertEqual(Metric.power.value(200.9), "200.9 W")
+      let textWidth = ("200.9 W" as NSString).size(withAttributes: [.font: font]).width
+      for icon in [true, false] {
+        var prefs = BarPreferences()
+        prefs.setIcon(icon, for: .power)
+        var h = History()
+        let width = StatusController.image([.power], history: h, preferences: prefs).size.width
+        XCTAssertEqual(width, max(60, ceil(textWidth) + (icon ? 18 : 0)))
+        for watts in [0.0, 18.5, 99.9, 100.0, 200.9, 999.9] {
+          h.readings[.power] = Reading(value: watts)
+          XCTAssertEqual(StatusController.image([.power], history: h, preferences: prefs).size.width, width)
+        }
+      }
+    }
+  }
+
   func testComfortableMatchesFullScaleWithoutJitter() async {
     await MainActor.run {
       _ = NSApplication.shared
@@ -166,18 +328,25 @@ final class MetricTests: XCTestCase {
             h.readings[key] = Reading(value: value)
             return StatusController.image([key], history: h, preferences: p).size.width
           }
-          let full = width(.compact, 100)
+          let label = icon ? "100%" : key.label(Reading(value: 100), gb: false)
+          let font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+          let full = ceil((label as NSString).size(withAttributes: [.font: font]).width)
+            + (icon ? 18 : 0)
           XCTAssertLessThan(width(.compact, 4), width(.compact, 45))
-          XCTAssertLessThan(width(.compact, 45), full)
+          XCTAssertLessThan(width(.compact, 45), width(.compact, 100))
+          XCTAssertEqual(width(.compact, 100), full + 2)
           for value in [0.0, 4, 45, 99, 100] {
             XCTAssertEqual(width(.comfortable, value), full)
-            XCTAssertEqual(width(.spacious, value), full + 16)
+            XCTAssertEqual(width(.spacious, value), full + 18)
           }
         }
       }
       p.gigabytes = true
       p.width = .comfortable
-      XCTAssertEqual(StatusController.image([.memory], history: h, preferences: p).size.width, 60)
+      let font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+      let required = ("MEM: 16.2 GB" as NSString).size(withAttributes: [.font: font]).width
+      XCTAssertGreaterThanOrEqual(
+        StatusController.image([.memory], history: h, preferences: p).size.width, required + 2)
     }
   }
 

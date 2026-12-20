@@ -183,8 +183,24 @@ final class StatusController: NSObject, ObservableObject {
   }
 
   static func key(_ group: [Metric]) -> String { BarPreferences.groupKey(group) }
-  // AppKit supplies the status button margins. Only reserve the width of
-  // the longest line here, with a common left edge for both transfer rates.
+  static let comfortablePadding: CGFloat = 3
+
+  // AppKit adds margins even to fixed-length items. Adjust only its alignment
+  // rect, leaving the template, hit handling and individual drag targets intact.
+  static func display(_ image: NSImage, on button: NSStatusBarButton, mode: MetricWidth) {
+    if mode == .comfortable {
+      // Measure the previous image and its button together, even when switching
+      // from a different width. A first image lets AppKit establish its margins.
+      if button.image == nil { button.image = image.copy() as? NSImage }
+      if let previous = button.image {
+        let margin = (button.bounds.width - previous.size.width) / 2
+        let inset = min(5, max(0, margin - comfortablePadding))
+        image.alignmentRect = NSRect(origin: .zero, size: image.size).insetBy(dx: inset, dy: 0)
+      }
+    }
+    button.image = image
+  }
+
   private static let symbols: [String: NSImage] = {
     let config = NSImage.SymbolConfiguration(pointSize: 12, weight: .medium)
     var result = [String: NSImage]()
@@ -205,87 +221,139 @@ final class StatusController: NSObject, ObservableObject {
     _ group: [Metric], history: History, preferences: BarPreferences = BarPreferences()
   ) -> NSImage {
     let gb = preferences.gigabytes
-    let stacked = group.count == 2
-    let symbol = group.first.flatMap { key in
-      !stacked && preferences.usesIcon(key) ? key.barSymbol.flatMap { symbols[$0] } : nil
+    if group.count == 2 {
+      return stackedRates(group, history: history, preferences: preferences)
     }
-    let labels = group.map { metric -> NSString in
-      let sample = history.readings[metric]
-      let icon = metric.network ? preferences.usesIcon(metric) : symbol != nil
-      return (icon ? metric.iconValue(sample, gb: gb) : metric.label(sample, gb: gb))
-        as NSString
-    }
+    guard let metric = group.first else { return NSImage(size: .zero) }
+    let symbol = preferences.usesIcon(metric) ? metric.barSymbol.flatMap { symbols[$0] } : nil
+    let sample = history.readings[metric]
+    let icon = metric.network ? preferences.usesIcon(metric) : symbol != nil
+    let (prefix, value) = icon
+      ? ("", metric.iconValue(sample, gb: gb)) : metric.labelParts(sample, gb: gb)
     let reference: String?
     let reserve: CGFloat
-    switch group.first {
+    switch metric {
     case .memory where gb, .cost, .power:
       reference = nil
       reserve = symbol == nil ? 49 : 67
     case .cpu, .gpu, .disk, .memory:
       let full = Reading(value: 100)
-      let metric = group[0]
       reference = symbol == nil ? metric.label(full, gb: gb) : metric.iconValue(full, gb: gb)
       reserve = 0
     case .upload, .download:
       reference = nil
-      reserve = stacked ? 60 : 70
+      reserve = 70
     default:
       reference = nil
       reserve = symbol == nil ? 67 : 50
     }
-    return render(labels, symbol: symbol, mode: preferences.width, reference: reference, reserve: reserve)
+    return render(prefix: prefix, value: value, symbol: symbol, mode: preferences.width,
+      reference: reference, reserve: reserve, metric: metric)
   }
 
   static func batteryImage(_ device: BatteryDevice, level: Int?, mode: MetricWidth) -> NSImage {
     let symbol = device.text ? nil : NSImage(systemSymbolName: device.symbol, accessibilityDescription: nil)
     let prefix = symbol == nil ? String(device.name.prefix(8)) + " " : ""
     let value = level.map { "\($0)%" } ?? "—"
-    return render([(prefix + value) as NSString], symbol: symbol, mode: mode,
+    return render(prefix: prefix, value: value, symbol: symbol, mode: mode,
       reference: prefix + "100%", reserve: 0)
   }
 
-  private static func render(_ labels: [NSString], symbol: NSImage?, mode: MetricWidth,
-    reference: String?, reserve: CGFloat) -> NSImage {
-    let stacked = labels.count == 2
-    let font = NSFont.monospacedDigitSystemFont(
-      ofSize: stacked ? 10 : 12, weight: stacked ? .semibold : .medium)
+  private static let rateFont = NSFont.monospacedDigitSystemFont(ofSize: 9, weight: .semibold)
+  private static func stackedRates(
+    _ group: [Metric], history: History, preferences: BarPreferences
+  ) -> NSImage {
+    let attrs: [NSAttributedString.Key: Any] = [.font: rateFont, .foregroundColor: NSColor.black]
+    func width(_ text: String) -> CGFloat { (text as NSString).size(withAttributes: attrs).width }
+    let prefixes = group.map { key in
+      preferences.usesIcon(key)
+        ? (key == .upload ? "↑" : "↓") : (key == .upload ? "上传" : "下载")
+    }
+    func line(_ prefix: String, _ speed: String) -> String {
+      (prefix + " " + speed).replacingOccurrences(of: " ", with: "\u{2009}")
+    }
+    let rows = zip(prefixes, group).map { prefix, key in
+      line(prefix, Metric.speed(history.readings[key]?.value, short: true))
+    }
+    // Reserve trailing space only. Each row flows from the same left edge.
+    let inset: CGFloat = preferences.width == .spacious ? 9 : 1
+    let contentWidth: CGFloat
+    if preferences.width == .compact {
+      contentWidth = rows.map(width).max() ?? 0
+    } else {
+      contentWidth = prefixes.map { width(line($0, "8888 MB/s")) }.max() ?? 0
+    }
+    let size = NSSize(width: ceil(contentWidth) + 2 * inset, height: 22)
+    let image = NSImage(size: size, flipped: false) { _ in
+      for (i, row) in rows.enumerated() {
+        let origin = NSPoint(x: inset, y: i == 0 ? 11 : 0)
+        (row as NSString).draw(at: origin, withAttributes: attrs)
+      }
+      return true
+    }
+    image.isTemplate = true
+    return image
+  }
+
+  private static func render(prefix: String, value: String, symbol: NSImage?, mode: MetricWidth,
+    reference percentageReference: String?, reserve: CGFloat, metric: Metric? = nil) -> NSImage {
+    let font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
     let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.black]
     let offset: CGFloat = symbol == nil ? 0 : 18
-    let sizes = labels.map { $0.size(withAttributes: attrs) }
-    // Scale the status item with the reading only in compact mode.
+    // Center only the reading in the full-scale slot. Keep the leading label
+    // or symbol anchored when the number of digits changes.
+    let centered = mode == .comfortable && (percentageReference != nil || metric == .power)
+    let leading = (centered ? prefix : "") as NSString
+    let leadingSize = leading.size(withAttributes: attrs)
+    let text = (centered ? value : prefix + value) as NSString
+    let size = text.size(withAttributes: attrs)
+    let padding: CGFloat = centered ? 0 : 1
     let width: CGFloat
     let inset: CGFloat
     if mode == .compact {
-      width = offset + ceil(sizes.map(\.width).max() ?? 0) + 2
+      width = offset + ceil(size.width) + 2 * padding
+      inset = 0
+    } else if mode == .comfortable && metric?.network != true && percentageReference == nil {
+      // Reserve a fixed slot so adjacent items stay put when the reading changes.
+      let sample: String
+      switch metric {
+      case .memory: sample = "88.8 GB"
+      case .power: sample = Metric.power.value(888.8)
+      case .cost: sample = symbol == nil ? "¥0.888/h" : "0.888/h"
+      default: sample = "88°C"
+      }
+      let measured = ((prefix + sample) as NSString).size(withAttributes: attrs).width
+      width = max(60, offset + ceil(measured) + 2 * padding)
       inset = 0
     } else {
-      let measured = reference.map { offset + ceil(($0 as NSString).size(withAttributes: attrs).width) + 2 }
+      let measured = percentageReference.map {
+        offset + ceil(($0 as NSString).size(withAttributes: attrs).width) + 2 * padding
+      }
       width = (measured ?? 60) + (mode == .spacious ? 16 : 0)
       inset = max(0, floor((width - (measured ?? reserve)) / 2))
     }
-    let available = width - inset - offset - 2
-    let image = NSImage(size: NSSize(width: width, height: stacked ? 22 : 18), flipped: false) {
+    let valueStart = offset + leadingSize.width
+    let available = width - inset - valueStart - 2 * padding
+    let valueX = valueStart + (centered ? max(0, available - size.width) / 2 : 0)
+    let image = NSImage(size: NSSize(width: width, height: 18), flipped: false) {
       _ in
       guard let context = NSGraphicsContext.current?.cgContext else { return false }
       context.saveGState()
       defer { context.restoreGState() }
-      context.translateBy(x: inset, y: 0)
+      context.translateBy(x: inset + padding, y: 0)
       if let symbol {
         let size = symbol.size
         let scale = min(16 / size.width, 16 / size.height)
         let w = size.width * scale
         let h = size.height * scale
-        symbol.draw(in: NSRect(x: 9 - w / 2, y: 9 - h / 2, width: w, height: h))
+        symbol.draw(in: NSRect(x: 8 - w / 2, y: 9 - h / 2, width: w, height: h))
+      } else if leading.length > 0 {
+        leading.draw(at: NSPoint(x: 0, y: 9 - leadingSize.height / 2), withAttributes: attrs)
       }
-      for (i, text) in labels.enumerated() {
-        let mid: CGFloat = stacked ? (i == 0 ? 16.5 : 5.5) : 9
-        let scale = min(1, available / max(1, sizes[i].width))
-        context.saveGState()
-        context.translateBy(x: 1 + offset, y: mid)
-        context.scaleBy(x: scale, y: scale)
-        text.draw(at: NSPoint(x: 0, y: -sizes[i].height / 2), withAttributes: attrs)
-        context.restoreGState()
-      }
+      let scale = min(1, available / max(1, size.width))
+      context.translateBy(x: valueX, y: 9)
+      context.scaleBy(x: scale, y: scale)
+      text.draw(at: NSPoint(x: 0, y: -size.height / 2), withAttributes: attrs)
       return true
     }
     image.isTemplate = true
@@ -319,7 +387,8 @@ final class StatusController: NSObject, ObservableObject {
     for device in prefs.visibleDevices {
       guard let button = batteryItems[device.id]?.button else { continue }
       let report = batteries.reports.first { $0.id == device.id }
-      button.image = Self.batteryImage(device, level: report?.level, mode: prefs.width)
+      let image = Self.batteryImage(device, level: report?.level, mode: prefs.width)
+      Self.display(image, on: button, mode: prefs.width)
       let label = device.name + " · " + (report?.label ?? "未连接")
       button.toolTip = label
       button.setAccessibilityLabel(label)
@@ -369,7 +438,7 @@ final class StatusController: NSObject, ObservableObject {
     let images = Self.images(history: history, preferences: prefs)
     for (group, image) in zip(prefs.groups, images) {
       guard let button = items[Self.key(group)]?.button else { continue }
-      button.image = image
+      Self.display(image, on: button, mode: prefs.width)
       let label = group.map { $0.title + " " + $0.value(history.readings[$0]?.value) }.joined(
         separator: "，")
       button.setAccessibilityLabel(label)
