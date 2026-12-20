@@ -216,7 +216,7 @@ final class MetricTests: XCTestCase {
     XCTAssertTrue(p.split)
   }
 
-  func testComfortableNarrowsStatusMarginsWithoutShrinkingImages() async throws {
+  func testStatusMarginsWithoutShrinkingImages() async throws {
     try await MainActor.run {
       _ = NSApplication.shared
       let bar = NSStatusBar.system
@@ -237,7 +237,12 @@ final class MetricTests: XCTestCase {
           let image = StatusController.image(group, history: history, preferences: prefs)
           let size = image.size
           StatusController.display(image, on: button, mode: mode)
-          let inset: CGFloat = mode == .comfortable ? expected : 0
+          let inset: CGFloat
+          switch mode {
+          case .compact: inset = min(6, max(0, margin - 2))
+          case .comfortable: inset = expected
+          case .spacious: inset = 0
+          }
           XCTAssertEqual(image.alignmentRect, NSRect(origin: .zero, size: size).insetBy(dx: inset, dy: 0))
           XCTAssertEqual(button.image?.size, size)
           XCTAssertEqual(item.length, NSStatusItem.variableLength)
@@ -334,7 +339,7 @@ final class MetricTests: XCTestCase {
             + (icon ? 18 : 0)
           XCTAssertLessThan(width(.compact, 4), width(.compact, 45))
           XCTAssertLessThan(width(.compact, 45), width(.compact, 100))
-          XCTAssertEqual(width(.compact, 100), full + 2)
+          XCTAssertEqual(width(.compact, 100), full)
           for value in [0.0, 4, 45, 99, 100] {
             XCTAssertEqual(width(.comfortable, value), full)
             XCTAssertEqual(width(.spacious, value), full + 18)
@@ -347,6 +352,37 @@ final class MetricTests: XCTestCase {
       let required = ("MEM: 16.2 GB" as NSString).size(withAttributes: [.font: font]).width
       XCTAssertGreaterThanOrEqual(
         StatusController.image([.memory], history: h, preferences: p).size.width, required + 2)
+    }
+  }
+
+  func testCompactNeverExceedsComfortableWidth() async {
+    await MainActor.run {
+      _ = NSApplication.shared
+      var prefs = BarPreferences()
+      prefs.enabled = Set(Metric.allCases)
+      for split in [true, false] {
+        prefs.split = split
+        for icons in [true, false] {
+          for key in Metric.allCases { prefs.setIcon(icons, for: key) }
+          for gb in [true, false] {
+            prefs.gigabytes = gb
+            prefs.width = .comfortable
+            let limits = StatusController.images(history: History(), preferences: prefs)
+            prefs.width = .compact
+            for value in [0.0, 5, 45, 100, 200.9, 999.9, 123456, 12345678900] {
+              var h = History()
+              for key in Metric.allCases {
+                h.readings[key] = Reading(value: value,
+                  capacity: Capacity(bytes: value * 1e9, total: 1024e9))
+              }
+              let live = StatusController.images(history: h, preferences: prefs)
+              for (image, limit) in zip(live, limits) {
+                XCTAssertLessThanOrEqual(image.size.width, limit.size.width)
+              }
+            }
+          }
+        }
+      }
     }
   }
 

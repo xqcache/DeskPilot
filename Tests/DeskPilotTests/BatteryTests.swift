@@ -68,8 +68,9 @@ final class BatteryTests: XCTestCase {
           let label = text ? String(name.prefix(8)) + " 100%" : "100%"
           let measured = (label as NSString).size(withAttributes: [.font: font]).width
           XCTAssertEqual(sizes[0], ceil(measured) + (text ? 0 : 18))
+          XCTAssertEqual(full, sizes[0])
           XCTAssertEqual(
-            StatusController.batteryImage(device, level: 100, mode: .spacious).size.width, full + 16
+            StatusController.batteryImage(device, level: 100, mode: .spacious).size.width, full + 18
           )
           XCTAssertLessThan(
             StatusController.batteryImage(device, level: 4, mode: .compact).size.width, sizes[0])

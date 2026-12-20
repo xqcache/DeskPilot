@@ -187,7 +187,7 @@ struct BarSettings: View {
         }.buttonStyle(.link).help("将全部指标恢复为图标和舒适宽度，保留已开启的项目")
       }.font(.system(size: 12.5))
       GeometryReader { geo in
-        let padding: CGFloat = p.width == .comfortable ? StatusController.comfortablePadding : 6
+        let padding: CGFloat = StatusController.sidePadding(for: p.width) ?? 6
         let width = images.reduce(CGFloat(32)) { $0 + $1.size.width + 2 * padding }
         HStack(spacing: 0) {
           Image(nsImage: DeskMark.menu).renderingMode(.template).frame(width: 32)

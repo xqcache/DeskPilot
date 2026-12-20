@@ -183,18 +183,24 @@ final class StatusController: NSObject, ObservableObject {
   }
 
   static func key(_ group: [Metric]) -> String { BarPreferences.groupKey(group) }
-  static let comfortablePadding: CGFloat = 3
+  static func sidePadding(for mode: MetricWidth) -> CGFloat? {
+    switch mode {
+    case .compact: return 2
+    case .comfortable: return 3
+    case .spacious: return nil
+    }
+  }
 
   // AppKit adds margins even to fixed-length items. Adjust only its alignment
   // rect, leaving the template, hit handling and individual drag targets intact.
   static func display(_ image: NSImage, on button: NSStatusBarButton, mode: MetricWidth) {
-    if mode == .comfortable {
+    if let padding = sidePadding(for: mode) {
       // Measure the previous image and its button together, even when switching
       // from a different width. A first image lets AppKit establish its margins.
       if button.image == nil { button.image = image.copy() as? NSImage }
       if let previous = button.image {
         let margin = (button.bounds.width - previous.size.width) / 2
-        let inset = min(5, max(0, margin - comfortablePadding))
+        let inset = min(8 - padding, max(0, margin - padding))
         image.alignmentRect = NSRect(origin: .zero, size: image.size).insetBy(dx: inset, dy: 0)
       }
     }
@@ -276,18 +282,25 @@ final class StatusController: NSObject, ObservableObject {
       line(prefix, Metric.speed(history.readings[key]?.value, short: true))
     }
     // Reserve trailing space only. Each row flows from the same left edge.
-    let inset: CGFloat = preferences.width == .spacious ? 9 : 1
-    let contentWidth: CGFloat
-    if preferences.width == .compact {
-      contentWidth = rows.map(width).max() ?? 0
-    } else {
-      contentWidth = prefixes.map { width(line($0, "8888 MB/s")) }.max() ?? 0
-    }
+    let compact = preferences.width == .compact
+    let inset: CGFloat = compact ? 0 : (preferences.width == .spacious ? 9 : 1)
+    let fixed = prefixes.map { width(line($0, "8888 MB/s")) }.max() ?? 0
+    let contentWidth = compact ? min(fixed, rows.map(width).max() ?? 0) : fixed
     let size = NSSize(width: ceil(contentWidth) + 2 * inset, height: 22)
     let image = NSImage(size: size, flipped: false) { _ in
       for (i, row) in rows.enumerated() {
         let origin = NSPoint(x: inset, y: i == 0 ? 11 : 0)
-        (row as NSString).draw(at: origin, withAttributes: attrs)
+        let text = row as NSString
+        let scale = min(1, ceil(contentWidth) / max(1, width(row)))
+        if scale < 1, let context = NSGraphicsContext.current?.cgContext {
+          context.saveGState()
+          context.translateBy(x: inset, y: origin.y + 5.5)
+          context.scaleBy(x: scale, y: scale)
+          text.draw(at: NSPoint(x: 0, y: -5.5), withAttributes: attrs)
+          context.restoreGState()
+        } else {
+          text.draw(at: origin, withAttributes: attrs)
+        }
       }
       return true
     }
@@ -302,35 +315,41 @@ final class StatusController: NSObject, ObservableObject {
     let offset: CGFloat = symbol == nil ? 0 : 18
     // Center only the reading in the full-scale slot. Keep the leading label
     // or symbol anchored when the number of digits changes.
-    let centered = mode == .comfortable && (percentageReference != nil || metric == .power)
+    let fullScale = percentageReference != nil || metric == .power
+    let centered = mode == .comfortable && fullScale
     let leading = (centered ? prefix : "") as NSString
     let leadingSize = leading.size(withAttributes: attrs)
     let text = (centered ? value : prefix + value) as NSString
     let size = text.size(withAttributes: attrs)
-    let padding: CGFloat = centered ? 0 : 1
+    let padding: CGFloat = mode == .compact || centered ? 0 : 1
     let width: CGFloat
     let inset: CGFloat
-    if mode == .compact {
-      width = offset + ceil(size.width) + 2 * padding
-      inset = 0
-    } else if mode == .comfortable && metric?.network != true && percentageReference == nil {
-      // Reserve a fixed slot so adjacent items stay put when the reading changes.
-      let sample: String
-      switch metric {
-      case .memory: sample = "88.8 GB"
-      case .power: sample = Metric.power.value(888.8)
-      case .cost: sample = symbol == nil ? "¥0.888/h" : "0.888/h"
-      default: sample = "88°C"
-      }
-      let measured = ((prefix + sample) as NSString).size(withAttributes: attrs).width
-      width = max(60, offset + ceil(measured) + 2 * padding)
-      inset = 0
-    } else {
+    if mode == .spacious {
       let measured = percentageReference.map {
-        offset + ceil(($0 as NSString).size(withAttributes: attrs).width) + 2 * padding
+        offset + ceil(($0 as NSString).size(withAttributes: attrs).width) + 2
       }
-      width = (measured ?? 60) + (mode == .spacious ? 16 : 0)
+      width = (measured ?? 60) + 16
       inset = max(0, floor((width - (measured ?? reserve)) / 2))
+    } else {
+      // Cap the live width at the same slot used by comfortable mode.
+      let fixed: CGFloat
+      if let percentageReference {
+        fixed = offset + ceil((percentageReference as NSString).size(withAttributes: attrs).width)
+      } else if metric?.network == true {
+        fixed = 60
+      } else {
+        let sample: String
+        switch metric {
+        case .memory: sample = "88.8 GB"
+        case .power: sample = Metric.power.value(888.8)
+        case .cost: sample = symbol == nil ? "¥0.888/h" : "0.888/h"
+        default: sample = "88°C"
+        }
+        let measured = ((prefix + sample) as NSString).size(withAttributes: attrs).width
+        fixed = max(60, offset + ceil(measured) + (fullScale ? 0 : 2))
+      }
+      width = mode == .compact ? min(fixed, offset + ceil(size.width)) : fixed
+      inset = 0
     }
     let valueStart = offset + leadingSize.width
     let available = width - inset - valueStart - 2 * padding
