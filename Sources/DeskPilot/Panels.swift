@@ -158,7 +158,7 @@ struct PinSettings: View {
           }
           VStack(spacing: 0) {
             HStack {
-              Caption(title: "鼠标穿透", note: "画面可穿透，标题栏和边框仍可操作")
+              Caption(title: "鼠标穿透", note: "关闭时操作原窗口，开启时点击下方窗口")
               Spacer()
               Toggle("鼠标穿透", isOn: $model.prefs.clickThrough).toggleStyle(PilotSwitch())
             }.frame(height: 74)

@@ -3,7 +3,7 @@ import AppKit
 import ScreenCaptureKit
 
 final class Mirror: NSObject, SCStreamOutput, SCStreamDelegate, NSWindowDelegate {
-  let panel: NSPanel
+  let panel: PinPanel
   let source: SCWindow
   private let position: PinPlacement
   private var video: CALayer { view.video }
@@ -20,6 +20,8 @@ final class Mirror: NSObject, SCStreamOutput, SCStreamDelegate, NSWindowDelegate
   var pointerLocation: () -> CGPoint = { NSEvent.mouseLocation }
   private var passTimer: Timer?
   private var through = false
+  private var enteredContent = false
+  private var repark = false
   private var configuration: SCStreamConfiguration?
   private var pixelScale: CGFloat = 1
   private var refreshSize: DispatchWorkItem?
@@ -69,6 +71,7 @@ final class Mirror: NSObject, SCStreamOutput, SCStreamDelegate, NSWindowDelegate
       self.requestFrame(PinGeometry.appKit(rect, top: PinGeometry.top), edge: edge)
     }
     view.controlPressed = { [weak self] kind in self?.operateSource(kind) }
+    panel.routeMouse = { [weak self] in self?.routeMouse($0) ?? false }
     panel.acceptsMouseMovedEvents = true
     panel.setFrame(PinFrame.outer(frame), display: false)
   }
@@ -160,25 +163,167 @@ final class Mirror: NSObject, SCStreamOutput, SCStreamDelegate, NSWindowDelegate
   func setPassThrough(_ enabled: Bool) {
     guard through != enabled else { return }
     through = enabled
-    passTimer?.invalidate()
-    passTimer = nil
-    if enabled {
-      passTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
+    openingGesture.removeAll()
+    waitingForInput = false
+    forwardingButton = nil
+    if firstFrame { updatePassThrough() }
+  }
+
+  // Only hand input to the real window at its native coordinates. An ignored
+  // panel no longer receives tracking events, so poll until the pointer leaves.
+  private func updatePointerTimer(_ needed: Bool) {
+    if !needed {
+      passTimer?.invalidate()
+      passTimer = nil
+    } else if passTimer == nil {
+      let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
         self?.updatePassThrough()
       }
+      passTimer = timer
+      RunLoop.main.add(timer, forMode: .common)
     }
-    updatePassThrough()
   }
-  // Do not intercept mouse events in the unused clear animation margin.
+
+  private func sourceBelow(_ point: CGPoint) -> Bool {
+    NSWindow.windowNumber(at: point, belowWindowWithWindowNumber: panel.windowNumber)
+      == Int(source.windowID)
+  }
+
+  // Some apps acknowledge AXRaise but stay behind the active application.
+  // Activate only on an explicit gesture. Keep its initial events together
+  // while WindowServer commits the new order, then use native input again.
+  private var openingGesture = [(event: CGEvent, point: CGPoint)]()
+  private var waitingForInput = false
+  private var forwardingButton: Int?
+  private func routeMouse(_ event: NSEvent) -> Bool {
+    let begins: Bool
+    switch event.type {
+    case .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel: begins = true
+    case .leftMouseUp, .rightMouseUp, .otherMouseUp,
+         .leftMouseDragged, .rightMouseDragged, .otherMouseDragged: begins = false
+    default: return false
+    }
+    guard firstFrame, !through, !view.dragging, geometryWork == nil else { return false }
+    let scroll = event.type == .scrollWheel
+    if begins {
+      guard view.picture.insetBy(dx: PinBorder.width, dy: PinBorder.width)
+        .contains(event.locationInWindow) else { return false }
+      let point = panel.convertPoint(toScreen: event.locationInWindow)
+      if !waitingForInput && !sourceBelow(point) {
+        do {
+          let window = try position.sourceWindow()
+          if parked {
+            position.unpin(at: PinGeometry.appKit(pictureFrame, top: PinGeometry.top))
+            parked = false
+            repark = true
+          } else {
+            position.raise(window, activate: true)
+          }
+        } catch {
+          issue?(error.localizedDescription)
+          return true
+        }
+      }
+      enteredContent = true
+      if !scroll { forwardingButton = event.buttonNumber }
+    } else {
+      guard forwardingButton == event.buttonNumber else { return false }
+      if [.leftMouseUp, .rightMouseUp, .otherMouseUp].contains(event.type) { forwardingButton = nil }
+    }
+    let screen = panel.convertPoint(toScreen: event.locationInWindow)
+    // postToPid addresses mouse positions from the target window's top-left.
+    // A foreign NSWindow is unavailable to the local AppKit conversion, which
+    // otherwise flips Y about the desktop instead of the target window.
+    let local = CGPoint(x: screen.x - pictureFrame.minX, y: pictureFrame.maxY - screen.y)
+    let copy: CGEvent
+    if scroll {
+      guard let wheel = event.cgEvent?.copy() else { return true }
+      copy = wheel
+      copy.location = local
+    } else {
+      // A plain CGEvent has no target NSWindow. Rebuild the AppKit event in
+      // source-local coordinates so the panel's window number is never reused.
+      let location = CGPoint(x: local.x, y: PinGeometry.top - local.y)
+      guard let mouse = NSEvent.mouseEvent(with: event.type, location: location,
+        modifierFlags: event.modifierFlags, timestamp: event.timestamp,
+        windowNumber: Int(source.windowID), context: nil, eventNumber: event.eventNumber,
+        clickCount: event.clickCount, pressure: event.pressure)?.cgEvent?.copy() else { return true }
+      // Setting CGEvent.location would discard the AppKit window-local point.
+      copy = mouse
+    }
+    openingGesture.append((copy, screen))
+    if !waitingForInput { deliverGesture(attempt: 0) }
+    return true
+  }
+
+  private func deliverGesture(attempt: Int) {
+    guard firstFrame, !through, let first = openingGesture.first else { return }
+    let point = first.point
+    if !sourceBelow(point) && attempt < 28 {
+      waitingForInput = true
+      DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(10)) { [weak self] in
+        self?.deliverGesture(attempt: attempt + 1)
+      }
+      return
+    }
+    waitingForInput = false
+    defer { openingGesture.removeAll() }
+    guard sourceBelow(point), let frame = position.current,
+      PinGeometry.near(frame, PinGeometry.appKit(pictureFrame, top: PinGeometry.top))
+    else { return }
+    if CommandLine.arguments.contains("--check-pin") {
+      print("deliver to original", openingGesture.count, "at", point, "attempt", attempt)
+    }
+    if forwardingButton == nil { panel.ignoresMouseEvents = true }
+    for (event, _) in openingGesture {
+      event.setIntegerValueField(.mouseEventWindowUnderMousePointer, value: Int64(source.windowID))
+      event.setIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent,
+        value: Int64(source.windowID))
+      event.postToPid(position.pid)
+    }
+  }
+
   func updatePassThrough(at screenPoint: CGPoint? = nil) {
-    let p = panel.convertPoint(fromScreen: screenPoint ?? pointerLocation())
+    guard firstFrame else { return }
+    let point = screenPoint ?? pointerLocation()
+    let p = panel.convertPoint(fromScreen: point)
     let inside = view.chrome.outline.contains(p) || view.picture.contains(p)
     view.hover(inside)
-    let pass =
-      !view.dragging
-      && ((through && view.picture.insetBy(dx: 9, dy: 9).contains(p))
+    view.updateLights(at: p)
+    let content = !view.dragging && geometryWork == nil
+      && view.picture.insetBy(dx: PinBorder.width, dy: PinBorder.width).contains(p)
+    let interact = content && !through
+    // If focus changes under a stationary cursor, stop passing clicks through.
+    // Allow the next real pointer movement to bring the source back, without
+    // continually raising it over an app the user switched to via Command-Tab.
+    if interact && enteredContent && screenPoint != nil && !panel.ignoresMouseEvents {
+      enteredContent = false
+    }
+    if interact && !enteredContent && NSEvent.pressedMouseButtons == 0 {
+      // Don't raise a covered mirror when another panel or menu is on top.
+      let hit = NSWindow.windowNumber(at: point, belowWindowWithWindowNumber: 0)
+      if hit == panel.windowNumber || (panel.ignoresMouseEvents && hit == Int(source.windowID)) {
+        enteredContent = true
+        if parked {
+          position.unpin(at: PinGeometry.appKit(pictureFrame, top: PinGeometry.top), activate: false)
+          parked = false
+          repark = true
+        } else if !sourceBelow(point), let window = try? position.sourceWindow() {
+          position.raise(window, activate: false)
+        }
+      }
+    } else if !interact && NSEvent.pressedMouseButtons == 0 {
+      enteredContent = false
+      if repark && NSRunningApplication(processIdentifier: position.pid)?.isActive != true {
+        repark = false
+        parked = position.park()
+      }
+    }
+    let pass = !view.dragging && !waitingForInput && forwardingButton == nil && (
+      (content && (through || (enteredContent && sourceBelow(point))))
         || (!inside && view.bounds.contains(p)))
     if panel.ignoresMouseEvents != pass { panel.ignoresMouseEvents = pass }
+    updatePointerTimer(pass || enteredContent)
   }
   private func displayFrame(_ frame: CGRect) {
     let next = PinGeometry.appKit(frame, top: PinGeometry.top)
@@ -277,7 +422,7 @@ final class Mirror: NSObject, SCStreamOutput, SCStreamDelegate, NSWindowDelegate
     }
   }
   private func checkSource() {
-    if !through && !panel.isMiniaturized { updatePassThrough() }
+    if passTimer == nil && !panel.isMiniaturized { updatePassThrough() }
     guard !view.dragging, !panel.inLiveResize, geometryWork == nil else { return }
     guard let frame = position.current else {
       end()

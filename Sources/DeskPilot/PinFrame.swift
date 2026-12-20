@@ -154,6 +154,11 @@ struct PinFrame {
 // Borderless panels otherwise get forcibly constrained to the visible screen
 // even when it is just the transparent animation margin crossing a display edge.
 final class PinPanel: NSPanel {
+  var routeMouse: ((NSEvent) -> Bool)?
+  override func sendEvent(_ event: NSEvent) {
+    if routeMouse?(event) != true { super.sendEvent(event) }
+  }
+
   override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
     frameRect
   }

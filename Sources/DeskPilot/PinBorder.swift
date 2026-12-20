@@ -71,11 +71,52 @@ struct PinBorder: OptionSet {
   }
 }
 
+// A nonactivating panel is never key, so AppKit's standard traffic lights
+// remain inactive even while the mouse is directly over their hit targets.
+final class PinLight: NSButton {
+  var showingSymbol = false {
+    didSet { if oldValue != showingSymbol { needsDisplay = true } }
+  }
+  override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+  override func draw(_ dirtyRect: NSRect) {
+    let active = showingSymbol || isHighlighted
+    let colors: [NSColor] = [.systemRed, .systemYellow, .systemGreen]
+    let fill = active ? colors[tag] : NSColor.tertiaryLabelColor
+    let circle = NSBezierPath(ovalIn: bounds.insetBy(dx: 0.75, dy: 0.75))
+    (isHighlighted ? fill.blended(withFraction: 0.22, of: .black) ?? fill : fill).setFill()
+    circle.fill()
+    NSColor.black.withAlphaComponent(0.18).setStroke()
+    circle.lineWidth = 0.5
+    circle.stroke()
+    guard active else { return }
+    let path = NSBezierPath()
+    let x = bounds.midX, y = bounds.midY
+    if tag == 0 {
+      path.move(to: CGPoint(x: x - 2.4, y: y - 2.4))
+      path.line(to: CGPoint(x: x + 2.4, y: y + 2.4))
+      path.move(to: CGPoint(x: x - 2.4, y: y + 2.4))
+      path.line(to: CGPoint(x: x + 2.4, y: y - 2.4))
+    } else {
+      path.move(to: CGPoint(x: x - 3, y: y))
+      path.line(to: CGPoint(x: x + 3, y: y))
+      if tag == 2 {
+        path.move(to: CGPoint(x: x, y: y - 3))
+        path.line(to: CGPoint(x: x, y: y + 3))
+      }
+    }
+    path.lineWidth = 1.3
+    path.lineCapStyle = .round
+    NSColor.black.withAlphaComponent(0.65).setStroke()
+    path.stroke()
+  }
+}
+
 final class PinnedSurface: NSView {
   let video = CALayer()
   private let surround = CAShapeLayer()
   private let label = NSTextField(labelWithString: "")
-  private(set) var lights = [NSButton]()
+  private(set) var lights = [PinLight]()
+  private var pointer: CGPoint?
   let pin = NSButton()
   private var anchor: (frame: CGRect, point: CGPoint, edge: PinBorder)?
   var frameRequested: ((CGRect, PinBorder) -> Void)?
@@ -123,14 +164,13 @@ final class PinnedSurface: NSView {
     label.alignment = .center
     label.textColor = .labelColor
     addSubview(label)
-    let mask: NSWindow.StyleMask = [.titled, .closable, .miniaturizable, .resizable]
     let names = ["关闭原窗口", "最小化原窗口", "最大化或还原原窗口"]
-    for (index, kind) in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton]
-      .enumerated()
-    {
-      guard let button = NSWindow.standardWindowButton(kind, for: mask) else { continue }
-      button.toolTip = names[index]
-      button.setAccessibilityLabel(names[index])
+    for (index, name) in names.enumerated() {
+      let button = PinLight()
+      button.isBordered = false
+      button.title = ""
+      button.toolTip = name
+      button.setAccessibilityLabel(name)
       button.tag = index
       button.target = self
       button.action = #selector(control(_:))
@@ -204,6 +244,7 @@ final class PinnedSurface: NSView {
       b.frame =
         CGRect(x: rect.minX + 10 + CGFloat(b.tag) * 19, y: y - 7, width: 14, height: 14).integral
     }
+    updateLights(at: pointer)
     label.alphaValue = alpha
     label.isHidden = alpha < 0.02 || rect.width < 190
     label.frame =
@@ -211,6 +252,14 @@ final class PinnedSurface: NSView {
     if link == nil {
       window?.invalidateShadow()
     }
+  }
+
+  func updateLights(at point: CGPoint?) {
+    pointer = point
+    let over = point.map { p in
+      lights.contains { !$0.isHidden && $0.frame.insetBy(dx: -2.5, dy: -3).contains(p) }
+    } ?? false
+    for light in lights where light.showingSymbol != over { light.showingSymbol = over }
   }
 
   override func updateTrackingAreas() {
@@ -307,6 +356,10 @@ final class PinnedSurface: NSView {
     guard let window else { return }
     let point = event.locationInWindow
     let edge = PinBorder.hit(point, in: picture, chrome: chrome)
+    if edge.isEmpty && picture.contains(point) {
+      pointerChanged?(window.convertPoint(toScreen: point))
+      return
+    }
     edge.cursor.set()
     if event.clickCount == 2 && edge.isEmpty {
       unpin()
@@ -332,6 +385,7 @@ final class PinnedSurface: NSView {
     track(event)
   }
   override func menu(for event: NSEvent) -> NSMenu? {
+    if picture.contains(event.locationInWindow) { return nil }
     let menu = NSMenu()
     menu.addItem(withTitle: "取消置顶", action: #selector(unpin), keyEquivalent: "").target = self
     return menu

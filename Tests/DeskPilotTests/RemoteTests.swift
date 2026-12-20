@@ -129,6 +129,46 @@ final class RemoteTests: XCTestCase {
         RemoteKey.allCases.filter { HandsetRegion(key: $0).path(in: rect).contains(p) }, [key])
     }
   }
+  func testAppConfigurationRowsRespondAcrossTheirFullWidth() async throws {
+    try await MainActor.run {
+      _ = NSApplication.shared
+      let ids = ["", "com.apple.Terminal", "com.apple.finder"]
+      var selections = [String]()
+      let binding = Binding<String>(
+        get: { selections.last ?? "" }, set: { selections.append($0) })
+      let host = NSHostingView(rootView: VStack(spacing: 0) {
+        ForEach(ids, id: \.self) { RemoteAppRow(id: $0, selection: binding) }
+      }.frame(width: 204))
+      let window = NSWindow(
+        contentRect: NSRect(origin: .zero, size: host.fittingSize), styleMask: [.titled],
+        backing: .buffered, defer: false)
+      window.contentView = host
+      window.alphaValue = 0
+      window.orderFrontRegardless()
+      defer { window.orderOut(nil) }
+      RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+      host.layoutSubtreeIfNeeded()
+      window.displayIfNeeded()
+      for x: CGFloat in [20, 54, 136, 198] {
+        for row in [1, 2, 0] {
+          let y = host.bounds.height * (CGFloat(row) + 0.5) / CGFloat(ids.count)
+          let point = CGPoint(x: x, y: host.isFlipped ? y : host.bounds.height - y)
+          let count = selections.count
+          for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let event = try XCTUnwrap(
+              NSEvent.mouseEvent(
+                with: type, location: host.convert(point, to: nil), modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+            window.sendEvent(event)
+          }
+          RunLoop.current.run(until: Date().addingTimeInterval(0.02))
+          XCTAssertEqual(Array(selections.dropFirst(count)), [ids[row]], "Click at \(point)")
+        }
+      }
+    }
+  }
+
   func testMouseSelectsOnlyTheClickedHandsetKey() async throws {
     try await MainActor.run {
       _ = NSApplication.shared

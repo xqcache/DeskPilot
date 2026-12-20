@@ -215,6 +215,37 @@ private struct RC003Handset: View {
       }
   }
 }
+struct RemoteAppRow: View {
+  let id: String
+  @Binding var selection: String
+
+  var body: some View {
+    Button {
+      selection = id
+    } label: {
+      HStack {
+        if id.isEmpty {
+          Image(systemName: "globe").frame(width: 31, height: 31)
+        } else {
+          AppGlyph(id: id, size: 31)
+        }
+        Text(id.isEmpty ? "所有应用" : TargetApp(id).name).lineLimit(1)
+        Spacer()
+        if id == selection { Image(systemName: "checkmark").foregroundStyle(Color.action) }
+      }
+      .padding(7)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .background(
+        id == selection ? Color.action.opacity(0.09) : .clear, in: RoundedRectangle(cornerRadius: 9)
+      )
+      .padding(.vertical, 3)
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityAddTraits(id == selection ? .isSelected : [])
+  }
+}
+
 struct RemoteMapping: View {
   @ObservedObject var model: Model
   @ObservedObject var remote: RemoteControl
@@ -388,22 +419,7 @@ struct RemoteMapping: View {
         }.frame(height: 56)
         Hairline()
         ForEach([""] + p.bindings.apps.keys.sorted(), id: \.self) { id in
-          Button {
-            app = id
-          } label: {
-            HStack {
-              if id.isEmpty {
-                Image(systemName: "globe").frame(width: 31)
-              } else {
-                AppGlyph(id: id, size: 31)
-              }
-              Text(id.isEmpty ? "所有应用" : TargetApp(id).name).lineLimit(1)
-              Spacer()
-              if id == app { Image(systemName: "checkmark").foregroundStyle(Color.action) }
-            }.padding(7).background(
-              id == app ? Color.action.opacity(0.09) : .clear, in: RoundedRectangle(cornerRadius: 9)
-            )
-          }.buttonStyle(.plain).padding(.vertical, 3)
+          RemoteAppRow(id: id, selection: $app)
         }
         if !app.isEmpty {
           Button("移除此配置", role: .destructive) {

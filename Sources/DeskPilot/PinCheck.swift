@@ -50,7 +50,14 @@ enum PinCheck {
   }
   // Simulate a document declining the first close. The other window of this
   // process must survive both attempts. Restore after minimizing for the next test.
-  private final class FixtureDelegate: NSObject, NSWindowDelegate {
+  private final class FixtureDelegate: NSObject, NSWindowDelegate, NSTextFieldDelegate {
+    func controlTextDidBeginEditing(_ notification: Notification) {
+      (notification.object as? NSTextField)?.window?.title = "DeskPilot · 编辑中"
+    }
+    func controlTextDidChange(_ notification: Notification) {
+      guard let field = notification.object as? NSTextField else { return }
+      field.window?.title = "DeskPilot · 输入 " + String(field.stringValue.count)
+    }
     var rejected = false
     func windowShouldClose(_ sender: NSWindow) -> Bool {
       if rejected { return true }
@@ -91,6 +98,10 @@ enum PinCheck {
     picture.frame = CGRect(x: 48, y: 48, width: 585, height: 264)
     picture.autoresizingMask = [.width, .height]
     target.contentView?.addSubview(picture)
+    let field = NSTextField(frame: NSRect(x: 200, y: 158, width: 281, height: 72))
+    field.autoresizingMask = [.minXMargin, .maxXMargin, .minYMargin, .maxYMargin]
+    field.delegate = delegate
+    target.contentView?.addSubview(field)
     var night = false
     Timer.scheduledTimer(withTimeInterval: 0.16, repeats: true) { _ in
       night.toggle()
@@ -99,6 +110,19 @@ enum PinCheck {
     }
     target.setContentSize(NSSize(width: 681, height: 360))
     target.makeKeyAndOrderFront(nil)
+    target.makeFirstResponder(nil)
+    // Report only the fixture's focus state, never any key contents.
+    NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp]) { event in
+      guard event.window == target else {
+        target.title = "DeskPilot · 未命中窗口"
+        return event
+      }
+      let hit = field.frame.contains(event.locationInWindow)
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
+        target.title = "DeskPilot · 测试命中 \(hit) 编辑 \(field.currentEditor() != nil) @\(event.locationInWindow) \(field.frame)"
+      }
+      return event
+    }
     target.orderFrontRegardless()
     DispatchQueue.main.asyncAfter(deadline: .now() + 55) { [delegate, other] in
       withExtendedLifetime(delegate) { other.orderOut(nil) }
@@ -222,6 +246,8 @@ enum PinCheck {
       }
       let placement = PinPlacement(id: w.windowID, pid: child.processIdentifier)
       guard let original = placement.current else { return 3 }
+      // Establish an unobstructed source before testing the separate covered case.
+      NSRunningApplication(processIdentifier: child.processIdentifier)?.activate(options: [])
       let pins = Pins()
       var prefs = Preferences()
       prefs.pin = true
@@ -289,21 +315,35 @@ enum PinCheck {
         print("No accessibility. Skipping interactive checks.")
         return idleEdges && hoverEdges && darkEdges && exact ? 77 : 1
       }
+      let contentRouted = mirror.panel.ignoresMouseEvents
+        && NSWindow.windowNumber(at: center, belowWindowWithWindowNumber: mirror.panel.windowNumber)
+          == Int(w.windowID)
+      var lightsOK = bar.lights.count == 3
+      for button in bar.lights {
+        point(mirror.panel.convertPoint(toScreen: CGPoint(x: button.frame.midX, y: button.frame.midY)))
+        lightsOK = lightsOK && !mirror.panel.ignoresMouseEvents && bar.lights.allSatisfy { $0.showingSymbol }
+      }
+      let titlePoint = CGPoint(x: bar.picture.midX, y: bar.chrome.headerY)
+      point(mirror.panel.convertPoint(toScreen: titlePoint))
+      lightsOK = lightsOK && bar.lights.allSatisfy { !$0.showingSymbol }
+      print("native content input", contentRouted, "traffic light hover", lightsOK)
       let before = mirror.samples
       let goal = CGPoint(x: mirror.pictureFrame.minX + 114, y: mirror.pictureFrame.minY + 73)
       if mirror.independent {
         mirror.panel.setFrame(
           PinFrame.outer(CGRect(origin: goal, size: original.size)), display: true)
       } else {
-        mirror.panel.contentView?.mouseDown(with: event(.leftMouseDown, 40, 40))
+        let x = titlePoint.x - PinFrame.side
+        let y = titlePoint.y - PinFrame.end
+        mirror.panel.contentView?.mouseDown(with: event(.leftMouseDown, x, y))
         point(outside)
         try await Task.sleep(for: .milliseconds(185))
         guard bar.expanded else {
           print("collapsed while dragging")
           return 9
         }
-        mirror.panel.contentView?.mouseDragged(with: event(.leftMouseDragged, 154, 113))
-        mirror.panel.contentView?.mouseUp(with: event(.leftMouseUp, 40, 40))
+        mirror.panel.contentView?.mouseDragged(with: event(.leftMouseDragged, x + 114, y + 73))
+        mirror.panel.contentView?.mouseUp(with: event(.leftMouseUp, x, y))
         point(center)
       }
       try await Task.sleep(for: .milliseconds(850))
@@ -506,7 +546,54 @@ enum PinCheck {
       }
       cover.orderFrontRegardless()
       try await Task.sleep(for: .milliseconds(120))
+      func visibleTitle(_ id: CGWindowID) -> String? {
+        let rows =
+          CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]]
+        return rows?.first {
+          $0[kCGWindowNumber as String] as? CGWindowID == id
+            && $0[kCGWindowOwnerPID as String] as? pid_t == child.processIdentifier
+        }?[kCGWindowName as String] as? String
+      }
       let covered = sourceInFront() == false || mirror.independent
+      // Start with an unrelated normal window directly behind the mirror.
+      // Mouse input must reach the pinned source, never the intervening window.
+      mirror.pointerLocation = { outside }
+      mirror.updatePassThrough()
+      prefs.clickThrough = false
+      pins.update(prefs)
+      mirror.pointerLocation = { point }
+      mirror.updatePassThrough()
+      try await Task.sleep(for: .milliseconds(260))
+      // Synthetic input is confined to the private fixture and its own panel.
+      let local = mirror.panel.convertPoint(fromScreen: point).applying(
+        CGAffineTransform(translationX: -35, y: 11))
+      for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+        mirror.panel.sendEvent(event(type, local.x - PinFrame.side, local.y - PinFrame.end))
+      }
+      try await Task.sleep(for: .milliseconds(350))
+      let routedOverCover = mirror.panel.ignoresMouseEvents
+        && NSWindow.windowNumber(at: point, belowWindowWithWindowNumber: 0) == Int(w.windowID)
+      print("input over covering window", routedOverCover, "source in front", sourceInFront() as Any,
+        "pass", mirror.panel.ignoresMouseEvents, "expected", w.windowID, "panel", mirror.panel.windowNumber,
+        "hit", NSWindow.windowNumber(at: point, belowWindowWithWindowNumber: 0),
+        "below", NSWindow.windowNumber(at: point, belowWindowWithWindowNumber: mirror.panel.windowNumber))
+      mirror.pointerLocation = { outside }
+      mirror.updatePassThrough()
+      let focused = NSRunningApplication(processIdentifier: child.processIdentifier)?.isActive == true
+      print("field after click", visibleTitle(w.windowID) ?? "nil")
+      if routedOverCover && focused && child.isRunning {
+        for down in [true, false] {
+          let key = CGEvent(keyboardEventSource: nil, virtualKey: 18, keyDown: down)
+          key?.keyboardSetUnicodeString(stringLength: 1, unicodeString: [49])
+          key?.postToPid(child.processIdentifier)
+        }
+      }
+      try await Task.sleep(for: .milliseconds(220))
+      let typed = visibleTitle(w.windowID)?.hasPrefix("DeskPilot · 输入 ") == true
+      print("field after typing", visibleTitle(w.windowID) ?? "nil")
+      print("source active", focused, "clicked text field accepted input after pointer left", typed)
+      cover.orderFrontRegardless()
+      try await Task.sleep(for: .milliseconds(120))
       pins.select(hit, prefs)
       try await Task.sleep(for: .milliseconds(280))
       let handoff = PinGeometry.appKit(final, top: PinGeometry.top)
@@ -534,6 +621,17 @@ enum PinCheck {
         timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: next.panel.windowNumber,
         context: nil, eventNumber: 0, clickCount: 2, pressure: 1)!
       next.panel.contentView?.mouseDown(with: click)
+      let contentKept = next.panel.isVisible && !next.view.dragging
+      let nextCenter = CGPoint(x: next.pictureFrame.midX, y: next.pictureFrame.midY)
+      next.pointerLocation = { nextCenter }
+      next.updatePassThrough()
+      try await Task.sleep(for: .milliseconds(440))
+      let header = CGPoint(x: next.view.picture.midX, y: next.view.chrome.headerY)
+      let double = NSEvent.mouseEvent(
+        with: .leftMouseDown, location: header, modifierFlags: [],
+        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: next.panel.windowNumber,
+        context: nil, eventNumber: 0, clickCount: 2, pressure: 1)!
+      next.panel.contentView?.mouseDown(with: double)
       try await Task.sleep(for: .milliseconds(200))
       let closed =
         pins.pinned.isEmpty && !next.panel.isVisible
@@ -563,14 +661,6 @@ enum PinCheck {
       print("pin release during pass-through", pinOK)
       cover.orderOut(nil)
       prefs.clickThrough = false
-      func visibleTitle(_ id: CGWindowID) -> String? {
-        let rows =
-          CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]]
-        return rows?.first {
-          $0[kCGWindowNumber as String] as? CGWindowID == id
-            && $0[kCGWindowOwnerPID as String] as? pid_t == child.processIdentifier
-        }?[kCGWindowName as String] as? String
-      }
       func press(_ tag: Int) async throws -> Bool {
         guard child.isRunning, visibleTitle(w.windowID) != nil else { return false }
         if pins.pinned[w.windowID] == nil { pins.toggle(w, prefs) }
@@ -633,6 +723,7 @@ enum PinCheck {
       print("source can veto close", declined, "red closed only selected original", redOK)
       let ok =
         idleEdges && hoverEdges && darkEdges && resizedEdges && pinOK && chrome && resized
+        && contentRouted && contentKept && lightsOK && routedOverCover && typed
         && covered && raised && normal && redOK && yellowOK && zoomOK && configured && closed
         && exact && dragCovered && zoomCovered
         && restored && !mirror.panel.isVisible && single && live > 0

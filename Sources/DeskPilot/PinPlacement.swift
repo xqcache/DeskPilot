@@ -275,6 +275,10 @@ final class PinPlacement {
     } else {
       restore()
     }
+    raise(window, activate: activate)
+  }
+
+  func raise(_ window: AXUIElement, activate: Bool) {
     if activate {
       NSRunningApplication(processIdentifier: pid)?.activate(options: [])
       if Self.canSet(kAXMainAttribute, on: window) {
