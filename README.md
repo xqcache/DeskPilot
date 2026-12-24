@@ -288,6 +288,29 @@ DeskPilot 在本地解码遥控器音频并写入虚拟设备，不保存录音�
 
 如需独立虚拟麦克风，请在「高级设置 → 管理驱动」中选择本地镜像 `Optional` 下的 `DeskPilotMic.pkg`，或直接打开该安装包。系统安装器需要管理员授权，完成后重启 Mac。卸载时使用同目录的 `Uninstall-DeskPilotMic.pkg`，只移除 DeskPilot Mic。驱动包独立于应用，仅用于本机测试，未签署安装器证书或公证。
 
+### 验证 DeskPilot Mic
+
+驱动使用 48 kHz 双声道 Float32，回环延迟为 3072 帧（64 毫秒）。应用负责将遥控器的 16 kHz 单声道音频转换为设备格式。多应用同时读取时共享同一条时间线，最后一个客户端停止后清空缓冲区。
+
+- 在 Linux 或 macOS 上可独立验证缓冲、时钟、静音和多客户端启停。此测试不加载系统驱动。
+
+  ```sh
+  mkdir -p build
+  c++ -std=c++17 -O2 -pthread Drivers/DeskPilotMic/CheckLoopback.cpp -o build/check-mic-core
+  ./build/check-mic-core
+  ```
+
+- macOS 的 `check` 还会加载构建目录中的驱动，核对设备属性并测试回环。无需安装或授权麦克风。
+- 真机验证需先安装驱动并重启，在 DeskPilot 中明确选择 DeskPilot Mic，打开「语音诊断 → 测试麦克风」。执行以下命令后，在 10 秒内按住遥控器语音键说话。终端可能请求麦克风权限。
+
+  ```sh
+  cmake --preset debug
+  cmake --build --preset debug --target probeMic
+  ./build/debug/probe-mic
+  ```
+
+  应用音量条显示解码结果。探针只打开 DeskPilot Mic 的设备 UID，在内存中统计输入样本，不录音、不切换默认设备。请关闭向该设备播放音频的其他程序，避免干扰。探针检测到信号后，退出麦克风测试，再单独验证输入法识别和松键后的尾音。
+
 ## 本机构建
 
 需要 macOS 14 或更高版本、Swift 5.10 或更高版本以及 macOS SDK。主程序由 SwiftPM 编译，CMake 和 Ninja 负责构建、测试、安装和打包。使用预设需要 CMake 3.24 或更高版本和 Ninja，可用 `brew install cmake ninja` 安装。

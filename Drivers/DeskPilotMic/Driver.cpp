@@ -2,7 +2,7 @@
 // allocations on the I/O path.
 #include <CoreAudio/AudioServerPlugIn.h>
 #include <CoreFoundation/CFPlugInCOM.h>
-#include <algorithm>
+#include "Loopback.hpp"
 #include <atomic>
 #include <cmath>
 #include <cstring>
@@ -15,8 +15,9 @@ using Address = AudioObjectPropertyAddress;
 using Cycle = AudioServerPlugInIOCycleInfo;
 constexpr ID plugin = kAudioObjectPlugInObject, device = 2, input = 3,
              output = 4;
-constexpr UInt32 period = 512, delay = 3072, capacity = 16384;
-constexpr Float64 rate = 48000;
+using mic::delay;
+using mic::period;
+using mic::rate;
 constexpr AudioStreamBasicDescription format{rate,
                                              kAudioFormatLinearPCM,
                                              kAudioFormatFlagsNativeFloatPacked,
@@ -28,48 +29,26 @@ constexpr AudioStreamBasicDescription format{rate,
                                              0};
 constexpr OSStatus unknown = kAudioHardwareUnknownPropertyError,
                    bad = kAudioHardwareBadObjectError;
-std::atomic<UInt32> clients{0}, refs{1}, active[2]{{1}, {1}};
-std::atomic<UInt64> anchor{0}, epoch{0};
+std::atomic<UInt32> refs{1};
+mic::Loopback loopback;
 double ticks;
-struct Frame {
-  std::atomic<UInt64> stamp{UINT64_MAX}, stereo{0};
-};
-static_assert(std::atomic<UInt64>::is_always_lock_free);
-Frame ring[capacity];
 
 OSStatus start(Driver, ID id, UInt32) {
   if (id != device)
     return bad;
-  if (clients.fetch_add(1) == 0) {
-    for (auto &slot : ring)
-      slot.stamp.store(UINT64_MAX);
-    anchor.store(mach_absolute_time());
-    epoch.fetch_add(1);
-  }
+  loopback.start(mach_absolute_time);
   return noErr;
 }
 OSStatus stop(Driver, ID id, UInt32) {
   if (id != device)
     return bad;
-  UInt32 count = clients.load();
-  while (count && !clients.compare_exchange_weak(count, count - 1)) {
-  }
-  if (!count)
-    return kAudioHardwareIllegalOperationError;
-  if (count == 1)
-    for (auto &slot : ring)
-      slot.stereo.store(0);
-  return noErr;
+  return loopback.stop() ? noErr : kAudioHardwareIllegalOperationError;
 }
 OSStatus clockTime(Driver, ID id, UInt32, Float64 *sample, UInt64 *host,
                    UInt64 *seed) {
   if (id != device || !host || !sample || !seed)
     return bad;
-  auto origin = anchor.load();
-  auto elapsed = mach_absolute_time() - origin;
-  *sample = std::floor(elapsed / (ticks * period)) * period;
-  *host = origin + UInt64(*sample * ticks);
-  *seed = epoch.load();
+  loopback.timestamp(mach_absolute_time, ticks, *sample, *host, *seed);
   return noErr;
 }
 OSStatus supports(Driver, ID id, UInt32, UInt32 op, Boolean *yes,
@@ -88,38 +67,12 @@ OSStatus io(Driver, ID id, ID stream, UInt32, UInt32 op, UInt32 n,
             const Cycle *cycle, void *data, void *) {
   if (id != device || !cycle || !data)
     return bad;
-  auto *bytes = static_cast<uint8_t *>(data);
-  if (op == kAudioServerPlugInIOOperationWriteMix && stream == output) {
-    const auto from = static_cast<int64_t>(cycle->mOutputTime.mSampleTime);
-    for (UInt32 i = 0; i < n; ++i) {
-      const UInt64 t = from + i;
-      auto &slot = ring[t % capacity];
-      UInt64 pair = 0;
-      if (active[1].load())
-        std::memcpy(&pair, bytes + 8 * i, 8);
-      slot.stamp.store(UINT64_MAX);
-      slot.stereo.store(pair);
-      slot.stamp.store(t);
-    }
-  } else if (op == kAudioServerPlugInIOOperationReadInput && stream == input) {
-    const auto from =
-        static_cast<int64_t>(cycle->mInputTime.mSampleTime) - delay;
-    for (UInt32 i = 0; i < n; ++i) {
-      UInt64 pair = 0;
-      if (from + i >= 0 && active[0].load()) {
-        const UInt64 t = from + i;
-        auto &slot = ring[t % capacity];
-        if (slot.stamp.load() == t) {
-          pair = slot.stereo.load();
-          if (slot.stamp.load() != t)
-            pair = 0;
-        }
-      }
-      std::memcpy(bytes + 8 * i, &pair, 8);
-    }
-  } else
+  const bool write = op == kAudioServerPlugInIOOperationWriteMix && stream == output;
+  if (!write && !(op == kAudioServerPlugInIOOperationReadInput && stream == input))
     return kAudioHardwareUnsupportedOperationError;
-  return noErr;
+  const auto &time = write ? cycle->mOutputTime : cycle->mInputTime;
+  return loopback.transfer(write, time.mSampleTime, n, data)
+             ? noErr : kAudioHardwareIllegalOperationError;
 }
 
 // One selector table serves discovery, size queries and reads.
@@ -209,7 +162,7 @@ OSStatus read(ID id, const Address *a, UInt32 qn, const void *q,
     case kAudioDevicePropertyClockIsStable:
       return result.word(1);
     case kAudioDevicePropertyDeviceIsRunning:
-      return result.word(clients.load() > 0);
+      return result.word(loopback.running());
     case kAudioDevicePropertyDeviceCanBeDefaultDevice:
       return result.word(in);
     case kAudioDevicePropertyDeviceCanBeDefaultSystemDevice:
@@ -246,7 +199,7 @@ OSStatus read(ID id, const Address *a, UInt32 qn, const void *q,
   }
   switch (a->mSelector) {
   case kAudioStreamPropertyIsActive:
-    return result.word(active[id - input].load());
+    return result.word(loopback.active[id - input].load());
   case kAudioStreamPropertyDirection:
     return result.word(id == input);
   case kAudioStreamPropertyTerminalType:
@@ -299,7 +252,7 @@ OSStatus set(Driver d, ID id, pid_t pid, const Address *a, UInt32, const void *,
   if (n != sizeof(UInt32) || !data)
     return kAudioHardwareBadPropertySizeError;
   const UInt32 value = *static_cast<const UInt32 *>(data) != 0;
-  if (active[id - input].exchange(value) != value && hostRef &&
+  if (loopback.active[id - input].exchange(value) != value && hostRef &&
       hostRef->PropertiesChanged)
     hostRef->PropertiesChanged(hostRef, id, 1, a);
   return noErr;

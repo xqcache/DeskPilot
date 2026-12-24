@@ -174,8 +174,8 @@ final class VoiceSession {
     return audio.play(samples)
   }
   func end() {
-    guard active else { return }
-    drain(until: ProcessInfo.processInfo.systemUptime + 0.32)
+    guard active, let audio else { return }
+    drain(until: ProcessInfo.processInfo.systemUptime + audio.drainTimeout)
   }
   private func drain(until deadline: Double) {
     if ProcessInfo.processInfo.systemUptime >= deadline {

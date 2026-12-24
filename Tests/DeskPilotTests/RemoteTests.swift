@@ -330,6 +330,12 @@ final class RemoteTests: XCTestCase {
     XCTAssertFalse(edges.consume(96, down: true, repeated: true, now: 1.7))
   }
 
+  func testVoiceDrainCoversQueuedAudioAndStaysBounded() {
+    XCTAssertEqual(VoiceOutput.drainTimeout(samples: 0), 0.32, accuracy: 0.001)
+    XCTAssertEqual(VoiceOutput.drainTimeout(samples: 8000), 0.62, accuracy: 0.001)
+    XCTAssertEqual(VoiceOutput.drainTimeout(samples: 16000), 0.62, accuracy: 0.001)
+  }
+
   func testVoiceShortcutWaitsForSelectedInputSource() {
     let activation = VoiceActivation(target: "wetype", deadline: 1.35)
     XCTAssertEqual(activation.decision(current: "abc", now: 1.055), .wait)

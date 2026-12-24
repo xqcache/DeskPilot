@@ -35,14 +35,32 @@ int main(int argc, char **argv) {
   assert(!driver->GetPropertyData(d, 2, 0, &a, 0, nullptr, n, &n, &uid));
   assert(CFEqual(uid, CFSTR("local.xqliang.DeskPilot.Mic")));
   CFRelease(uid);
+  auto word = [&](AudioObjectID object, AudioObjectPropertySelector selector,
+                  AudioObjectPropertyScope scope) {
+    AudioObjectPropertyAddress addr{selector, scope, 0};
+    UInt32 value = 0, bytes = sizeof(value);
+    assert(!driver->GetPropertyData(d, object, 0, &addr, 0, nullptr, bytes,
+                                    &bytes, &value));
+    assert(bytes == sizeof(value));
+    return value;
+  };
+  const auto global = kAudioObjectPropertyScopeGlobal;
+  const auto input = kAudioObjectPropertyScopeInput;
+  const auto output = kAudioObjectPropertyScopeOutput;
+  assert(word(2, kAudioDevicePropertyStreams, input) == 3);
+  assert(word(2, kAudioDevicePropertyStreams, output) == 4);
+  assert(word(2, kAudioDevicePropertyDeviceCanBeDefaultDevice, output) == 0);
+  assert(word(2, kAudioDevicePropertyLatency, input) == 3072);
+  assert(word(2, kAudioDevicePropertyDeviceIsRunning, global) == 0);
   assert(!driver->StartIO(d, 2, 1));
   assert(!driver->StartIO(d, 2, 2));
   AudioServerPlugInIOCycleInfo cycle{};
+  UInt32 client = 2;
   auto transfer = [&](bool write, int offset, std::vector<float> &data) {
     cycle.mOutputTime.mSampleTime = offset;
     cycle.mInputTime.mSampleTime = offset + 3072;
     assert(
-        !driver->DoIOOperation(d, 2, write ? 4 : 3, 1,
+        !driver->DoIOOperation(d, 2, write ? 4 : 3, client,
                                write ? kAudioServerPlugInIOOperationWriteMix
                                      : kAudioServerPlugInIOOperationReadInput,
                                data.size() / 2, &cycle, data.data(), nullptr));
@@ -58,8 +76,28 @@ int main(int argc, char **argv) {
     assert(back == silence);
   }
   assert(!driver->StopIO(d, 2, 1));
+  assert(word(2, kAudioDevicePropertyDeviceIsRunning, global) == 1);
+  auto activate = [&](AudioObjectID stream, UInt32 enabled) {
+    AudioObjectPropertyAddress addr{kAudioStreamPropertyIsActive, global, 0};
+    assert(!driver->SetPropertyData(d, stream, 0, &addr, 0, nullptr,
+                                    sizeof(enabled), &enabled));
+    assert(word(stream, addr.mSelector, global) == enabled);
+  };
+  activate(3, 0);
+  transfer(false, 999 * 512, back);
+  assert(back == silence);
+  activate(3, 1);
+  transfer(false, 999 * 512, back);
+  assert(back == data);
+  activate(4, 0);
+  transfer(true, 1000 * 512, data);
+  activate(4, 1);
+  transfer(false, 1000 * 512, back);
+  assert(back == silence);
   assert(!driver->StopIO(d, 2, 2));
-  assert(!driver->StartIO(d, 2, 3));
+  assert(word(2, kAudioDevicePropertyDeviceIsRunning, global) == 0);
+  client = 3;
+  assert(!driver->StartIO(d, 2, client));
   transfer(false, 999 * 512, back);
   assert(back == silence);
   assert(!driver->StopIO(d, 2, 3));

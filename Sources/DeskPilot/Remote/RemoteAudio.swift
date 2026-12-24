@@ -171,6 +171,12 @@ final class VoiceOutput {
     return true
   }
   var drained: Bool { queued == 0 }
+  // At 16 kHz the queue can hold half a second. Bound the wait even if the
+  // device disappears before AVAudioPlayerNode delivers its last callback.
+  static func drainTimeout(samples: Int) -> TimeInterval {
+    max(0.32, Double(min(8000, max(0, samples))) / 16000 + 0.12)
+  }
+  var drainTimeout: TimeInterval { Self.drainTimeout(samples: queued) }
   func stop() {
     generation += 1
     player.stop()

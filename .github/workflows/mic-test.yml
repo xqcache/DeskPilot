@@ -1,0 +1,46 @@
+name: DeskPilot Mic macOS test
+on:
+  push:
+    branches: [ci/deskpilot-mic-101]
+permissions:
+  contents: read
+jobs:
+  mic:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    env:
+      SIGN_IDENTITY: "-"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Configure universal build
+        run: |
+          command -v ninja >/dev/null || brew install ninja
+          cmake --preset release
+      - name: Compile driver, probe and loopback tests
+        run: cmake --build --preset release --target testMic probeMic
+      - name: Verify Core Audio plug-in and loopback
+        run: ctest --preset release -V -R '^Mic(Core|Loopback)$' --no-tests=error
+      - name: Build and verify installer and uninstaller
+        run: |
+          cmake --build --preset release --target pkg
+          cd build/release
+          pkgutil --expand-full DeskPilotMic.pkg "$RUNNER_TEMP/expanded"
+          driver="$(find "$RUNNER_TEMP/expanded" -name DeskPilotMic.driver -type d)"
+          codesign --verify --strict --all-architectures "$driver"
+          lipo "$driver/Contents/MacOS/DeskPilotMic" -verify_arch arm64 x86_64
+          test "$(plutil -extract CFBundleShortVersionString raw "$driver/Contents/Info.plist")" = 1.0.1
+          shasum -a 256 DeskPilotMic.pkg Uninstall-DeskPilotMic.pkg > SHA256SUMS
+          cat SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DeskPilotMic-1.0.1-macOS-universal-test
+          path: |
+            build/release/DeskPilotMic.pkg
+            build/release/Uninstall-DeskPilotMic.pkg
+            build/release/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
+      - name: Compile app and run full checks
+        run: cmake --build --preset release --target check

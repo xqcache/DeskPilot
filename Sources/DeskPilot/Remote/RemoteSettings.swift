@@ -364,7 +364,7 @@ struct RemoteSettings: View {
             input = true
           }.buttonStyle(Pill(primary: true, small: true)).disabled(!p.typing)
         }.padding(.vertical, 13)
-        Text(remote.micTest ? "按住语音键观察音量。测试期间不发送输入法快捷键。" : "按住遥控器语音键，在测试框内确认识别结果。").foregroundStyle(
+        Text(remote.micTest ? "按住语音键查看解码音量。此处不验证应用采音，也不发送输入法快捷键。" : "按住遥控器语音键，在测试框内确认识别结果。").foregroundStyle(
           Color.quiet
         ).font(.callout)
         HStack {
@@ -452,9 +452,9 @@ struct RemoteSettings: View {
           if let version = installedVersion {
             Button("检查更新") {
               instruction =
-                version.compare("1.0.0", options: .numeric) == .orderedAscending
-                ? "已安装 v\(version)，可用本地安装包更新至 v1.0.0。"
-                : "已安装 v\(version)，无需更新。本次仅与随附版本 v1.0.0 比较。"
+                version.compare("1.0.1", options: .numeric) == .orderedAscending
+                ? "已安装 v\(version)，可用本地安装包更新至 v1.0.1。"
+                : "已安装 v\(version)，无需更新。本次仅与随附版本 v1.0.1 比较。"
             }
             Button("重新安装…") { package(false) }
           } else {
