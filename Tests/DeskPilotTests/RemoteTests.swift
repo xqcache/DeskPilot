@@ -284,6 +284,20 @@ final class RemoteTests: XCTestCase {
     XCTAssertNil(candidate([ours, ime], at: 12))
   }
 
+  func testLateRemoteKeyboardServiceAndReconnection() {
+    let filter = RemoteKeyFilter()
+    filter.updateSenders([10, 11])
+    XCTAssertFalse(filter.isRemoteSender(12))
+    filter.updateSenders([10, 11, 12])
+    XCTAssertTrue(filter.isRemoteSender(12))
+    XCTAssertFalse(filter.isRemoteSender(20))
+    filter.updateSenders([30, 31])
+    XCTAssertFalse(filter.isRemoteSender(12))
+    XCTAssertTrue(filter.isRemoteSender(31))
+    filter.stop()
+    XCTAssertFalse(filter.isRemoteSender(31))
+  }
+
   func testVoiceSenderFiltersFirstEventBeforeHIDAndPreservesPhysicalKeyboard() {
     for code: Int64 in [96, 34] {
       var edges = RemoteKeyEdges()

@@ -161,8 +161,14 @@ final class RemoteKeyFilter {
     if wasHeld != voiceHeld { restoreOrder() }
   }
 
-  func start(senders: Set<UInt64>) {
+  func updateSenders(_ senders: Set<UInt64>) {
     self.senders = senders
+  }
+
+  func isRemoteSender(_ id: UInt64) -> Bool { senders.contains(id) }
+
+  func start(senders: Set<UInt64>) {
+    updateSenders(senders)
     if notice == nil {
       var token: Int32 = 0
       if notify_register_dispatch(
@@ -245,7 +251,7 @@ final class RemoteKeyFilter {
     guard kind == .keyDown || kind == .keyUp else { return false }
     let code = event.getIntegerValueField(.keyboardEventKeycode)
     let remote =
-      (code == 96 || code == 34) ? RemoteVoiceSender.id(of: event).map(senders.contains) : nil
+      (code == 96 || code == 34) ? RemoteVoiceSender.id(of: event).map(isRemoteSender) : nil
     return edges.consume(
       code, down: kind == .keyDown,
       repeated: event.getIntegerValueField(.keyboardEventAutorepeat) != 0, now: now,

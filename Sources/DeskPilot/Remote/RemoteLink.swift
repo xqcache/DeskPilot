@@ -59,7 +59,56 @@ final class RemoteHID {
   var seized: Bool { devices.count == 1 && devices.keys.allSatisfy(exclusiveIDs.contains) }
 
   // The sender can be the HID device itself or its child keyboard event service.
-  // Resolve this once at attachment, never walk the registry in the event callback.
+  // Rebuild on service publication, never walk the registry in the key callback.
+  private var servicePort: IONotificationPortRef?
+  private var serviceIterator: io_iterator_t = 0
+
+  private func stopWatchingServices() {
+    if serviceIterator != 0 { IOObjectRelease(serviceIterator) }
+    serviceIterator = 0
+    if let servicePort { IONotificationPortDestroy(servicePort) }
+    servicePort = nil
+  }
+
+  private func watchServices() {
+    guard let port = IONotificationPortCreate(kIOMainPortDefault) else { return }
+    servicePort = port
+    let result = IOServiceAddMatchingNotification(
+      port, kIOFirstMatchNotification, IOServiceMatching("IOHIDEventService"),
+      { context, iterator in
+        guard let context else { return }
+        Unmanaged<RemoteHID>.fromOpaque(context).takeUnretainedValue().servicesChanged(iterator)
+      }, Unmanaged.passUnretained(self).toOpaque(), &serviceIterator)
+    guard result == KERN_SUCCESS,
+      let source = IONotificationPortGetRunLoopSource(port)?.takeUnretainedValue()
+    else {
+      stopWatchingServices()
+      return
+    }
+    CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+    servicesChanged(serviceIterator)
+  }
+
+  private func servicesChanged(_ iterator: io_iterator_t) {
+    guard iterator == serviceIterator, iterator != 0 else { return }
+    // Drain even unrelated services to re-arm the notification. Only the
+    // attached remote's subtree may contribute new sender IDs.
+    while true {
+      let entry = IOIteratorNext(iterator)
+      if entry == 0 { break }
+      IOObjectRelease(entry)
+    }
+    guard devices.count == 1, !seized, let id = devices.keys.first else { return }
+    let root = IOServiceGetMatchingService(kIOMainPortDefault, IORegistryEntryIDMatching(id))
+    guard root != 0 else { return }
+    defer { IOObjectRelease(root) }
+    let current = Self.senders(for: root, id: id)
+    if current != devices[id] {
+      devices[id] = current
+      filterKeys.updateSenders(current)
+    }
+  }
+
   private static func senders(for service: io_service_t, id: UInt64) -> Set<UInt64> {
     var ids: Set<UInt64> = [id]
     var iterator: io_iterator_t = 0
@@ -114,8 +163,10 @@ final class RemoteHID {
       if let value = RemoteDevice.normalizedModel(number) { modelRead(value) }
     }
     heldUsages = []
+    stopWatchingServices()
     if !seized, devices.count == 1, let senders = devices.values.first {
       filterKeys.start(senders: senders)
+      watchServices()
     } else {
       filterKeys.stop()
     }
@@ -184,6 +235,7 @@ final class RemoteHID {
     }
   }
   func close() {
+    stopWatchingServices()
     if let m = manager {
       IOHIDManagerUnscheduleFromRunLoop(m, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)
       IOHIDManagerClose(m, 0)
