@@ -1,15 +1,12 @@
-name: DeskPilot macOS
+name: DeskPilot v0.6.3 release fallback
 on:
-  workflow_dispatch:
   push:
-    branches: [main]
-    tags: ["v*"]
-  pull_request:
+    branches: [ci/release-063-intel]
 permissions:
   contents: read
 jobs:
   native:
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 20
     strategy:
       matrix:
@@ -21,6 +18,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          ref: 386859b9d403e7b6e15e63714a2f164a3c550575
       - name: Check tools
         run: |
           swift --version
@@ -59,15 +57,15 @@ jobs:
           codesign --verify --deep --strict "$app"
           test -z "$(find "$app" -iname '*.html' -print)"
       - name: Build and verify universal DMG
-        if: matrix.config == 'release' && github.ref_type == 'tag'
+        if: matrix.config == 'release'
         run: |
           version=$(plutil -extract CFBundleShortVersionString raw Resources/Info.plist)
-          test "$GITHUB_REF_NAME" = "v$version"
+          test "v0.6.3" = "v$version"
           cmake --build --preset release --target dmg
           cd build/release
           shasum -a 256 -c DeskPilot-*-macOS-universal.dmg.sha256
       - uses: actions/upload-artifact@v4
-        if: matrix.config == 'release' && github.ref_type == 'tag'
+        if: matrix.config == 'release'
         with:
           name: DeskPilot-DMG
           path: |
@@ -76,7 +74,7 @@ jobs:
           if-no-files-found: error
           compression-level: 0
   publish:
-    if: github.event_name == 'push' && github.ref_type == 'tag'
+    if: github.ref == 'refs/heads/ci/release-063-intel'
     needs: native
     runs-on: ubuntu-latest
     permissions:
@@ -106,6 +104,7 @@ jobs:
 
           此版本由 GitHub Actions 构建，采用临时签名，未通过 Apple 公证。macOS 可能阻止打开。附 SHA-256 校验文件。
           NOTES
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "DeskPilot $GITHUB_REF_NAME" --notes-file notes.md \
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v0.6.3" --jq .object.sha)" = 386859b9d403e7b6e15e63714a2f164a3c550575
+          gh release create "v0.6.3" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "DeskPilot v0.6.3" --notes-file notes.md \
             DeskPilot-*-macOS-universal.dmg DeskPilot-*-macOS-universal.dmg.sha256
