@@ -1,4 +1,4 @@
-# DeskPilot 0.6.2
+# DeskPilot 0.6.3
 
 DeskPilot 是一款原生 macOS 菜单栏工具，把全局快捷键、访达增强、鼠标增强、显示器控制、窗口置顶、小米遥控器和菜单栏监控放在同一个设置窗口里。功能模块和监控指标可以单独启用。
 
@@ -6,7 +6,7 @@ DeskPilot 是一款原生 macOS 菜单栏工具，把全局快捷键、访达增
 
 [鼠标增强](#鼠标增强) · [菜单栏增强](#菜单栏增强) · [用电统计](#用电统计) · [功能图解](#功能图解) · [遥控器与语音输入](#遥控器与语音输入) · [默认应用示例](#默认应用示例) · [本机构建](#本机构建) · [使用说明](#启动和切换) · [完整图库](#完整图库)
 
-[下载 v0.6.2 通用版 DMG 和校验文件](https://github.com/xqcache/DeskPilot/releases/tag/v0.6.2) · macOS 14 及以上，支持 Apple 芯片和 Intel。GitHub Actions 构建使用临时签名，未经 Apple 公证，系统可能阻止打开。
+[下载 v0.6.3 通用版 DMG 和校验文件](https://github.com/xqcache/DeskPilot/releases/tag/v0.6.3) · macOS 14 及以上，支持 Apple 芯片和 Intel。GitHub Actions 构建使用临时签名，未经 Apple 公证，系统可能阻止打开。
 
 ## 按使用场景查找功能
 
@@ -286,7 +286,7 @@ DeskPilot is an open-source macOS menu bar utility built with SwiftUI and AppKit
 
 DeskPilot 在本地解码遥控器音频并写入虚拟设备，不保存录音，也不修改系统默认输入输出。语音转文字由所选输入法处理。自动选择顺序为 `DeskPilot Mic`、`MiRemoteV 2ch`、`BlackHole 2ch`。手动选定的设备离线时停止输出。已有可用设备时可跳过驱动安装。
 
-如需独立虚拟麦克风，请在「高级设置 → 管理驱动」中选择本地镜像 `Optional` 下的 `DeskPilotMic.pkg`，或直接打开该安装包。系统安装器需要管理员授权，完成后重启 Mac。卸载时使用同目录的 `Uninstall-DeskPilotMic.pkg`，只移除 DeskPilot Mic。驱动包独立于应用，仅用于本机测试，未签署安装器证书或公证。
+如需安装 DeskPilot Mic 1.0.1，请在「高级设置 → 管理驱动」中选择本地镜像 `Optional` 下的 `DeskPilotMic.pkg`，或直接打开该安装包。系统安装器需要管理员授权，完成后重启 Mac。卸载时使用同目录的 `Uninstall-DeskPilotMic.pkg`，只移除 DeskPilot Mic。驱动包独立于应用，仅用于本机测试，未签署安装器证书或公证。
 
 ### 验证 DeskPilot Mic
 
@@ -370,7 +370,7 @@ cmake --build --preset release --target dmg
 
 该目标依次完成 Release 构建、功能独立性检查、Swift 单测、只读访达通信测试、虚拟麦克风回环测试和项目内安装，再从 `install/release/DeskPilot.app` 制作压缩镜像。镜像包含通用版 DeskPilot、指向「应用程序」的快捷方式以及可选驱动安装和卸载包。打包脚本会只读挂载镜像，核对主程序、访达扩展与 XPC 服务的签名、版本、架构和文件内容，然后弹出镜像。
 
-文件名来自实际版本、构建号和处理器架构，例如 `build/release/DeskPilot-0.6.2-24-macOS-universal.dmg`。同目录的 `.dmg.sha256` 可用以下命令校验。
+文件名来自实际版本、构建号和处理器架构，例如 `build/release/DeskPilot-0.6.3-25-macOS-universal.dmg`。同目录的 `.dmg.sha256` 可用以下命令校验。
 
 ```sh
 (cd build/release && shasum -a 256 -c DeskPilot-*.dmg.sha256)
