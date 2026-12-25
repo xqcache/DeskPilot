@@ -91,6 +91,8 @@ struct Reading: Equatable {
   let value: Double
   var capacity: Capacity?
   var hottest: Double?
+  var systemPercent: Double?
+  var coreGroups: [CoreGroup] = []
   static func temperature(_ data: [Double]) -> Self? {
     let values = data.filter { (10...125).contains($0) }
     guard let max = values.max() else { return nil }
@@ -118,6 +120,17 @@ enum MetricWidth: String, CaseIterable, Codable {
   }
 }
 
+enum BarStyle: String, Codable, CaseIterable {
+  case gauges, symbols, text
+  var title: String {
+    switch self {
+    case .gauges: return "彩色仪表"
+    case .symbols: return "单色图标"
+    case .text: return "文字"
+    }
+  }
+}
+
 struct BarPreferences: Codable, Equatable {
   var enabled = Set<Metric>()
   var batteryDevices: [BatteryDevice]?
@@ -131,11 +144,18 @@ struct BarPreferences: Codable, Equatable {
   // Legacy per-item widths are deliberately ignored. Missing values use
   // a stable default, including archives created before the global picker.
   private(set) var widthMode: MetricWidth? = nil
+  // A missing style keeps legacy archives and their per-row overrides intact.
+  var style: BarStyle?
+  var presentation: BarStyle {
+    get { style ?? .symbols }
+    set { style = newValue }
+  }
   var width: MetricWidth {
     get { widthMode ?? .comfortable }
     set { widthMode = newValue == .comfortable ? nil : newValue }
   }
   func usesIcon(_ key: Metric) -> Bool {
+    if presentation == .text { return false }
     if let explicit = labelOverrides?[key.rawValue] { return explicit }
     if key.network || key == .power || key == .cost { return true }
     return iconLabels ?? true
@@ -145,6 +165,7 @@ struct BarPreferences: Codable, Equatable {
     labelOverrides?[key.rawValue] = icon
   }
   mutating func resetDisplay() {
+    style = .gauges
     iconLabels = nil
     labelOverrides = nil
     width = .comfortable
@@ -219,7 +240,7 @@ struct History {
       let demo: [Metric: Reading] = [
         .upload: Reading(value: j == 30 ? 860 : max(30, 540 + s * 278 + t * 200)),
         .download: Reading(value: j == 30 ? 2400 : 2080 + s * 930 - t * 700),
-        .cpu: Reading(value: j == 30 ? 10 : 13 + s * 7 + t * 4),
+        .cpu: Reading(value: j == 30 ? 33 : 23 + s * 12 + t * 6, systemPercent: 9, coreGroups: [CoreGroup(name: "性能核心", count: 12, usage: 32), CoreGroup(name: "能效核心", count: 4, usage: 34)]),
         .gpu: Reading(value: j == 30 ? 20 : 21 - s * 12 + t * 5),
         .memory: Reading(value: a.percent, capacity: a),
         .disk: Reading(value: disk.percent, capacity: disk),

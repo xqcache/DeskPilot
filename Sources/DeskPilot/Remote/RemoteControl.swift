@@ -172,7 +172,7 @@ final class RemoteControl: ObservableObject {
     error = ""
     link.connect(d.id)
   }
-  func disconnect() { link.stop() }
+  func disconnect() { link.disconnect() }
   func forget(_ d: RemoteDevice) {
     if active?.id == d.id || (active == nil && saved.first == d) { disconnect() }
     saved.removeAll { $0.id == d.id }

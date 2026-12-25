@@ -4,6 +4,72 @@ import XCTest
 @testable import DeskPilot
 
 final class MetricTests: XCTestCase {
+  func testDashboardStyleKeepsExistingSamplingAndOverrides() throws {
+    let legacy = Data(#"{"enabled":["cpu","memory"],"split":false,"gigabytes":true,"interval":2}"#.utf8)
+    var prefs = try JSONDecoder().decode(BarPreferences.self, from: legacy)
+    XCTAssertEqual(prefs.presentation, .symbols)
+    prefs.setIcon(false, for: .memory)
+    prefs.devices = [BatteryDevice(id: "demo", name: "Mouse")]
+    let original = prefs
+    for style in BarStyle.allCases {
+      prefs.presentation = style
+      XCTAssertEqual(prefs.sampled, original.sampled)
+      XCTAssertEqual(prefs.groups, original.groups)
+      XCTAssertEqual(prefs.visibleDevices, original.visibleDevices)
+      XCTAssertEqual(prefs.usesIcon(.cpu), style != .text)
+      XCTAssertFalse(prefs.usesIcon(.memory))
+      let encoded = try JSONEncoder().encode(prefs)
+      XCTAssertEqual(try JSONDecoder().decode(BarPreferences.self, from: encoded), prefs)
+    }
+    prefs.resetDisplay()
+    XCTAssertEqual(prefs.presentation, .gauges)
+    XCTAssertTrue(prefs.usesIcon(.memory))
+    XCTAssertEqual(prefs.sampled, original.sampled)
+  }
+
+  func testDashboardImagesRenderInEveryStyle() async {
+    await MainActor.run {
+      _ = NSApplication.shared
+      var prefs = BarPreferences(style: .gauges)
+      prefs.enabled = Set(Metric.allCases)
+      for style in BarStyle.allCases {
+        prefs.presentation = style
+        for width in MetricWidth.allCases {
+          prefs.width = width
+          for group in prefs.groups {
+            let image = StatusController.image(group, history: .example, preferences: prefs)
+            XCTAssertEqual(image.isTemplate, style != .gauges)
+            XCTAssertNotNil(image.tiffRepresentation)
+            if width != .compact {
+              XCTAssertEqual(image.size, StatusController.image(group, history: History(), preferences: prefs).size)
+            }
+          }
+        }
+      }
+    }
+  }
+
+  func testRankedProcessesKeepSpacesAndIgnoreInvalidSamples() {
+    let rows = RankedProcess.parse("""
+        2  5.8 /Applications/Another App
+        3  112.3 /Applications/Test App.app/Contents/MacOS/Test App
+        4  nan ignored
+        5  0 idle
+        broken
+      """)
+    XCTAssertEqual(rows.map(\.id), [3, 2])
+    XCTAssertEqual(rows.map(\.name), ["Test App", "Another App"])
+    XCTAssertEqual(rows.first?.value, 112.3)
+    XCTAssertEqual(RankedProcess.parse((1...20).map { "\($0) \($0) app" }.joined(separator: "\n")).count, 10)
+  }
+
+  func testDashboardCPUComponentsUseSameTickWindow() {
+    let reading = SystemSampler.cpuReading([10, 20, 65, 5], [0, 0, 0, 0])
+    XCTAssertEqual(reading?.value, 35)
+    XCTAssertEqual(reading?.systemPercent, 20)
+    XCTAssertNil(SystemSampler.cpuReading([1, 2, 3, 4], [1, 2, 3, 4]))
+  }
+
   func testAllMetricsIndependentAndOutsidePause() {
     var p = BarPreferences()
     XCTAssertTrue(p.groups.isEmpty)

@@ -85,13 +85,18 @@ final class Model: ObservableObject {
   @Published var finderReceipt: FinderReceipt?
   @Published var message = ""
   @Published private(set) var suspended: Set<Page>?
+  private var resumeAwake = false
   func toggleAll() {
     if let suspended {
       self.suspended = nil
+      if resumeAwake { keepAwake = true }
+      resumeAwake = false
       for page in suspended { enabled(page).wrappedValue = true }
     } else {
       let active = Set(Page.modules.filter { enabled($0).wrappedValue })
-      guard !active.isEmpty else { return }
+      guard !active.isEmpty || keepAwake else { return }
+      resumeAwake = keepAwake
+      if keepAwake { keepAwake = false }
       suspended = active
       for page in active { enabled(page).wrappedValue = false }
     }
@@ -106,8 +111,22 @@ final class Model: ObservableObject {
   }
   @Published private(set) var tree = MenuTree()
   let statusController = StatusController()
+  // A user-initiated, session-only idle sleep assertion. Explicit Sleep still works.
+  private var idleToken: NSObjectProtocol?
+  @Published var keepAwake = false {
+    didSet {
+      guard keepAwake != oldValue, !smoke else { return }
+      if keepAwake {
+        idleToken = ProcessInfo.processInfo.beginActivity(
+          options: .idleSystemSleepDisabled, reason: "DeskPilot · 防止休眠")
+      } else if let token = idleToken {
+        ProcessInfo.processInfo.endActivity(token)
+        idleToken = nil
+      }
+    }
+  }
   var barPrefs: BarPreferences {
-    get { prefs.bar ?? BarPreferences() }
+    get { prefs.bar ?? BarPreferences(style: .gauges) }
     set { prefs.bar = newValue }
   }
   let remote = RemoteControl()
@@ -126,12 +145,13 @@ final class Model: ObservableObject {
   @Published var mouseTab = 0
   var show: (Page) -> Void = { _ in }
   var openQuick: () -> Void = {}
+  var openMetric: (NSStatusBarButton, [Metric]) -> Void = { _, _ in }
   var pickWindow: () -> Void = {}
   var target: TargetApp? { selected ?? front }
-  init(smoke: Bool) {
+  init(smoke: Bool, previewDirectory: URL? = nil) {
     self.smoke = smoke
     if smoke {
-      let url = URL(fileURLWithPath: CommandLine.arguments.last!).appending(path: "rules.json")
+      let url = (previewDirectory ?? URL(fileURLWithPath: CommandLine.arguments.last!)).appending(path: "rules.json")
       keys = Store(file: url, keys: InactiveKeys())
     } else {
       keys = Store()
@@ -305,7 +325,7 @@ private final class InactiveKeys: KeyRegistry {
   func retainOnly(_ keys: Set<Combo>) {}
   func releaseHeld() {}
 }
-@main final class Pilot: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSWindowDelegate {
+@main final class Pilot: NSObject, NSApplicationDelegate, NSWindowDelegate {
   static let delegate = Pilot()
   static func main() {
     let app = NSApplication.shared
@@ -314,7 +334,7 @@ private final class InactiveKeys: KeyRegistry {
     app.run()
   }
   var model: Model!
-  let pop = NSPopover()
+  let dashboard = QuickWindow()
   var status: NSStatusItem?
   var window: NSWindow?
   func applicationDidFinishLaunching(_ notification: Notification) {
@@ -389,10 +409,10 @@ private final class InactiveKeys: KeyRegistry {
     item.button?.target = self
     item.button?.action = #selector(statusClick(_:))
     item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
-    pop.behavior = .transient
-    pop.delegate = self
-    pop.contentViewController = NSHostingController(
-      rootView: Quick(model: model, pins: model.pins, monitors: model.monitors))
+    model.openMetric = { [weak self] button, group in
+      guard let self else { return }
+      self.dashboard.toggle(button, model: self.model, group: group)
+    }
     NotificationCenter.default.addObserver(
       self, selector: #selector(screens), name: NSApplication.didChangeScreenParametersNotification,
       object: nil)
@@ -407,6 +427,7 @@ private final class InactiveKeys: KeyRegistry {
   }
   private var screenLayout = [CGRect]()
   @objc func screens() {
+    dashboard.close()
     guard let model else { return }
     let changed = screenLayout != PinGeometry.displays
     screenLayout = PinGeometry.displays
@@ -427,7 +448,7 @@ private final class InactiveKeys: KeyRegistry {
       window?.makeKeyAndOrderFront(nil)
       return
     }
-    pop.close()
+    dashboard.close()
     model.permissionPanel.hide()
     let restore = window?.isVisible == true
     if restore { window?.orderOut(nil) }
@@ -460,7 +481,7 @@ private final class InactiveKeys: KeyRegistry {
       toggle()
       return
     }
-    pop.close()
+    dashboard.close()
     let anchor = NSPoint(
       x: button.bounds.minX, y: button.isFlipped ? button.bounds.maxY : button.bounds.minY)
     button.highlight(true)
@@ -526,14 +547,9 @@ private final class InactiveKeys: KeyRegistry {
       model.pins.picker.cancel()
       return
     }
-    if pop.isShown {
-      pop.performClose(nil)
-      return
-    }
     model.refresh()
-    if let button = status?.button {
-      pop.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-    }
+    model.statusController.close()
+    if let button = status?.button { dashboard.toggle(button, model: model, group: []) }
   }
   func makeWindow() -> NSWindow {
     let view = Root(model: model, store: model.keys, pins: model.pins, monitors: model.monitors)
@@ -575,7 +591,8 @@ private final class InactiveKeys: KeyRegistry {
     NSApp.mainMenu = bar
   }
   func show(_ page: Page) {
-    pop.performClose(nil)
+    model.statusController.close()
+    dashboard.dismiss()
     model.page = page
     if window == nil {
       installMenus()
@@ -600,6 +617,7 @@ private final class InactiveKeys: KeyRegistry {
   }
   func applicationWillTerminate(_ notification: Notification) {
     if model?.suspended != nil { model.toggleAll() }
+    model?.keepAwake = false
     model?.statusController.stop()
     model?.remote.stop()
     model?.remote.usage.flush()

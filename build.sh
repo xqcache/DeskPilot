@@ -57,6 +57,14 @@ fi
 swift build "${swift_args[@]}" --product DeskPilot
 bin="$(swift build "${swift_args[@]}" --show-bin-path)"
 cp "$bin/DeskPilot" "$app/Contents/MacOS/"
+# The Metal compiler is an optional Xcode component. Keep the native
+# transform fallback available on machines without this toolchain.
+if xcrun -sdk macosx metal --version >/dev/null 2>&1; then
+  xcrun -sdk macosx metal -mmacosx-version-min=14.0 -c Resources/Dashboard.metal -o "$stage/Dashboard.air"
+  xcrun -sdk macosx metallib "$stage/Dashboard.air" -o "$app/Contents/Resources/Dashboard.metallib"
+else
+  echo "Metal compiler unavailable, using native dashboard transitions" >&2
+fi
 cp Resources/Info.plist "$app/Contents/"
 cp Resources/DeskFinder.plist "$ext/Contents/Info.plist"
 cp Resources/Launcher.plist "$xpc/Contents/Info.plist"

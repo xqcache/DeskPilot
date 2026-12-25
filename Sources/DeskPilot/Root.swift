@@ -33,7 +33,6 @@ struct Root: View {
   @State var query = ""
   @State var previous = [Page]()
   @State var next = [Page]()
-  @State var quick = false
   @State var finderTab = 0
   private var editingDefaults: Bool { page == .finder && finderTab == 1 }
   var page: Page { model.page }
@@ -80,7 +79,6 @@ struct Root: View {
     }.font(.system(size: 14)).foregroundStyle(Color.textInk).tint(Color.action)
       .frame(minWidth: 970, minHeight: 600).ignoresSafeArea()
       .onChange(of: page) { _, page in
-        quick = false
         if page == .privacy || page == .finder { model.refreshFinder() }
       }
   }
@@ -116,12 +114,8 @@ struct Root: View {
         .accessibilityLabel(scheme == .dark ? "切换到浅色外观" : "切换到深色外观")
         .help(scheme == .dark ? "切换到浅色外观" : "切换到深色外观")
       Button("快捷面板", systemImage: "switch.2") {
-        model.refresh()
-        quick.toggle()
+        model.openQuick()
       }.buttonStyle(Pill(small: true))
-        .popover(isPresented: $quick) {
-          Quick(model: model, pins: pins, monitors: monitors, dismissQuick: { quick = false })
-        }
     }.buttonStyle(.plain).foregroundStyle(Color.quiet).padding(.horizontal, 34).frame(height: 57)
   }
   func go(_ p: Page) {

@@ -27,6 +27,13 @@ jobs:
           cmake --version
           command -v ninja >/dev/null || brew install ninja
           ninja --version
+      - name: Ensure Metal is available for dashboard animations
+        if: matrix.config == 'release'
+        run: |
+          if ! xcrun -sdk macosx metal --version >/dev/null 2>&1; then
+            xcodebuild -downloadComponent MetalToolchain
+          fi
+          xcrun -sdk macosx metal --version
       - name: Build and test
         run: |
           cmake --preset "$CONFIG"
@@ -38,6 +45,7 @@ jobs:
         if: matrix.config == 'release'
         run: |
           app="install/$CONFIG/DeskPilot.app"
+          test -s "$app/Contents/Resources/Dashboard.metallib"
           preview="$PWD/build/$CONFIG/preview"
           mkdir -p "$preview"
           "$app/Contents/MacOS/DeskPilot" --render "$preview"
@@ -95,9 +103,9 @@ jobs:
 
           ### 本次修复与改进
 
-          - 修复小米遥控器在兼容模式下重新连接时，按语音键可能误输入 I 或触发 F5 的问题。普通键盘的同名按键仍可使用。
-          - DeskPilot Mic 更新至 1.0.1，改善多个应用同时使用、静音和重新启动时的音频回环处理。
-          - 松开语音键后，根据剩余音频时长等待播放完成，减少最后几个字被截断的情况。
+          - 菜单栏新增彩色仪表、单色图标和文字显示。快捷面板可查看 CPU、GPU、内存和磁盘，即使没有把对应指标固定到菜单栏。
+          - 点击仪表查看最近 60 秒趋势。CPU 和内存详情可查看高占用进程。玻璃面板从菜单栏展开，切换指标时整页滑动，关闭时两张卡片同时收起。
+          - 开启自动重连后，DeskPilot 会持续等待上次使用的小米遥控器唤醒。手动断开后，本次运行期间暂停自动重连，直到手动连接或重新开启自动重连。
 
           ### 安装
 

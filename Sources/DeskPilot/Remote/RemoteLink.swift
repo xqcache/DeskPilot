@@ -249,6 +249,16 @@ final class RemoteHID {
   deinit { close() }
 }
 
+struct RemoteReconnect {
+  var enabled = false
+  var preferred: UUID?
+  var paused = false
+
+  var target: UUID? { enabled && !paused ? preferred : nil }
+
+  func waitsForWake(_ id: UUID) -> Bool { target == id }
+}
+
 final class RemoteLink: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
   private static func channel(_ digit: String) -> CBUUID {
     CBUUID(string: "AB5E000" + digit + "-5A21-4F05-BC7D-AF01F617B664")
@@ -266,7 +276,9 @@ final class RemoteLink: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate
   private var channels = [CBUUID: CBCharacteristic]()
   private var requested = false
   private var wanted: UUID?
-  private var auto = false, browsing = false
+  private var reconnectPolicy = RemoteReconnect()
+  private var auto: Bool { reconnectPolicy.enabled }
+  private var browsing = false, waitingForWake = false
   private var retries = 0
   private var timeout: DispatchWorkItem?, retry: DispatchWorkItem?, scanEnd: DispatchWorkItem?
   var status: (String) -> Void = { _ in }
@@ -279,8 +291,9 @@ final class RemoteLink: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate
   var scanning: (Bool) -> Void = { _ in }
   var decoder = RemoteStream()
   func start(preferred: UUID?, reconnect: Bool) {
-    auto = reconnect
-    wanted = reconnect ? preferred : nil
+    reconnectPolicy.enabled = reconnect
+    reconnectPolicy.preferred = preferred
+    if current == nil { wanted = reconnectPolicy.target }
     if central == nil {
       central = CBCentralManager(
         delegate: self, queue: .main, options: [CBCentralManagerOptionShowPowerAlertKey: false])
@@ -289,8 +302,10 @@ final class RemoteLink: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate
     }
   }
   func updateAuto(_ on: Bool) {
-    auto = on
+    if on && !auto { reconnectPolicy.paused = false }
+    reconnectPolicy.enabled = on
     if !on {
+      if waitingForWake { stop(); return }
       retry?.cancel()
       if current == nil { wanted = nil }
     }
@@ -318,7 +333,8 @@ final class RemoteLink: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate
     guard let central, central.state == .poweredOn else { return }
     if browsing { scan() }
     guard let id = wanted, current == nil else { return }
-    if let known = central.retrievePeripherals(withIdentifiers: [id]).first {
+    if let known = central.retrieveConnectedPeripherals(withServices: [service]).first(where: { $0.identifier == id })
+      ?? central.retrievePeripherals(withIdentifiers: [id]).first {
       pool[id] = known
       connect(id)
     } else {
@@ -372,7 +388,12 @@ final class RemoteLink: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate
     guard central === self.central, browsing else { return }
     found(peripheral)
   }
+  func disconnect() {
+    reconnectPolicy.paused = true
+    stop()
+  }
   func connect(_ id: UUID) {
+    reconnectPolicy.paused = false
     guard let central, central.state == .poweredOn else {
       if central?.state == .unknown || central?.state == .resetting {
         wanted = id
@@ -393,13 +414,25 @@ final class RemoteLink: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate
     }
     current = device
     device.delegate = self
-    status("正在连接…")
-    let item = DispatchWorkItem { [weak self] in self?.recover("连接超时，请唤醒遥控器并检查设备占用") }
-    timeout = item
-    DispatchQueue.main.asyncAfter(deadline: .now() + 12, execute: item)
+    // A pending CoreBluetooth connection delivers didConnect on wake.
+    // Cancelling it on a timer leaves gaps while the remote is asleep.
+    waitingForWake = reconnectPolicy.waitsForWake(id)
+    if waitingForWake {
+      status("等待遥控器唤醒，按任意键自动连接")
+    } else {
+      status("正在连接…")
+      armTimeout("连接超时，请唤醒遥控器并检查设备占用")
+    }
     central.connect(device, options: nil)
   }
+  private func armTimeout(_ reason: String) {
+    timeout?.cancel()
+    let item = DispatchWorkItem { [weak self] in self?.recover(reason) }
+    timeout = item
+    DispatchQueue.main.asyncAfter(deadline: .now() + 12, execute: item)
+  }
   private func clear() {
+    waitingForWake = false
     timeout?.cancel()
     if let old = current {
       lost()
@@ -441,6 +474,8 @@ final class RemoteLink: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate
   }
   func centralManager(_ c: CBCentralManager, didConnect p: CBPeripheral) {
     guard c === central, p === current else { return }
+    waitingForWake = false
+    armTimeout("语音服务响应超时，请检查设备占用")
     status("正在检查语音服务…")
     p.discoverServices([service, battery, deviceInfo])
   }
@@ -449,7 +484,14 @@ final class RemoteLink: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate
   }
   func centralManager(_ c: CBCentralManager, didDisconnectPeripheral p: CBPeripheral, error: Error?)
   {
-    if c === central, p === current && p.state == .disconnected { recover("遥控器已断开") }
+    guard c === central, p === current, p.state == .disconnected else { return }
+    if decoder.frameBytes > 0 && reconnectPolicy.waitsForWake(p.identifier) {
+      // Re-arm immediately after a live session. Failed handshakes still back off.
+      clear()
+      resume()
+    } else {
+      recover("遥控器已断开")
+    }
   }
   func peripheral(_ p: CBPeripheral, didDiscoverServices error: Error?) {
     guard p === current else { return }
@@ -536,6 +578,7 @@ final class RemoteLink: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate
       }
       timeout?.cancel()
       retries = 0
+      reconnectPolicy.preferred = p.identifier
       status("已连接")
       connected(
         RemoteDevice(id: p.identifier, name: p.name ?? "小米蓝牙语音遥控器", modelNumber: modelNumber))

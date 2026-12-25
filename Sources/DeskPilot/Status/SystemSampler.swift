@@ -15,6 +15,7 @@ final class SystemSampler {
   }
   private var previousTraffic: [UInt32: Traffic]?
   private var lastTime = 0.0
+  private var coreGroups = CoreGroups()
   private var previousCPU: [UInt32]?
   private var sensors: SMCReader?
   private var triedSensors = false
@@ -57,13 +58,17 @@ final class SystemSampler {
     return totals
   }
   static func utilization(_ current: [UInt32], _ prior: [UInt32]) -> Double? {
+    cpuReading(current, prior)?.value
+  }
+  static func cpuReading(_ current: [UInt32], _ prior: [UInt32]) -> Reading? {
     guard current.count == 4, prior.count == 4 else { return nil }
     let d = zip(current, prior).map { Double($0 &- $1) }
     let total = d.reduce(0, +)
     guard total > 0 else { return nil }
-    return 100 * (total - d[Int(CPU_STATE_IDLE)]) / total
+    return Reading(value: 100 * (total - d[Int(CPU_STATE_IDLE)]) / total,
+                   systemPercent: 100 * d[Int(CPU_STATE_SYSTEM)] / total)
   }
-  private func cpu() -> Double? {
+  private func cpu() -> Reading? {
     var info = host_cpu_load_info()
     var count = mach_msg_type_number_t(MemoryLayout.size(ofValue: info) / 4)
     let host = mach_host_self()
@@ -77,7 +82,7 @@ final class SystemSampler {
     let a = info.cpu_ticks
     let ticks = [a.0, a.1, a.2, a.3]
     defer { previousCPU = ticks }
-    return previousCPU.flatMap { Self.utilization(ticks, $0) }
+    return previousCPU.flatMap { Self.cpuReading(ticks, $0) }
   }
   private func memory() -> Capacity? {
     let host = mach_host_self()
@@ -135,8 +140,11 @@ final class SystemSampler {
   func sample(_ enabled: Set<Metric>, at time: Double) -> [Metric: Reading] {
     var readings = [Metric: Reading]()
     if enabled.contains(.cpu) {
-      if let value = cpu() { readings[.cpu] = Reading(value: value) }
+      readings[.cpu] = cpu()
+      let groups = coreGroups.sample()
+      readings[.cpu]?.coreGroups = groups
     } else {
+      coreGroups = CoreGroups()
       previousCPU = nil
     }
     if enabled.contains(.gpu), let value = gpu() { readings[.gpu] = Reading(value: value) }

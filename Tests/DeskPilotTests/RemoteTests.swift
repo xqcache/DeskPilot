@@ -5,6 +5,28 @@ import XCTest
 @testable import DeskPilot
 
 final class RemoteTests: XCTestCase {
+  func testWaitForWakeOnlyForLastSuccessfulRemote() {
+    let id = UUID()
+    var policy = RemoteReconnect(enabled: true)
+    XCTAssertNil(policy.target)
+    policy.preferred = id
+    XCTAssertTrue(policy.waitsForWake(id))
+    XCTAssertFalse(policy.waitsForWake(UUID()))
+    policy.enabled = false
+    XCTAssertFalse(policy.waitsForWake(id))
+  }
+
+  func testManualDisconnectSurvivesWake() {
+    let id = UUID()
+    var policy = RemoteReconnect(enabled: true, preferred: id)
+    policy.paused = true
+    policy.preferred = id
+    XCTAssertNil(policy.target)
+    XCTAssertFalse(policy.waitsForWake(id))
+    policy.paused = false
+    XCTAssertEqual(policy.target, id)
+  }
+
   func testOnlyKnownNamesAndXiaomiKeyboardReports() {
     for n in ["MI RC", "Xiaomi Bluetooth Remote 2", "Xiaomi Bluetooth Remote 2 Pro", "小米蓝牙语音遥控器"] {
       XCTAssertTrue(RemoteDevice.matches(n))

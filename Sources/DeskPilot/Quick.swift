@@ -1,3 +1,4 @@
+import IOKit
 import ScreenCaptureKit
 import SwiftUI
 
@@ -8,7 +9,7 @@ private struct QuickCard<Content: View>: View {
       .padding(.horizontal, 14).padding(.vertical, 10)
       .frame(maxWidth: .infinity, alignment: .leading)
       .background(
-        Color.paper,
+        Color.primary.opacity(0.045),
         in: RoundedRectangle(cornerRadius: 16, style: .continuous)
       )
       .overlay(RoundedRectangle(cornerRadius: 16).stroke(.primary.opacity(0.075)))
@@ -29,13 +30,117 @@ private struct QuietButton: ButtonStyle {
   }
 }
 
+// Drive the actual layout height each frame so AppKit keeps the top edge fixed.
+private struct PageHeight: AnimatableModifier {
+  var height: CGFloat
+  var animatableData: CGFloat {
+    get { height }
+    set { height = newValue }
+  }
+  func body(content: Content) -> some View {
+    content.frame(height: height > 0 ? height : nil, alignment: .top)
+  }
+}
+
+enum MetricStrip {
+  static let width: CGFloat = 355
+
+  // Both pages move as a single strip. Each page already has 15 pt
+  // horizontal padding, leaving a 30 pt gutter between their contents.
+  static func offset(direction: CGFloat, progress: CGFloat) -> CGFloat {
+    -width * (direction > 0 ? progress : 1 - progress)
+  }
+}
+
+private struct MetricPages: View {
+  @ObservedObject var feed: StatusController
+  let group: [Metric]
+  let previous: [Metric]
+  let pageID: Int
+  let interval: Int
+  let live: Bool
+  let close: () -> Void
+  let open: () -> Void
+  @Environment(\.accessibilityReduceMotion) private var reduced
+  @State private var started: Int?
+  @State private var finished: Int?
+
+  private func page(_ keys: [Metric]) -> some View {
+    MetricPopover(feed: feed, group: keys, interval: interval, liveProcesses: live, close: close, open: open)
+  }
+
+  var body: some View {
+    let direction = DashboardSelection.direction(from: previous, to: group)
+    let switching = !reduced && direction != 0 && finished != pageID
+    let progress: CGFloat = started == pageID ? 1 : 0
+    let pages = switching ? (direction > 0 ? [previous, group] : [group, previous]) : [group]
+    HStack(alignment: .top, spacing: 0) {
+      ForEach(pages, id: \.self) { keys in
+        let current = keys == group
+        page(keys).fixedSize()
+          .frame(width: MetricStrip.width, height: current ? nil : 0, alignment: .top)
+          .allowsHitTesting(current).accessibilityHidden(!current)
+      }
+    }
+    .fixedSize()
+    .offset(x: switching ? MetricStrip.offset(direction: direction, progress: progress) : 0)
+    .frame(width: MetricStrip.width, alignment: .leading)
+    .task(id: pageID) {
+      guard switching else { return }
+      withAnimation(DashboardSelection.slide, completionCriteria: .removed) {
+        started = pageID
+      } completion: {
+        if started == pageID { finished = pageID }
+      }
+    }
+  }
+}
+
 struct Quick: View {
   @ObservedObject var model: Model
   @ObservedObject var pins: Pins
   @ObservedObject var monitors: Monitors
-  var dismissQuick: () -> Void = {}
+  let dismissQuick: () -> Void
   @State private var displayID: UInt32?
   @State private var showMouse = false
+  @ObservedObject private var selection: DashboardSelection
+  private var selected: [Metric] {
+    get { selection.group }
+    nonmutating set { selection.select(newValue) }
+  }
+
+  init(model: Model, pins: Pins, monitors: Monitors, dismissQuick: @escaping () -> Void = {},
+       selected: [Metric] = [], available: CGSize = CGSize(width: 900, height: 760), selection: DashboardSelection? = nil,
+       entranceX: CGFloat = 194) {
+    self.entranceX = entranceX
+    self.available = available
+    self.model = model
+    self.pins = pins
+    self.monitors = monitors
+    self.dismissQuick = dismissQuick
+    self.selection = selection ?? DashboardSelection(selected)
+    _initialSelection = State(initialValue: !(selection?.group ?? selected).isEmpty)
+  }
+
+  private let available: CGSize
+  private let entranceX: CGFloat
+  @State private var rowPositions: [Metric: CGFloat] = [:]
+  @State private var initialSelection: Bool
+  @State private var detailHeight: CGFloat = 0
+  // Reserve space for the tallest collapsed gauge before the first switch.
+  // Keep the menu anchored even when the next page is much taller.
+  private var gaugeHeight: CGFloat {
+    guard let key = selected.first, DashboardSelection.gauges.contains(key) else { return 0 }
+    return min(available.height, 720)
+  }
+  @Environment(\.accessibilityReduceMotion) private var reduced
+
+  private var detailOrigin: CGPoint {
+    CGPoint(x: 355, y: selected.compactMap { rowPositions[$0] }.first ?? 98)
+  }
+
+  @AppStorage("dashboard.dark") private var dark = true
+  @State private var extras = false
   private var app: TargetApp? { model.target }
   private var display: Monitors.Display? {
     monitors.list.first { $0.id == displayID } ?? monitors.list.first
@@ -53,11 +158,98 @@ struct Quick: View {
   }
 
   var body: some View {
-    VStack(spacing: 12) {
+    let narrow = available.width < 753
+    HStack(alignment: .top, spacing: 10) {
+      if !selected.isEmpty {
+        GlassColumn(width: MetricStrip.width, limit: available.height) {
+          MetricPages(feed: model.statusController, group: selected, previous: selection.previous, pageID: selection.pageID,
+            interval: model.barPrefs.interval, live: !model.smoke, close: { selected = [] }) {
+              model.show(selected.first == .power || selected.first == .cost ? .energy : .status)
+            }
+            .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { height in
+              let animate = !reduced && detailHeight > 0 &&
+                DashboardSelection.direction(from: selection.previous, to: selected) != 0
+              guard height > 0, height != detailHeight else { return }
+              withAnimation(animate ? DashboardSelection.slide : nil) {
+                detailHeight = height
+              }
+            }
+            .modifier(PageHeight(height: detailHeight))
+            .clipped()
+        }
+        .modifier(DashboardEntrance(origin: narrow ? CGPoint(x: 355, y: 98) : detailOrigin, closing: selection.closing != nil,
+          detail: true, staged: initialSelection && !narrow))
+        .frame(minHeight: gaugeHeight, alignment: .top)
+        .zIndex(1)
+      }
+      if selected.isEmpty || !narrow {
+        GlassColumn(width: 388, limit: available.height) { controls }
+          .coordinateSpace(name: "dashboardControls")
+          .modifier(DashboardEntrance(origin: CGPoint(x: entranceX, y: 0), closing: selection.closing == .main))
+      }
+    }
+    .onPreferenceChange(MetricRowPositions.self) { rowPositions = $0 }
+    .onChange(of: selected) {
+      initialSelection = false
+      if selected.isEmpty { detailHeight = 0 }
+    }
+    .font(.system(size: 13)).foregroundStyle(.primary).tint(.blue)
+    .environment(\.colorScheme, dark ? .dark : .light)
+    .onChange(of: model.barPrefs.sampled) { _, enabled in
+      if !enabled.union(StatusController.gauges).isSuperset(of: selected) { selected = [] }
+    }
+  }
+
+  private var controls: some View {
+    VStack(spacing: 13) {
       header
       if showMouse {
         MouseQuick(model: model, devices: model.wheel.devices, back: { showMouse = false })
       } else {
+        QuickMetrics(model: model, feed: model.statusController, selected: Binding(get: { selected }, set: { selected = $0 }))
+        Divider()
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) {
+          ForEach([Page.mouse, .pin, .remote]) { page in
+            tile(page.rawValue, page.symbol, model.enabled(page))
+              .contextMenu { Button("打开" + page.rawValue + "设置") { model.show(page) } }
+          }
+          tile("防止休眠", "cup.and.saucer.fill", $model.keepAwake)
+            .disabled(model.suspended != nil)
+            .help("阻止系统自动休眠，关闭此开关或退出 DeskPilot 时结束")
+          tile("滚轮缩放", "plus.magnifyingglass", $model.prefs.zoom).disabled(!model.prefs.mouse)
+          ForEach([Page.finder, .keys]) { page in
+            tile(page.rawValue, page.symbol, model.enabled(page))
+              .contextMenu { Button("打开" + page.rawValue + "设置") { model.show(page) } }
+          }
+          tile("深色模式", "circle.lefthalf.filled", $dark)
+        }
+        Divider()
+        QuickBatteries(monitor: model.statusController.batteries, devices: model.barPrefs.visibleDevices,
+                       configure: { model.show(.status) })
+        if model.prefs.display, let display {
+          Divider()
+          monitor(display)
+        }
+        Divider()
+        HStack {
+          Button { model.show(.status) } label: {
+            Label("菜单栏设置", systemImage: "slider.horizontal.3")
+          }
+          Spacer()
+          if hasWarning { Circle().fill(.orange).frame(width: 6, height: 6) }
+          Button { extras.toggle() } label: {
+            Label("更多控制", systemImage: extras ? "chevron.up" : "chevron.down")
+          }
+        }.buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(.secondary)
+        if extras { additionalControls }
+      }
+    }
+    .font(.system(size: 13)).toggleStyle(PilotSwitch(small: true))
+    .padding(15).frame(width: 388).fixedSize(horizontal: false, vertical: true)
+  }
+
+  private var additionalControls: some View {
+    VStack(spacing: 10) {
         QuickCard {
           targetMenu
           Divider().padding(.vertical, 6)
@@ -75,12 +267,12 @@ struct Quick: View {
               horizontal: false, vertical: true)
           }
         }
-        if model.prefs.display, let display { monitor(display) }
         if model.remotePrefs.enabled {
           QuickCard { RemoteQuick(model: model, remote: model.remote) }
         }
         HStack {
-          Text("全局开关").font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
+          Toggle("显示器控制", isOn: model.enabled(.display)).font(.system(size: 12))
+            .contextMenu { Button("打开显示器设置") { model.show(.display) } }
           Spacer()
           Button {
             model.toggleAll()
@@ -93,22 +285,6 @@ struct Quick: View {
             .padding(.horizontal, 5).padding(.vertical, 3)
           }.buttonStyle(QuietButton())
         }.padding(.leading, 5)
-        QuickCard {
-          Grid(horizontalSpacing: 19, verticalSpacing: 6) {
-            GridRow {
-              module(.keys)
-              module(.finder)
-            }
-            GridRow {
-              module(.mouse)
-              module(.remote)
-            }
-            GridRow {
-              module(.display)
-              module(.pin)
-            }
-          }
-        }
         HStack {
           Button {
             model.show(.privacy)
@@ -127,29 +303,35 @@ struct Quick: View {
           }.help("退出 DeskPilot")
         }.buttonStyle(QuietButton()).font(.system(size: 12, weight: .medium)).foregroundStyle(
           .secondary)
-      }
     }
-    .font(.system(size: 13)).toggleStyle(PilotSwitch(small: true)).foregroundStyle(Color.textInk)
-    .tint(Color.action)
-    .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 12)
-    .frame(width: 394).fixedSize(horizontal: false, vertical: true)
-    .background(Color.canvas)
   }
 
   private var header: some View {
-    HStack(spacing: 8) {
-      AppMark(size: 34)
-      Text("DeskPilot").font(.system(size: 17, weight: .bold, design: .rounded))
+    HStack(spacing: 9) {
+      Button { model.show(.home) } label: {
+        HStack {
+          AppMark(size: 25)
+          Text("DeskPilot").font(.system(size: 16, weight: .bold, design: .rounded))
+        }
+      }.help("打开设置")
       Spacer()
-      Button {
-        model.show(.home)
-      } label: {
-        Image(systemName: "gearshape").font(.system(size: 16, weight: .medium))
-          .frame(width: 30, height: 30)
-      }.buttonStyle(QuietButton()).focusEffectDisabled().foregroundStyle(.secondary)
-        .help("打开设置").accessibilityLabel("打开设置")
-    }.padding(.horizontal, 4).padding(.bottom, 1)
+      Text(Self.machine).font(.system(size: 12)).foregroundStyle(.secondary)
+      Button { model.show(.status) } label: {
+        Image(systemName: "slider.horizontal.3").frame(width: 26, height: 26)
+      }.help("菜单栏设置")
+    }.buttonStyle(QuietButton())
   }
+
+  private static let machine: String = {
+    let entry = IORegistryEntryFromPath(kIOMainPortDefault, "IODeviceTree:/product")
+    guard entry != 0 else { return "Mac" }
+    defer { IOObjectRelease(entry) }
+    guard let data = IORegistryEntryCreateCFProperty(entry, "product-name" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? Data,
+      let name = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .controlCharacters),
+      !name.isEmpty else { return "Mac" }
+    return name.components(separatedBy: " (").first ?? name
+  }()
+
   private var targetMenu: some View {
     HStack(spacing: 9) {
       if let app, let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: app.id) {
@@ -197,7 +379,7 @@ struct Quick: View {
       if model.selected == nil {
         Text("跟随前台").font(.system(size: 12)).foregroundStyle(Color.quiet)
       } else {
-        Button("跟随前台") { model.selected = nil }.font(.callout).buttonStyle(.link)
+        Button("跟随前台") { model.selected = nil }.font(.callout).buttonStyle(.plain).foregroundStyle(.tint)
       }
     }.padding(.vertical, 2)
   }
@@ -220,7 +402,7 @@ struct Quick: View {
   private var pinRow: some View {
     row(.pin, "窗口置顶") {
       if !model.prefs.pin {
-        Button("前往设置") { model.show(.pin) }.buttonStyle(.link).font(.callout)
+        Button("前往设置") { model.show(.pin) }.buttonStyle(.plain).foregroundStyle(.tint).font(.callout)
       } else if !model.screen {
         Button {
           model.show(.privacy)
@@ -272,13 +454,9 @@ struct Quick: View {
     }
   }
   private func monitor(_ d: Monitors.Display) -> some View {
-    QuickCard {
-      HStack(spacing: 7) {
-        PageIcon(page: .display, size: 24)
-        Text(d.name).font(.system(size: 13, weight: .semibold)).lineLimit(1).truncationMode(.middle)
-        Spacer()
-        if monitors.probing { ProgressView().controlSize(.mini) }
-        Text(d.software ? "软件调光" : "DDC/CI").font(.system(size: 11)).foregroundStyle(.secondary)
+    VStack(spacing: 7) {
+      HStack(spacing: 4) {
+        level(d, false)
         Menu {
           if monitors.list.count > 1 {
             ForEach(monitors.list) { item in Button(item.name) { displayID = item.id } }
@@ -298,8 +476,7 @@ struct Quick: View {
         }
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().help(
           "切换显示器和调光方式")
-      }.frame(height: 30)
-      level(d, false)
+      }.frame(height: 26)
       if d.maxVolume > 0 && model.prefs.panelVolume { level(d, true) }
       if !monitors.message.isEmpty {
         Text(monitors.message).font(.caption).foregroundStyle(.secondary)
@@ -317,29 +494,61 @@ struct Quick: View {
             width: 20)
         }.buttonStyle(.plain).help("切换静音")
       } else {
-        Image(systemName: "sun.max.fill").foregroundStyle(.orange).frame(width: 20)
+        Image(systemName: "sun.max").frame(width: 20)
       }
-      Slider(
-        value: Binding(get: { value }, set: { monitors.set(d.id, $0, volume: sound) }),
-        in: (d.software && !sound ? 15.0 : 0.0)...100
-      )
+      Text(d.name).font(.system(size: 12)).lineLimit(1).truncationMode(.middle)
+        .frame(width: 80, alignment: .leading)
+      DashboardSlider(value: Binding(get: { value }, set: { monitors.set(d.id, $0, volume: sound) }),
+                      minimum: d.software && !sound ? 15 : 0)
       .accessibilityLabel(sound ? "音量" : "亮度")
       Text("\(Int(value.rounded()))%").monospacedDigit().foregroundStyle(.secondary).frame(
         width: 42, alignment: .trailing)
-    }.frame(height: 36).disabled(monitors.probing)
+    }.frame(height: 26).disabled(monitors.probing)
   }
-  private func module(_ p: Page) -> some View {
-    HStack(spacing: 3) {
-      Button {
-        model.show(p)
-      } label: {
-        HStack(spacing: 6) {
-          PageIcon(page: p, size: 23)
-          Text(p.rawValue).font(.system(size: 13, weight: .medium)).lineLimit(1)
-          Spacer(minLength: 0)
-        }.frame(height: 35).contentShape(Rectangle())
-      }.buttonStyle(QuietButton()).help("打开" + p.rawValue + "设置")
-      Toggle(p.rawValue, isOn: model.enabled(p)).labelsHidden().controlSize(.small)
-    }
+  private func tile(_ name: String, _ symbol: String, _ state: Binding<Bool>) -> some View {
+    let on = state.wrappedValue
+    return Button { state.wrappedValue.toggle() } label: {
+      VStack(spacing: 5) {
+        Image(systemName: symbol).font(.system(size: 17, weight: .medium)).frame(height: 21)
+        Text(name).font(.system(size: 12, weight: .medium)).lineLimit(1)
+      }.frame(maxWidth: .infinity).frame(height: 60)
+        .foregroundStyle(on ? (dark ? Color(red: 0.50, green: 0.78, blue: 1) : Color.blue) : Color.primary)
+        .background(on ? Color(red: 0.36, green: 0.62, blue: 1).opacity(0.18) : Color.primary.opacity(0.055),
+                    in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(
+          on ? Color(red: 0.50, green: 0.76, blue: 1).opacity(0.43) : Color.primary.opacity(0.14)))
+        .overlay(alignment: .topTrailing) {
+          if on { Circle().fill(Color(red: 0.50, green: 0.78, blue: 1)).frame(width: 5, height: 5).padding(7) }
+        }
+    }.buttonStyle(QuietButton()).accessibilityValue(on ? "已开启" : "已关闭")
+      .help((on ? "关闭" : "开启") + name)
+  }
+}
+
+// Keep the native slider as the input and accessibility surface.
+private struct DashboardSlider: View {
+  @Binding var value: Double
+  let minimum: Double
+  @Environment(\.colorScheme) private var scheme
+  @FocusState private var focused: Bool
+  @State private var editing = false
+
+  var body: some View {
+    Slider(value: $value, in: minimum...100, onEditingChanged: { editing = $0 })
+      .controlSize(.small).focused($focused).opacity(0.02)
+      .overlay {
+        GeometryReader { geo in
+          let fraction = min(1, max(0, (value - minimum) / (100 - minimum)))
+          let x = 7 + (geo.size.width - 14) * fraction
+          ZStack(alignment: .leading) {
+            Capsule().fill(.primary.opacity(0.16)).frame(height: 6)
+            Capsule().fill(scheme == .dark ? Color.white : Color.blue).frame(width: x, height: 6)
+            Circle().fill(.white).frame(width: 14, height: 14)
+              .shadow(color: .black.opacity(0.2), radius: 2, y: 1)
+              .scaleEffect(editing ? 1.1 : 1).offset(x: x - 7)
+          }.frame(height: geo.size.height)
+        }.allowsHitTesting(false)
+      }
+      .overlay { if focused { Capsule().stroke(Color.accentColor, lineWidth: 1).allowsHitTesting(false) } }
   }
 }

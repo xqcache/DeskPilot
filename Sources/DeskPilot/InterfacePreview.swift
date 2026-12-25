@@ -276,6 +276,9 @@ extension Pilot {
     if let app = PermissionApp() {
       shots.append(("拖动浮窗", { m.permissionPanel.makePanel(app) }))
     }
+    if ProcessInfo.processInfo.environment["DESKPILOT_DASHBOARD_PREVIEW"] == "1" {
+      shots = [("Dashboard", { self.previewWindow(AnyView(Quick(model: m, pins: m.pins, monitors: m.monitors, selected: [.cpu]).fixedSize()), dark: true) })]
+    }
     if ProcessInfo.processInfo.environment["DESKPILOT_MOUSE_PREVIEW"] == "1" {
       shots.removeAll { entry in
         ![
@@ -291,7 +294,7 @@ extension Pilot {
       }
       let (name, make) = shots[i]
       let window = make()
-      DispatchQueue.main.asyncAfter(deadline: .now() + 0.13) {
+      DispatchQueue.main.asyncAfter(deadline: .now() + (name.hasPrefix("Quick-") || name == "Dashboard" ? 0.72 : 0.13)) {
         self.savePreview(window, name: name)
         next(i + 1)
       }

@@ -114,7 +114,7 @@ struct BatterySettings: View {
           Picker("显示方式", selection: $device.text) {
             Text("图标").tag(false)
             Text("文字").tag(true)
-          }.labelsHidden().pickerStyle(.segmented).frame(width: 110)
+          }.labelsHidden().pickerStyle(.segmented).frame(width: 110).disabled(model.barPrefs.presentation == .text)
           Toggle(device.name, isOn: $device.visible).toggleStyle(PilotSwitch()).padding(.leading, 6)
         }.frame(height: 43)
       }

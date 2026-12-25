@@ -37,7 +37,6 @@ final class StatusController: NSObject, ObservableObject {
   private var items = [String: NSStatusItem]()
   private var observations = [String: NSKeyValueObservation]()
   private var pop: NSPopover?
-  private var openGroup: [Metric]?
   private var revision = 0
   private var busy = false
   private var sleeping = false
@@ -45,6 +44,66 @@ final class StatusController: NSObject, ObservableObject {
   private var sampler: SystemSampler?
   private weak var model: Model?
   private var center: NotificationCenter { NSWorkspace.shared.notificationCenter }
+
+  // The dashboard borrows active readings. Only the missing gauges have a
+  // temporary history, so opening a panel never resets traffic or the energy meter.
+  static let gauges: Set<Metric> = [.cpu, .gpu, .memory, .disk]
+  private var dashboardVisible = false
+  private var supplement: Set<Metric> {
+    dashboardVisible ? Self.gauges.subtracting(prefs.sampled) : []
+  }
+  private var needsTimer: Bool { !prefs.sampled.isEmpty || !supplement.isEmpty }
+  private var dashboardRevision = 0
+  private var dashboardBusy = false
+  private var dashboardSampler: SystemSampler?
+  @Published private var extra = History()
+  var dashboardHistory: History {
+    guard !supplement.isEmpty else { return history }
+    var combined = history
+    combined.readings.merge(extra.readings) { current, _ in current }
+    combined.points.merge(extra.points) { current, _ in current }
+    combined.now = max(history.now, extra.now)
+    combined.pending = extra.pending
+    return combined
+  }
+
+  func setDashboardVisible(_ visible: Bool) {
+    guard visible != dashboardVisible else { return }
+    dashboardVisible = visible
+    observeSleep()
+    resetDashboard()
+    if prefs.sampled.isEmpty {
+      schedule()
+    } else if visible {
+      sampleDashboard()
+    }
+  }
+
+  private func resetDashboard() {
+    dashboardRevision += 1
+    dashboardBusy = false
+    extra = History()
+    queue.async { [weak self] in self?.dashboardSampler = nil }
+  }
+
+  private func sampleDashboard() {
+    let keys = supplement
+    guard !sleeping, !dashboardBusy, !keys.isEmpty else { return }
+    dashboardBusy = true
+    let version = dashboardRevision
+    queue.async { [weak self] in
+      guard let self else { return }
+      let sampler = self.dashboardSampler ?? SystemSampler()
+      self.dashboardSampler = sampler
+      let now = ProcessInfo.processInfo.systemUptime
+      let values = sampler.sample(keys, at: now)
+      DispatchQueue.main.async {
+        guard self.dashboardRevision == version else { return }
+        self.dashboardBusy = false
+        self.extra.accept(values, enabled: keys, at: now)
+      }
+    }
+  }
 
   func configure(_ settings: BarPreferences, model: Model) {
     self.model = model
@@ -74,20 +133,22 @@ final class StatusController: NSObject, ObservableObject {
       history.points = history.points.filter { retained.contains($0.key) }
       history.readings = history.readings.filter { retained.contains($0.key) }
       history.pending = true
+      if dashboardVisible { resetDashboard() }
       schedule()
     }
     if previous.sampled != next.sampled || previous.visibleDevices != next.visibleDevices {
-      center.removeObserver(self)
-      if !next.sampled.isEmpty || !next.visibleDevices.isEmpty {
-        center.addObserver(
-          self, selector: #selector(sleep), name: NSWorkspace.willSleepNotification, object: nil)
-        center.addObserver(
-          self, selector: #selector(wake), name: NSWorkspace.didWakeNotification, object: nil)
-      } else {
-        sleeping = false
-      }
+      observeSleep()
     }
     updateButtons()
+  }
+  private func observeSleep() {
+    center.removeObserver(self)
+    if needsTimer || !prefs.visibleDevices.isEmpty {
+      center.addObserver(self, selector: #selector(sleep), name: NSWorkspace.willSleepNotification, object: nil)
+      center.addObserver(self, selector: #selector(wake), name: NSWorkspace.didWakeNotification, object: nil)
+    } else {
+      sleeping = false
+    }
   }
   func preview(_ history: History, energy: EnergyHistory = EnergyHistory()) {
     self.history = history
@@ -95,6 +156,7 @@ final class StatusController: NSObject, ObservableObject {
   }
   @objc private func sleep() {
     sleeping = true
+    resetDashboard()
     batteries.pause(true)
     close()
     schedule()
@@ -107,6 +169,8 @@ final class StatusController: NSObject, ObservableObject {
     schedule()
   }
   func stop() {
+    dashboardVisible = false
+    resetDashboard()
     batteryObservations.removeAll()
     batteries.pause(true)
     center.removeObserver(self)
@@ -126,7 +190,7 @@ final class StatusController: NSObject, ObservableObject {
     revision += 1
     busy = false
     queue.async { [weak self] in self?.pauseLedger() }
-    if sleeping || prefs.sampled.isEmpty {
+    if sleeping || !needsTimer {
       queue.async { [weak self] in self?.sampler = nil }
       return
     }
@@ -139,6 +203,7 @@ final class StatusController: NSObject, ObservableObject {
     sample()
   }
   private func sample() {
+    sampleDashboard()
     guard !busy, !sleeping, !prefs.sampled.isEmpty else { return }
     busy = true
     let version = revision
@@ -231,8 +296,15 @@ final class StatusController: NSObject, ObservableObject {
       return stackedRates(group, history: history, preferences: preferences)
     }
     guard let metric = group.first else { return NSImage(size: .zero) }
-    let symbol = preferences.usesIcon(metric) ? metric.barSymbol.flatMap { symbols[$0] } : nil
+    if preferences.presentation == .text {
+      return BarArtwork.text(metric, sample: history.readings[metric], preferences: preferences)
+    }
+    var symbol = preferences.usesIcon(metric) ? metric.barSymbol.flatMap { symbols[$0] } : nil
     let sample = history.readings[metric]
+    let color = preferences.presentation == .gauges && preferences.usesIcon(metric)
+    if color, let original = symbol {
+      symbol = BarArtwork.glyph(metric, value: sample?.value, fallback: original)
+    }
     let icon = metric.network ? preferences.usesIcon(metric) : symbol != nil
     let (prefix, value) = icon
       ? ("", metric.iconValue(sample, gb: gb)) : metric.labelParts(sample, gb: gb)
@@ -254,22 +326,31 @@ final class StatusController: NSObject, ObservableObject {
       reserve = symbol == nil ? 67 : 50
     }
     return render(prefix: prefix, value: value, symbol: symbol, mode: preferences.width,
-      reference: reference, reserve: reserve, metric: metric)
+      reference: reference, reserve: reserve, metric: metric, color: color)
   }
 
-  static func batteryImage(_ device: BatteryDevice, level: Int?, mode: MetricWidth) -> NSImage {
-    let symbol = device.text ? nil : NSImage(systemSymbolName: device.symbol, accessibilityDescription: nil)
+  static func batteryImage(_ device: BatteryDevice, level: Int?, mode: MetricWidth,
+    style: BarStyle = .symbols) -> NSImage {
+    var symbol = device.text || style == .text ? nil : NSImage(systemSymbolName: device.symbol, accessibilityDescription: nil)
+    let color = style == .gauges && symbol != nil
+    if color, let original = symbol {
+      symbol = BarArtwork.glyph(nil, value: level.map { Double($0) }, fallback: original,
+                               mouse: device.symbol == "computermouse")
+    }
     let prefix = symbol == nil ? String(device.name.prefix(8)) + " " : ""
     let value = level.map { "\($0)%" } ?? "—"
     return render(prefix: prefix, value: value, symbol: symbol, mode: mode,
-      reference: prefix + "100%", reserve: 0)
+      reference: prefix + "100%", reserve: 0, color: color)
   }
 
   private static let rateFont = NSFont.monospacedDigitSystemFont(ofSize: 9, weight: .semibold)
   private static func stackedRates(
     _ group: [Metric], history: History, preferences: BarPreferences
   ) -> NSImage {
-    let attrs: [NSAttributedString.Key: Any] = [.font: rateFont, .foregroundColor: NSColor.black]
+    let color = preferences.presentation == .gauges && group.contains(where: preferences.usesIcon)
+    let attrs: [NSAttributedString.Key: Any] = [
+      .font: rateFont, .foregroundColor: color ? NSColor.labelColor : NSColor.black,
+    ]
     func width(_ text: String) -> CGFloat { (text as NSString).size(withAttributes: attrs).width }
     let prefixes = group.map { key in
       preferences.usesIcon(key)
@@ -290,28 +371,31 @@ final class StatusController: NSObject, ObservableObject {
     let image = NSImage(size: size, flipped: false) { _ in
       for (i, row) in rows.enumerated() {
         let origin = NSPoint(x: inset, y: i == 0 ? 11 : 0)
-        let text = row as NSString
+        let text = NSMutableAttributedString(string: row, attributes: attrs)
+        if color && preferences.usesIcon(group[i]) {
+          text.addAttribute(.foregroundColor, value: BarArtwork.tint(group[i]), range: NSRange(location: 0, length: 1))
+        }
         let scale = min(1, ceil(contentWidth) / max(1, width(row)))
         if scale < 1, let context = NSGraphicsContext.current?.cgContext {
           context.saveGState()
           context.translateBy(x: inset, y: origin.y + 5.5)
           context.scaleBy(x: scale, y: scale)
-          text.draw(at: NSPoint(x: 0, y: -5.5), withAttributes: attrs)
+          text.draw(at: NSPoint(x: 0, y: -5.5))
           context.restoreGState()
         } else {
-          text.draw(at: origin, withAttributes: attrs)
+          text.draw(at: origin)
         }
       }
       return true
     }
-    image.isTemplate = true
+    image.isTemplate = !color
     return image
   }
 
   private static func render(prefix: String, value: String, symbol: NSImage?, mode: MetricWidth,
-    reference percentageReference: String?, reserve: CGFloat, metric: Metric? = nil) -> NSImage {
+    reference percentageReference: String?, reserve: CGFloat, metric: Metric? = nil, color: Bool = false) -> NSImage {
     let font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
-    let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.black]
+    let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color ? NSColor.labelColor : NSColor.black]
     let offset: CGFloat = symbol == nil ? 0 : 18
     // Center only the reading in the full-scale slot. Keep the leading label
     // or symbol anchored when the number of digits changes.
@@ -372,10 +456,17 @@ final class StatusController: NSObject, ObservableObject {
       let scale = min(1, available / max(1, size.width))
       context.translateBy(x: valueX, y: 9)
       context.scaleBy(x: scale, y: scale)
-      text.draw(at: NSPoint(x: 0, y: -size.height / 2), withAttributes: attrs)
+      let origin = NSPoint(x: 0, y: -size.height / 2)
+      if color, let metric, metric.network {
+        let line = NSMutableAttributedString(string: text as String, attributes: attrs)
+        line.addAttribute(.foregroundColor, value: BarArtwork.tint(metric), range: NSRange(location: 0, length: 1))
+        line.draw(at: origin)
+      } else {
+        text.draw(at: origin, withAttributes: attrs)
+      }
       return true
     }
-    image.isTemplate = true
+    image.isTemplate = !color
     return image
   }
   private func reconcileBatteries() {
@@ -406,7 +497,7 @@ final class StatusController: NSObject, ObservableObject {
     for device in prefs.visibleDevices {
       guard let button = batteryItems[device.id]?.button else { continue }
       let report = batteries.reports.first { $0.id == device.id }
-      let image = Self.batteryImage(device, level: report?.level, mode: prefs.width)
+      let image = Self.batteryImage(device, level: report?.level, mode: prefs.width, style: prefs.presentation)
       Self.display(image, on: button, mode: prefs.width)
       let label = device.name + " · " + (report?.label ?? "未连接")
       button.toolTip = label
@@ -424,6 +515,7 @@ final class StatusController: NSObject, ObservableObject {
         self?.close()
         self?.model?.show(.status)
       })
+    panel.delegate = self
     pop = panel
     panel.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
   }
@@ -464,38 +556,22 @@ final class StatusController: NSObject, ObservableObject {
       button.toolTip = label
     }
   }
-  private func close() {
+  func close() {
     pop?.performClose(nil)
     pop = nil
-    openGroup = nil
   }
   @objc private func clicked(_ sender: NSStatusBarButton) {
     guard let group = prefs.groups.first(where: { items[Self.key($0)]?.button === sender }) else {
       return
     }
-    let hide = pop?.isShown == true && openGroup == group
     close()
-    guard !hide else { return }
-    let panel = NSPopover()
-    panel.behavior = .transient
-    panel.animates = false
-    panel.contentViewController = NSHostingController(
-      rootView: MetricPopover(feed: self, group: group, interval: prefs.interval) {
-        [weak self] in
-        self?.close()
-        self?.model?.show(group.first == .cost || group.first == .power ? .energy : .status)
-      })
-    pop = panel
-    openGroup = group
-    let event = NSApp.currentEvent?.type
-    panel.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
-    // AppKit initially focuses the only button. Leave focus on the popover
-    // after a click so Tab can still reach the settings link with its ring.
-    if event != .keyDown && event != .keyUp {
-      DispatchQueue.main.async { [weak panel] in
-        guard let panel, panel.isShown else { return }
-        panel.contentViewController?.view.window?.makeFirstResponder(nil)
-      }
-    }
+    model?.openMetric(sender, group)
+  }
+}
+
+extension StatusController: NSPopoverDelegate {
+  func popoverDidClose(_ notification: Notification) {
+    guard let panel = notification.object as? NSPopover, panel === pop else { return }
+    pop = nil
   }
 }

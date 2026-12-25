@@ -18,10 +18,10 @@ extension Metric {
     switch self {
     case .upload: return .blue
     case .download: return .pilot(0x009B86, 0x31CCAE)
-    case .memory: return .purple
-    case .cpu: return .pilot(0x3E62ED, 0x7592FF)
+    case .memory: return .pilot(0x8355C8, 0xB9A0FF)
+    case .cpu: return .pilot(0x008859, 0x5EE4AC)
     case .gpu: return .pilot(0x078EBF, 0x42BCF0)
-    case .disk: return .pilot(0x64748B, 0x9BADCA)
+    case .disk: return .pilot(0xBB6415, 0xFFC47B)
     case .cpuTemp: return .orange
     case .gpuTemp: return .pink
     case .power: return .orange
@@ -88,18 +88,34 @@ struct MetricGraph: View {
   let history: History
   let group: [Metric]
   var small = false
+  var dashboard = false
   var body: some View {
     Canvas { context, size in
       let data = group.flatMap { history.points[$0] ?? [] }
       guard let first = group.first, let high = data.map(\.value).max(),
         let low = data.map(\.value).min()
       else { return }
-      let w = size.width - (small ? 0 : first == .cost ? 75 : 54)
+      let w = size.width - (dashboard ? 8 : 0) - (small ? 0 : first == .cost ? 75 : 54)
       let inset: CGFloat = small ? 0 : 7
-      let h = size.height - (small ? 0 : 37)
-      context.translateBy(x: 0, y: inset)
+      let h = size.height - (dashboard ? 8 : 0) - (small ? 0 : 37)
+      context.translateBy(x: dashboard ? 4 : 0, y: dashboard ? 4 : inset)
+      if dashboard {
+        var grid = Path()
+        for i in 0...3 {
+          let y = h * CGFloat(i) / 3
+          grid.move(to: CGPoint(x: 0, y: y))
+          grid.addLine(to: CGPoint(x: w, y: y))
+        }
+        for i in 1...3 {
+          let x = w * CGFloat(i) / 4
+          grid.move(to: CGPoint(x: x, y: 0))
+          grid.addLine(to: CGPoint(x: x, y: h))
+        }
+        context.stroke(grid, with: .color(.primary.opacity(0.13)),
+                       style: StrokeStyle(lineWidth: 1, dash: [3, 4]))
+      }
       let span = max(first.network || first == .cost ? 0.001 : 1, high - low)
-      let bottom = first.network || first == .disk ? 0 : max(0, floor(low - span * 0.16))
+      let bottom = dashboard || first.network || first == .disk ? 0 : max(0, floor(low - span * 0.16))
       let step = (high + span * 0.12 - bottom) / 3
       let top =
         first == .disk ? 100 : bottom + 3 * (first == .cost ? max(0.001, step) : max(1, ceil(step)))
@@ -141,13 +157,13 @@ struct MetricGraph: View {
         context.fill(
           area,
           with: .linearGradient(
-            Gradient(colors: [key.tint.opacity(0.24), key.tint.opacity(0.01)]), startPoint: .zero,
+            Gradient(colors: [key.tint.opacity(dashboard ? 0.43 : 0.24), key.tint.opacity(0.01)]), startPoint: .zero,
             endPoint: CGPoint(x: 0, y: h)))
         context.stroke(
           path, with: .color(key.tint),
-          style: StrokeStyle(lineWidth: small ? 1.4 : 2.2, lineCap: .round, lineJoin: .round))
+          style: StrokeStyle(lineWidth: dashboard ? 2 : small ? 1.4 : 2.2, lineCap: .round, lineJoin: .round))
         let end = position(last)
-        let r: CGFloat = small ? 1.6 : 3
+        let r: CGFloat = dashboard ? 3.5 : small ? 1.6 : 3
         context.fill(
           Path(ellipseIn: CGRect(x: end.x - r, y: end.y - r, width: r * 2, height: r * 2)),
           with: .color(key.tint))
@@ -168,7 +184,7 @@ struct BarSettings: View {
     let values = demo ? History.example : feed.history
     let images = StatusController.images(history: values, preferences: layout) + p.visibleDevices.map { device in
       let level = feed.batteries.reports.first { $0.id == device.id }?.level
-      return StatusController.batteryImage(device, level: level, mode: p.width)
+      return StatusController.batteryImage(device, level: level, mode: p.width, style: p.presentation)
     }
     return VStack(spacing: 11) {
       HStack(spacing: 10) {
@@ -186,13 +202,20 @@ struct BarSettings: View {
           model.barPrefs.resetDisplay()
         }.buttonStyle(.link).help("将全部指标恢复为图标和舒适宽度，保留已开启的项目")
       }.font(.system(size: 12.5))
+      HStack {
+        Text("菜单栏样式").font(.callout)
+        Picker("菜单栏样式", selection: $model.barPrefs.presentation) {
+          ForEach(BarStyle.allCases, id: \.self) { style in Text(style.title).tag(style) }
+        }.labelsHidden().pickerStyle(.segmented).frame(width: 268)
+        Spacer()
+      }
       GeometryReader { geo in
         let padding: CGFloat = StatusController.sidePadding(for: p.width) ?? 6
         let width = images.reduce(CGFloat(32)) { $0 + $1.size.width + 2 * padding }
         HStack(spacing: 0) {
           Image(nsImage: DeskMark.menu).renderingMode(.template).frame(width: 32)
           ForEach(images.indices, id: \.self) { index in
-            Image(nsImage: images[index]).renderingMode(.template).padding(.horizontal, padding)
+            Image(nsImage: images[index]).renderingMode(images[index].isTemplate ? .template : .original).padding(.horizontal, padding)
           }
         }.foregroundStyle(Color.textInk).fixedSize().scaleEffect(
           min(1, (geo.size.width - 12) / width)
@@ -242,7 +265,7 @@ struct BarSettings: View {
           ) {
             Text("图标").tag(true)
             Text("文字").tag(false)
-          }.labelsHidden().pickerStyle(.segmented).frame(width: 110)
+          }.labelsHidden().pickerStyle(.segmented).frame(width: 110).disabled(p.presentation == .text)
           Toggle(
             key.title,
             isOn: Binding(
@@ -298,126 +321,155 @@ struct MetricPopover: View {
   @ObservedObject var feed: StatusController
   let group: [Metric]
   let interval: Int
+  var liveProcesses = false
+  var close: (() -> Void)?
   let open: () -> Void
-  private var history: History { feed.history }
+  private var history: History { feed.dashboardHistory }
   private var key: Metric { group[0] }
   private var combined: Bool { group.count > 1 }
 
-  @ViewBuilder private var current: some View {
-    if combined {
-      HStack {
-        ForEach(group) { metric in
-          VStack(alignment: .leading, spacing: 5) {
-            Label(metric == .upload ? "上传" : "下载", systemImage: metric.symbol).foregroundStyle(
-              metric.tint)
-            Text(metric.value(history.readings[metric]?.value)).font(
-              .system(size: 25, weight: .semibold)
-            ).monospacedDigit()
-          }.frame(maxWidth: .infinity, alignment: .leading)
+  private func stat(_ title: String, _ value: String) -> some View {
+    VStack(alignment: .leading, spacing: 5) {
+      Text(title).font(.system(size: 12)).foregroundStyle(.secondary)
+      Text(value).font(.system(size: 15, weight: .semibold)).monospacedDigit()
+    }.lineLimit(1).minimumScaleFactor(0.75).frame(maxWidth: .infinity, alignment: .leading)
+  }
+
+  private var summary: some View {
+    let reading = history.readings[key]
+    let temp: Metric = key == .cpu ? .cpuTemp : .gpuTemp
+    return VStack(spacing: 14) {
+      if combined {
+        HStack {
+          ForEach(group) { metric in stat(metric.title, metric.value(history.readings[metric]?.value)) }
         }
-      }
-    } else {
-      HStack {
-        let reading = history.readings[key]
-        Text(key.value(reading?.value)).font(
-          .system(size: key.network || key == .cost ? 28 : 40, weight: .semibold)
-        ).monospacedDigit()
-        Spacer()
-        VStack(alignment: .trailing, spacing: 6) {
+      } else {
+        HStack {
+          Text(key == .cpu || key == .gpu ? "总使用率" : key.title).fontWeight(.semibold)
+          Spacer()
+          DashboardNumber(metric: key, value: reading?.value,
+                          size: key.network || key == .cost ? 25 : 36)
+        }
+        if key.unit == "%" {
+          DashboardBar(value: reading?.value ?? 0, tint: key.tint)
+        }
+        HStack {
           if let c = reading?.capacity {
-            Text(c.description).font(.system(size: 15, weight: .semibold))
-            Text(key == .disk ? c.name + " · 剩余 / 总容量" : "已用 / 总容量").lineLimit(1).foregroundStyle(
-              Color.quiet)
-          } else if let max = reading?.hottest {
-            Text("当前传感器平均值").foregroundStyle(Color.quiet)
-            Text("最高单点温度  " + key.value(max))
+            stat(key == .disk ? "剩余空间" : "已用内存", c.amount)
+            stat(key == .disk ? "已用空间" : "可用内存", String(format: "%.1f GB", (c.total-c.bytes)/c.unitBytes))
+            stat("总容量", String(format: "%.1f GB", c.total/c.unitBytes))
+          } else if key == .cpu || key == .gpu {
+            stat("平均温度", temp.value(history.readings[temp]?.value))
+            stat("最高温度", temp.value(history.readings[temp]?.hottest))
+            if key == .cpu { stat("逻辑核心", String(ProcessInfo.processInfo.activeProcessorCount) + " 核") }
+          } else if key.thermal {
+            stat("最高单点温度", key.value(reading?.hottest))
           } else if key == .power || key == .cost {
-            Text(key == .power ? "Mac 整机功率" : "按当前功率估算")
-            if let rate = feed.pricing.rate(at: Date()) {
-              Text(String(format: "%.4g 元/度", rate))
+            if feed.tracking {
+              let day = feed.energy.days[Calendar.current.startOfDay(for: Date())]
+              stat("今日用电", day?.usage ?? "—")
+              stat("今日电费", EnergyDay.money(day?.charge))
             }
-          } else if reading != nil {
-            Text(key.network ? "活跃物理网卡合计" : "整机利用率").foregroundStyle(Color.quiet)
-            Text("最近 60 秒").foregroundStyle(Color.quiet)
+            if let rate = feed.pricing.rate(at: Date()) {
+              stat("当前电价", String(format: "%.4g 元/度", rate))
+            }
           }
         }
       }
-    }
+    }.dashboardCard()
   }
-  private func stat(_ title: String, _ value: String) -> some View {
-    VStack(alignment: .leading, spacing: 6) {
-      Text(title).font(.callout).foregroundStyle(Color.quiet)
-      Text(value).font(.system(size: 17, weight: .semibold)).monospacedDigit()
-    }.frame(maxWidth: .infinity, alignment: .leading)
+
+  private func part(_ label: String, value: Double, tint: Color, cores: Int? = nil) -> some View {
+    VStack(alignment: .leading, spacing: 7) {
+      HStack {
+        Text(label).fontWeight(.semibold)
+        Spacer()
+        if let cores { Text("\(cores) 核").font(.caption).foregroundStyle(.secondary) }
+      }
+      DashboardNumber(metric: key, value: value, size: 20)
+      DashboardBar(value: value, tint: tint)
+    }.dashboardCard()
   }
-  private var stats: some View {
-    Box(inset: 15) {
-      if combined {
+
+  var body: some View {
+    VStack(spacing: 13) {
+      HStack(spacing: 10) {
+        Image(systemName: combined ? "arrow.up.arrow.down" : key == .gpu ? "display" : key.symbol)
+          .font(.system(size: 18)).foregroundStyle(key.tint)
+        Text(combined ? "网络速度" : key == .cpu ? "CPU 处理器" : key == .gpu ? "GPU 图形处理器" : key.title)
+          .font(.system(size: 16, weight: .semibold))
+        Spacer()
+        if let close {
+          Button(action: close) { Image(systemName: "xmark").frame(width: 26, height: 26) }
+            .buttonStyle(.plain).foregroundStyle(.secondary).help("关闭详情")
+        }
+      }.frame(height: 26)
+      summary
+      if key == .cpu, let sample = history.readings[key], let system = sample.systemPercent {
+        HStack(spacing: 8) {
+          if sample.coreGroups.count == 2 {
+            ForEach(sample.coreGroups, id: \.name) { group in
+              part(group.name, value: group.usage, tint: group == sample.coreGroups.first ? .blue : key.tint, cores: group.count)
+            }
+          } else {
+            part("用户进程", value: sample.value - system, tint: .blue)
+            part("系统进程", value: system, tint: key.tint)
+          }
+        }
+      }
+      VStack(spacing: 10) {
+        HStack {
+          Text(key.unit == "%" ? "使用率趋势" : "变化趋势").fontWeight(.semibold)
+          Spacer()
+          Text("最近 60 秒").foregroundStyle(.secondary)
+        }
+        if history.readings[key] == nil {
+          Text(history.pending || key.network || key == .cpu ? "正在获取读数…" : feed.unavailable(key))
+            .foregroundStyle(.secondary).frame(height: 88)
+        } else {
+          MetricGraph(history: history, group: group, small: true, dashboard: true).frame(height: 88)
+        }
         ForEach(group) { metric in
           HStack {
-            Circle().fill(metric.tint).frame(width: 8, height: 8)
-            Text(metric == .upload ? "上传" : "下载")
+            if combined { Text(metric == .upload ? "上传" : "下载").foregroundStyle(metric.tint) }
+            else { Text("60 秒前") }
             Spacer()
-            Text("均值").foregroundStyle(Color.quiet)
-            Text(metric.value(history.average(metric))).monospacedDigit().frame(
-              width: 85, alignment: .leading)
-            Text("峰值").foregroundStyle(Color.quiet)
-            Text(metric.value(history.peak(metric))).monospacedDigit().frame(
-              width: 85, alignment: .leading)
-          }.frame(height: 32)
+            Text("均值 " + metric.value(history.average(metric)))
+            Text("峰值 " + metric.value(history.peak(metric)))
+            Spacer()
+            Text("现在")
+          }.font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.75)
         }
-      } else {
-        HStack(spacing: 18) {
-          stat(key.thermal ? "近 60 秒平均温度" : "近 60 秒均值", key.value(history.average(key)))
-          Divider().frame(height: 39)
-          stat(key.thermal ? "近 60 秒平均温度峰值" : "近 60 秒峰值", key.value(history.peak(key)))
-        }.frame(height: 65)
+      }.dashboardCard()
+      if key == .cpu || key == .memory {
+        ProcessRanking(cpu: key == .cpu, interval: interval, preview: !liveProcesses)
       }
-    }
+      if key == .power || key == .cost {
+        Button(action: open) {
+          Text("电价与用电统计").foregroundStyle(.primary).contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityAddTraits(.isLink)
+      }
+    }.padding(15).frame(width: 355).fixedSize(horizontal: false, vertical: true)
+      .font(.system(size: 13))
   }
+}
+
+struct DashboardNumber: View {
+  let metric: Metric
+  let value: Double?
+  let size: CGFloat
+
   var body: some View {
-    VStack(spacing: 18) {
-      HStack {
-        Badge(symbol: combined ? "arrow.up.arrow.down" : key.symbol, color: key.tint, size: 29)
-        Text(combined ? "网络速度" : key.title).font(.system(size: 17, weight: .semibold))
-        Spacer()
-        Circle().fill(history.readings[key] == nil ? Color.orange : Color.green).frame(
-          width: 6, height: 6)
-        Text("每 \(interval) 秒刷新").font(.callout).foregroundStyle(Color.quiet)
-      }
-      current.frame(height: 59)
-      if feed.tracking && (key == .power || key == .cost) {
-        let day = feed.energy.days[Calendar.current.startOfDay(for: Date())]
-        HStack {
-          Text("今日已记录")
-          Spacer()
-          Text(day?.usage ?? "—")
-          Text(EnergyDay.money(day?.charge)).foregroundStyle(Color.action)
-        }.monospacedDigit()
-      }
-      if history.readings[key] == nil {
-        Text(history.pending || key.network || key == .cpu ? "正在获取读数…" : feed.unavailable(key))
-          .foregroundStyle(Color.quiet).frame(
-            height: 145)
+    let text = metric.value(value)
+    HStack(alignment: .firstTextBaseline, spacing: 1) {
+      if text.hasSuffix("%") {
+        Text(String(text.dropLast()))
+        Text("%").font(.system(size: max(11, size * 0.57), weight: .semibold))
       } else {
-        MetricGraph(history: history, group: group).frame(height: 145)
-          .overlay(alignment: .topTrailing) {
-            if key.network {
-              Text((group.compactMap { history.peak($0) }.max() ?? 0) >= 1000 ? "MB/s" : "KB/s")
-                .font(.caption2).foregroundStyle(Color.quiet).offset(y: -16)
-            }
-          }
+        Text(text)
       }
-      stats
-      Button(action: open) {
-        HStack {
-          Label(key == .power || key == .cost ? "电价与用电统计" : "菜单栏增强设置", systemImage: "gearshape")
-          Spacer()
-          Image(systemName: "chevron.right").font(.caption).foregroundStyle(Color.quiet)
-        }.contentShape(Rectangle())
-      }.buttonStyle(.plain)
-    }.padding(21).frame(width: 420).fixedSize(horizontal: false, vertical: true).font(
-      .system(size: 13)
-    ).foregroundStyle(Color.textInk).background(Color.canvas)
+    }.font(.system(size: size, weight: .semibold))
+      .monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
+      .accessibilityElement(children: .ignore).accessibilityLabel(text)
   }
 }
