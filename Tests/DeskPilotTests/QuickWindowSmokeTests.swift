@@ -51,7 +51,7 @@ final class QuickWindowSmokeTests: XCTestCase {
       XCTAssertEqual(firstFrame, panel.frame, "Dashboard must have its final size before it becomes visible")
       XCTAssertEqual(panel.alphaValue, 1, accuracy: 0.01)
       XCTAssertTrue(visible.contains(panel.frame))
-      XCTAssertEqual(panel.frame.width, group.isEmpty ? 388 : visible.width >= 773 ? 753 : 355)
+      XCTAssertEqual(panel.frame.width, visible.width >= 773 ? 753 : group.isEmpty ? 388 : 355)
       XCTAssertGreaterThan(panel.frame.height, 250)
       if group.isEmpty && visible.width >= 773 {
         menu.toggle(button, model: model, group: [.cpu])
@@ -59,6 +59,18 @@ final class QuickWindowSmokeTests: XCTestCase {
         XCTAssertTrue(panel.isVisible)
         XCTAssertEqual(panel.frame.width, 753)
         let cpuFrame = panel.frame
+        let selection = try XCTUnwrap(menu.selection)
+        for _ in 0..<3 {
+          selection.select([])
+          try await Task.sleep(for: .milliseconds(550))
+          XCTAssertTrue(selection.group.isEmpty)
+          XCTAssertEqual(panel.frame, cpuFrame)
+          selection.select([.cpu])
+          try await Task.sleep(for: .milliseconds(550))
+          XCTAssertEqual(selection.group, [.cpu])
+          XCTAssertEqual(panel.frame, cpuFrame)
+          XCTAssertTrue(panel.isVisible)
+        }
         for key: Metric in [.gpu, .memory, .disk, .cpu, .disk, .cpu] {
           menu.toggle(button, model: model, group: [key])
           try await Task.sleep(for: .milliseconds(300))
@@ -83,7 +95,7 @@ final class QuickWindowSmokeTests: XCTestCase {
     menu.toggle(button, model: model, group: [])
     try await Task.sleep(for: .milliseconds(850))
     XCTAssertTrue(app.windows.contains {
-      $0.isVisible && $0.level == .popUpMenu && $0 is NSPanel && $0.frame.width == 388
+      $0.isVisible && $0.level == .popUpMenu && $0 is NSPanel && $0.frame.width == (($0.screen?.visibleFrame.width ?? 0) >= 773 ? 753 : 388)
     })
   }
 }

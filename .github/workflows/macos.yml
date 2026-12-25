@@ -9,7 +9,8 @@ permissions:
   contents: read
 jobs:
   native:
-    runs-on: macos-latest
+    # ARM hosts could not acquire either 0.6.4 job. Keep main on Apple Silicon.
+    runs-on: ${{ github.ref == 'refs/tags/v0.6.5' && 'macos-15-intel' || 'macos-latest' }}
     timeout-minutes: 20
     strategy:
       matrix:
@@ -41,11 +42,11 @@ jobs:
           test ! -e "install/$CONFIG/DeskPilot.app"
           cmake --install "build/$CONFIG"
           diff -qr "build/$CONFIG/DeskPilot.app" "install/$CONFIG/DeskPilot.app"
-      - name: Verify native settings
-        if: matrix.config == 'release'
+      # SwiftUI image rendering needs a Metal device unavailable on Intel VMs.
+      - name: Verify native settings previews
+        if: matrix.config == 'release' && runner.arch == 'ARM64'
         run: |
           app="install/$CONFIG/DeskPilot.app"
-          test -s "$app/Contents/Resources/Dashboard.metallib"
           preview="$PWD/build/$CONFIG/preview"
           mkdir -p "$preview"
           "$app/Contents/MacOS/DeskPilot" --render "$preview"
@@ -59,6 +60,11 @@ jobs:
             test -s "$preview/Remote-$tab.png"
             test -s "$preview/Remote-$tab-dark.png"
           done
+      - name: Verify universal app and driver package
+        if: matrix.config == 'release'
+        run: |
+          app="install/$CONFIG/DeskPilot.app"
+          test -s "$app/Contents/Resources/Dashboard.metallib"
           cmake --build --preset release --target pkg
           lipo "$app/Contents/MacOS/DeskPilot" -verify_arch x86_64
           lipo "$app/Contents/MacOS/DeskPilot" -verify_arch arm64
@@ -105,6 +111,7 @@ jobs:
 
           - 菜单栏新增彩色仪表、单色图标和文字显示。快捷面板可查看 CPU、GPU、内存和磁盘，即使没有把对应指标固定到菜单栏。
           - 点击仪表查看最近 60 秒趋势。CPU 和内存详情可查看高占用进程。玻璃面板从菜单栏展开，切换指标时整页滑动，关闭时两张卡片同时收起。
+          - 修复重复收起和展开 CPU 等详情时主面板短暂跳动的问题。
           - 开启自动重连后，DeskPilot 会持续等待上次使用的小米遥控器唤醒。手动断开后，本次运行期间暂停自动重连，直到手动连接或重新开启自动重连。
 
           ### 安装

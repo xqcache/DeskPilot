@@ -105,7 +105,7 @@ final class DashboardSelection: ObservableObject {
 
 final class QuickWindow {
   private weak var feed: StatusController?
-  private var selection: DashboardSelection?
+  private(set) var selection: DashboardSelection?
   private var panel: NSPanel?
   private var local: Any?
   private var global: Any?
@@ -176,8 +176,13 @@ final class QuickWindow {
     let click = anchor.contains(pointer) ? pointer.x : anchor.midX
     let root = Quick(model: model, pins: model.pins, monitors: model.monitors,
       dismissQuick: { [weak self] in self?.dismiss() }, available: placement.bounds.size, selection: selection,
-      entranceX: placement.entranceX(click: click, showingDetails: !group.isEmpty))
+      entranceX: placement.entranceX(click: click, showingDetails: true))
       .fixedSize()
+      // Resizing a visible NSPanel can present a clipped backing store for a frame.
+      // Reserve the gauge column even while it is folded away.
+      .frame(minWidth: placement.bounds.width >= 753 ? 753 : nil,
+             minHeight: placement.bounds.width >= 753 ? min(720, placement.bounds.height) : nil,
+             alignment: .topTrailing)
       .onGeometryChange(for: CGSize.self, of: { $0.size }) { [weak panel] size in
         let frame = placement.frame(size)
         DispatchQueue.main.async {

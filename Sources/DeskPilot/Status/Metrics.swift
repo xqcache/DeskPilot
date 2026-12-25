@@ -145,7 +145,7 @@ struct BarPreferences: Codable, Equatable {
   // a stable default, including archives created before the global picker.
   private(set) var widthMode: MetricWidth? = nil
   // A missing style keeps legacy archives and their per-row overrides intact.
-  var style: BarStyle?
+  var style: BarStyle? = .gauges
   var presentation: BarStyle {
     get { style ?? .symbols }
     set { style = newValue }

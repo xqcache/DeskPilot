@@ -126,7 +126,7 @@ final class Model: ObservableObject {
     }
   }
   var barPrefs: BarPreferences {
-    get { prefs.bar ?? BarPreferences(style: .gauges) }
+    get { prefs.bar ?? BarPreferences() }
     set { prefs.bar = newValue }
   }
   let remote = RemoteControl()

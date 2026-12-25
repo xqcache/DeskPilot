@@ -5,6 +5,7 @@ import XCTest
 
 final class MetricTests: XCTestCase {
   func testDashboardStyleKeepsExistingSamplingAndOverrides() throws {
+    XCTAssertEqual(BarPreferences().presentation, .gauges)
     let legacy = Data(#"{"enabled":["cpu","memory"],"split":false,"gigabytes":true,"interval":2}"#.utf8)
     var prefs = try JSONDecoder().decode(BarPreferences.self, from: legacy)
     XCTAssertEqual(prefs.presentation, .symbols)
@@ -116,7 +117,8 @@ final class MetricTests: XCTestCase {
       history.readings[.download] = Reading(value: 8)
       XCTAssertEqual(image(pair).size, large.size)
       XCTAssertEqual(large.size.height, 22)
-      XCTAssertTrue(large.isTemplate)
+      XCTAssertFalse(large.isTemplate)
+      XCTAssertTrue(StatusController.image(pair, history: history, preferences: BarPreferences(style: .symbols)).isTemplate)
     }
   }
   func testIconLabelsRemainCompactAndPreserveReadings() async throws {
@@ -349,7 +351,7 @@ final class MetricTests: XCTestCase {
       }
       for icon in [true, false] {
         for key in [Metric.cpu, .gpu, .memory, .disk] {
-          var prefs = BarPreferences()
+          var prefs = BarPreferences(style: .symbols)
           prefs.setIcon(icon, for: key)
           try verify(icon ? "" : key.labelParts(nil, gb: false).prefix) { level in
             var h = History()
