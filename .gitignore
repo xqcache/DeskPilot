@@ -19,4 +19,14 @@ build/
 !.env.example
 __pycache__/
 *.pyc
-/Media/Promo/DeskPilot-PNG.zip
+
+# Local-only design previews and superseded design assets
+/preview/
+/Preview/
+/Prototype/
+/Media/Design-*/
+/Media/Guide/
+/Media/Promo/
+/Media/Native-0.4.0/
+/Media/Native-0.4.9/
+/Media/Native-0.5.0/
