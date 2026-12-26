@@ -22,7 +22,7 @@ struct Preferences: Codable, Equatable {
     "com.microsoft.VSCode": .keys, "com.apple.dt.Xcode": .keys, "org.kicad.kicad": .keys,
     "org.qt-project.assistant": .keys,
   ]
-  var opacity = 0.96, clickThrough = false
+  var opacity = 1.0, clickThrough = false
   var theme = "跟随系统"
   func mode(_ id: String) -> ZoomMode { modes[id] ?? zoomMode }
 }

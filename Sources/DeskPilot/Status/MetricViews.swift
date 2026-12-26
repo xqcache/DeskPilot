@@ -350,7 +350,7 @@ struct MetricPopover: View {
           DashboardNumber(metric: key, value: reading?.value,
                           size: key.network || key == .cost ? 25 : 36)
         }
-        if key.unit == "%" {
+        if !key.network && key.unit == "%" {
           DashboardBar(value: reading?.value ?? 0, tint: key.tint)
         }
         HStack {
@@ -419,7 +419,7 @@ struct MetricPopover: View {
       }
       VStack(spacing: 10) {
         HStack {
-          Text(key.unit == "%" ? "使用率趋势" : "变化趋势").fontWeight(.semibold)
+          Text(key.network ? "网速趋势" : key.unit == "%" ? "使用率趋势" : "变化趋势").fontWeight(.semibold)
           Spacer()
           Text("最近 60 秒").foregroundStyle(.secondary)
         }
@@ -441,8 +441,8 @@ struct MetricPopover: View {
           }.font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.75)
         }
       }.dashboardCard()
-      if key == .cpu || key == .memory {
-        ProcessRanking(cpu: key == .cpu, interval: interval, preview: !liveProcesses)
+      if key == .cpu || key == .memory || key.network {
+        ProcessRanking(metric: combined ? .download : key, interval: interval, preview: !liveProcesses)
       }
       if key == .power || key == .cost {
         Button(action: open) {

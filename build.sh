@@ -57,13 +57,26 @@ fi
 swift build "${swift_args[@]}" --product DeskPilot
 bin="$(swift build "${swift_args[@]}" --show-bin-path)"
 cp "$bin/DeskPilot" "$app/Contents/MacOS/"
-# The Metal compiler is an optional Xcode component. Keep the native
-# transform fallback available on machines without this toolchain.
+# Keep the exact shader across Xcode updates that remove the optional Metal
+# toolchain. Never reuse a library after the source or deployment target changes.
+shader="$app/Contents/Resources/Dashboard.metallib"
+source_hash="$(shasum -a 256 Resources/Dashboard.metal | awk '{print $1}')"
+cache="$PWD/build/metal/macos-$MACOSX_DEPLOYMENT_TARGET/$source_hash"
 if xcrun -sdk macosx metal --version >/dev/null 2>&1; then
-  xcrun -sdk macosx metal -mmacosx-version-min=14.0 -c Resources/Dashboard.metal -o "$stage/Dashboard.air"
-  xcrun -sdk macosx metallib "$stage/Dashboard.air" -o "$app/Contents/Resources/Dashboard.metallib"
+  xcrun -sdk macosx metal -mmacosx-version-min="$MACOSX_DEPLOYMENT_TARGET" -c Resources/Dashboard.metal -o "$stage/Dashboard.air"
+  xcrun -sdk macosx metallib "$stage/Dashboard.air" -o "$shader"
+  mkdir -p "$cache"
+  cp "$shader" "$cache/Dashboard.metallib"
+  (cd "$cache" && shasum -a 256 Dashboard.metallib > Dashboard.sha256)
+elif [[ -s "$cache/Dashboard.metallib" && -s "$cache/Dashboard.sha256" ]] &&
+     (cd "$cache" && shasum -a 256 Dashboard.metallib | cmp -s - Dashboard.sha256); then
+  echo "Using verified cached Dashboard.metallib for $source_hash"
+  cp "$cache/Dashboard.metallib" "$shader"
+elif [[ "$config" == release ]]; then
+  echo "缺少匹配的神奇效果着色器，已停止 Release 构建。请运行 xcodebuild -downloadComponent MetalToolchain 后重新构建。" >&2
+  exit 1
 else
-  echo "Metal compiler unavailable, using native dashboard transitions" >&2
+  echo "Metal compiler unavailable, using native dashboard transitions for debug" >&2
 fi
 cp Resources/Info.plist "$app/Contents/"
 cp Resources/DeskFinder.plist "$ext/Contents/Info.plist"

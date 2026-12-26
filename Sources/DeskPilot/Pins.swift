@@ -25,9 +25,16 @@ final class Mirror: NSObject, SCStreamOutput, SCStreamDelegate, NSWindowDelegate
   private var configuration: SCStreamConfiguration?
   private var pixelScale: CGFloat = 1
   private var refreshSize: DispatchWorkItem?
-  private var measuredSize: CGSize = .zero
+  private var cornerSampling = PinCorners.Sampling()
   private var sourceSize: CGSize = .zero
   private var firstFrame = false
+  private let phone: Bool
+  private var rotation = PinRotation()
+  private var useNativePhone = false
+  private var animation = PinRotation.Animation()
+  private var awaitingFrame: CGRect?
+  private var requestedAt: TimeInterval = 0
+  private var paddedEnvelope = false
   private(set) var samples = 0
   var independent: Bool { parked }
   private var timeout: DispatchWorkItem?
@@ -37,6 +44,7 @@ final class Mirror: NSObject, SCStreamOutput, SCStreamDelegate, NSWindowDelegate
   var title: String { panel.title }
   init(_ source: SCWindow) {
     self.source = source
+    phone = source.owningApplication?.bundleIdentifier == "com.apple.ScreenContinuity"
     position = PinPlacement(id: source.windowID, pid: source.owningApplication?.processID ?? -1)
     let frame = PinGeometry.appKit(source.frame, top: PinGeometry.top)
     panel = PinPanel(
@@ -44,6 +52,7 @@ final class Mirror: NSObject, SCStreamOutput, SCStreamDelegate, NSWindowDelegate
       styleMask: [.borderless, .nonactivatingPanel, .closable, .miniaturizable], backing: .buffered,
       defer: false)
     super.init()
+    panel.followSystemAppearance()
     panel.isReleasedWhenClosed = false
     panel.hidesOnDeactivate = false
     panel.level = .floating
@@ -63,7 +72,7 @@ final class Mirror: NSObject, SCStreamOutput, SCStreamDelegate, NSWindowDelegate
     view.frame = CGRect(origin: .zero, size: panel.frame.size)
     view.autoresizingMask = [.width, .height]
     panel.contentView = view
-    view.install(title: panel.title)
+    view.install(title: panel.title, phone: phone)
     view.pointerChanged = { [weak self] point in self?.updatePassThrough(at: point) }
     view.frameRequested = { [weak self] rect, edge in
       guard let self else { return }
@@ -89,7 +98,7 @@ final class Mirror: NSObject, SCStreamOutput, SCStreamDelegate, NSWindowDelegate
     // Prefer an unpadded surface. Still crop each frame using its metadata
     // because the stream can deliver the old surface size during a resize.
     config.scalesToFit = true
-    config.preservesAspectRatio = false
+    config.preservesAspectRatio = phone
     config.shouldBeOpaque = false
     config.backgroundColor = Self.transparent
     config.ignoreShadowsSingleWindow = true
@@ -138,10 +147,36 @@ final class Mirror: NSObject, SCStreamOutput, SCStreamDelegate, NSWindowDelegate
     }
     let scale = (info?[.scaleFactor] as? NSNumber).map { CGFloat($0.doubleValue) } ?? pixelScale
     let crop = PinFrame.contentsRect(content, pixels: size, scale: scale)
+    if (phone || rotation.candidate != nil) && firstFrame && !view.dragging && geometryWork == nil {
+      let unstable = crop != PinFrame.full || PinRotation.inTransition(image)
+      if let target = awaitingFrame, PinRotation.isEnvelope(target.size),
+        PinRotation.matches(size, target: target.size, scale: pixelScale)
+      {
+        // A matching surface with empty margins is still a rotation canvas.
+        // Keep the previous frame even if the regular stream timeout elapses.
+        paddedEnvelope = unstable
+      }
+      if animation.hold(unstable: unstable, at: CACurrentMediaTime()) || (awaitingFrame != nil && paddedEnvelope) {
+        cornerSampling = PinCorners.Sampling()
+        if phone { showPhone(native: nativeRotation, rotating: true) }
+        CATransaction.commit()
+        return
+      }
+      if let target = awaitingFrame {
+        guard PinRotation.matches(size, target: target.size, scale: pixelScale), crop == PinFrame.full
+        else { CATransaction.commit(); return }
+        // WindowServer can advance again between the geometry poll and
+        // delivery of the matching surface. Never present a stale target.
+        guard position.current?.size == target.size else { CATransaction.commit(); return }
+        finishRotation(target)
+      } else if rotation.candidate != nil {
+        CATransaction.commit()
+        return
+      }
+    }
     video.contentsRect = crop
-    if size != measuredSize && crop == PinFrame.full {
-      measuredSize = size
-      view.updateCorners(.measure(image, scale: pixelScale))
+    if crop == PinFrame.full, cornerSampling.needsMeasurement(size, phone: phone, at: CACurrentMediaTime()) {
+      view.updateCorners(.measure(image, scale: pixelScale, phone: phone))
     }
     video.contents = surface
     CATransaction.commit()
@@ -149,12 +184,17 @@ final class Mirror: NSObject, SCStreamOutput, SCStreamDelegate, NSWindowDelegate
       firstFrame = true
       timeout?.cancel()
       let original = position.current ?? source.frame
-      syncPanel(original)
+      if phone && (PinRotation.isEnvelope(original.size) || PinRotation.isEnvelope(size)) {
+        // Pinning during a turn must not expose the initial square surface.
+        showPhone(native: true, rotating: true)
+      } else {
+        syncPanel(original)
+      }
       panel.orderFrontRegardless()
       parked = position.park()
       if !parked && !AXIsProcessTrusted() { issue?("开启辅助功能后可同步移动和调整原窗口大小。") }
       updatePassThrough()
-      watching = Timer.scheduledTimer(withTimeInterval: parked ? 0.25 : 0.08, repeats: true) {
+      watching = Timer.scheduledTimer(withTimeInterval: parked && !phone ? 0.25 : 0.08, repeats: true) {
         [weak self] _ in
         self?.checkSource()
       }
@@ -203,11 +243,12 @@ final class Mirror: NSObject, SCStreamOutput, SCStreamDelegate, NSWindowDelegate
          .leftMouseDragged, .rightMouseDragged, .otherMouseDragged: begins = false
     default: return false
     }
-    guard firstFrame, !through, !view.dragging, geometryWork == nil else { return false }
+    guard firstFrame, !through, !view.dragging, geometryWork == nil, rotation.candidate == nil else { return false }
     let scroll = event.type == .scrollWheel
     if begins {
-      guard view.picture.insetBy(dx: PinBorder.width, dy: PinBorder.width)
-        .contains(event.locationInWindow) else { return false }
+      guard view.picture.contains(event.locationInWindow),
+        PinBorder.hit(event.locationInWindow, in: view.picture, chrome: view.chrome).isEmpty
+      else { return false }
       let point = panel.convertPoint(toScreen: event.locationInWindow)
       if !waitingForInput && !sourceBelow(point) {
         do {
@@ -287,11 +328,17 @@ final class Mirror: NSObject, SCStreamOutput, SCStreamDelegate, NSWindowDelegate
     guard firstFrame else { return }
     let point = screenPoint ?? pointerLocation()
     let p = panel.convertPoint(fromScreen: point)
-    let inside = view.chrome.outline.contains(p) || view.picture.contains(p)
+    if view.isHidden {
+      panel.ignoresMouseEvents = true
+      updatePointerTimer(false)
+      return
+    }
+    let edge = PinBorder.hit(p, in: view.picture, chrome: view.chrome)
+    let inside = !edge.isEmpty || view.chrome.outline.contains(p) || view.picture.contains(p)
     view.hover(inside)
     view.updateLights(at: p)
-    let content = !view.dragging && geometryWork == nil
-      && view.picture.insetBy(dx: PinBorder.width, dy: PinBorder.width).contains(p)
+    let content = !view.dragging && geometryWork == nil && rotation.candidate == nil
+      && view.picture.contains(p) && edge.isEmpty
     let interact = content && !through
     // If focus changes under a stationary cursor, stop passing clicks through.
     // Allow the next real pointer movement to bring the source back, without
@@ -302,7 +349,7 @@ final class Mirror: NSObject, SCStreamOutput, SCStreamDelegate, NSWindowDelegate
     if interact && !enteredContent && NSEvent.pressedMouseButtons == 0 {
       // Don't raise a covered mirror when another panel or menu is on top.
       let hit = NSWindow.windowNumber(at: point, belowWindowWithWindowNumber: 0)
-      if hit == panel.windowNumber || (panel.ignoresMouseEvents && hit == Int(source.windowID)) {
+      if hit == panel.windowNumber || ((useNativePhone || panel.ignoresMouseEvents) && hit == Int(source.windowID)) {
         enteredContent = true
         if parked {
           position.unpin(at: PinGeometry.appKit(pictureFrame, top: PinGeometry.top), activate: false)
@@ -323,7 +370,10 @@ final class Mirror: NSObject, SCStreamOutput, SCStreamDelegate, NSWindowDelegate
       (content && (through || (enteredContent && sourceBelow(point))))
         || (!inside && view.bounds.contains(p)))
     if panel.ignoresMouseEvents != pass { panel.ignoresMouseEvents = pass }
-    updatePointerTimer(pass || enteredContent)
+    let onRim = inside && !pass && !edge.isEmpty
+    let front = onRim && NSWindow.windowNumber(at: point, belowWindowWithWindowNumber: 0) == panel.windowNumber
+    let resizing = view.updateCursor(at: p, ownsPointer: view.dragging || front)
+    updatePointerTimer(pass || enteredContent || resizing || onRim)
   }
   private func displayFrame(_ frame: CGRect) {
     let next = PinGeometry.appKit(frame, top: PinGeometry.top)
@@ -332,16 +382,109 @@ final class Mirror: NSObject, SCStreamOutput, SCStreamDelegate, NSWindowDelegate
     view.layoutSubtreeIfNeeded()
     view.updatePlacement()
   }
+  // Let the actual phone draw whenever it is directly behind the frame.
+  // Displaying its capture as well would replay the same animation with
+  // a delay, especially at non-unit opacity or across an orientation change.
+  private var nativeRotation: Bool {
+    !parked && (useNativePhone || NSWorkspace.shared.frontmostApplication?.processIdentifier == position.pid)
+  }
+
+  private func showPhone(native: Bool, rotating: Bool) {
+    let hidden = rotating && (native || PinRotation.isEnvelope(pictureFrame.size))
+    guard useNativePhone != native || view.isHidden != hidden else { return }
+    useNativePhone = native
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    video.isHidden = native
+    view.isHidden = hidden
+    panel.hasShadow = !native
+    if hidden {
+      view.updateCursor(at: .zero, ownsPointer: false)
+      panel.ignoresMouseEvents = true
+    }
+    CATransaction.commit()
+  }
+
+  private func phoneExposed() -> Bool {
+    let r = pictureFrame
+    let inset = min(60, min(r.width, r.height) / 4)
+    let inner = r.insetBy(dx: inset, dy: inset)
+    return sourceBelow(CGPoint(x: r.midX, y: r.midY))
+      && sourceBelow(CGPoint(x: inner.minX, y: inner.minY))
+      && sourceBelow(CGPoint(x: inner.maxX, y: inner.minY))
+      && sourceBelow(CGPoint(x: inner.minX, y: inner.maxY))
+      && sourceBelow(CGPoint(x: inner.maxX, y: inner.maxY))
+  }
+
+  private func finishRotation(_ frame: CGRect) {
+    rotation = PinRotation()
+    awaitingFrame = nil
+    cornerSampling = PinCorners.Sampling()
+    displayFrame(frame)
+  }
+
+  private func followRotation(_ frame: CGRect, parkedOffscreen: Bool) {
+    let now = CACurrentMediaTime()
+    let ready = rotation.ready(frame.size, current: pictureFrame.size, at: now, phone: phone)
+    if phone {
+      let rotating = frame.size != pictureFrame.size || animation.active(at: now)
+      if PinRotation.isEnvelope(frame.size) || PinRotation.isEnvelope(pictureFrame.size) {
+        showPhone(native: !parkedOffscreen, rotating: true)
+      } else if parkedOffscreen {
+        showPhone(native: false, rotating: false)
+      } else if rotating {
+        showPhone(native: nativeRotation, rotating: true)
+      } else {
+        showPhone(native: phoneExposed(), rotating: false)
+      }
+    }
+    let target: CGRect
+    if parkedOffscreen {
+      let visible = panel.screen?.visibleFrame ?? pictureFrame
+      let centered = PinRotation.centered(frame.size, around: pictureFrame, visible: visible)
+      target = PinGeometry.appKit(centered, top: PinGeometry.top)
+    } else {
+      target = frame
+    }
+    guard ready else {
+      awaitingFrame = nil
+      return
+    }
+    if frame.size == pictureFrame.size {
+      awaitingFrame = nil
+      if !parkedOffscreen || sourceSize != frame.size { syncPanel(target) }
+      return
+    }
+    if awaitingFrame?.size == frame.size {
+      awaitingFrame = target
+      // Some apps settle on a square with permanent transparent margins.
+      // Allow a long turn, but restore input even if no more frames arrive.
+      let timeout: TimeInterval = paddedEnvelope ? 4 : 0.8
+      if now - requestedAt > timeout { finishRotation(target) }
+      return
+    }
+    awaitingFrame = target
+    requestedAt = now
+    paddedEnvelope = false
+    sourceSize = frame.size
+    refreshSize?.cancel()
+    configureCapture()
+  }
+
+  private func configureCapture() {
+    guard let stream, let config = configuration else { return }
+    config.width = max(2, Int((sourceSize.width * pixelScale).rounded()))
+    config.height = max(2, Int((sourceSize.height * pixelScale).rounded()))
+    stream.updateConfiguration(config, completionHandler: nil)
+  }
+
   private func syncPanel(_ frame: CGRect) {
     displayFrame(frame)
     guard sourceSize != frame.size else { return }
     sourceSize = frame.size
     refreshSize?.cancel()
     let work = DispatchWorkItem { [weak self] in
-      guard let self, let stream = self.stream, let config = self.configuration else { return }
-      config.width = max(2, Int((self.sourceSize.width * self.pixelScale).rounded()))
-      config.height = max(2, Int((self.sourceSize.height * self.pixelScale).rounded()))
-      stream.updateConfiguration(config, completionHandler: nil)
+      self?.configureCapture()
     }
     refreshSize = work
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: work)
@@ -361,6 +504,11 @@ final class Mirror: NSObject, SCStreamOutput, SCStreamDelegate, NSWindowDelegate
 
   private func requestFrame(_ target: CGRect, edge: PinBorder, verified: AXUIElement? = nil) {
     guard firstFrame, stream != nil, panel.isVisible else { return }
+    if phone { showPhone(native: false, rotating: false) }
+    if rotation.candidate != nil {
+      rotation = PinRotation()
+      awaitingFrame = nil
+    }
     if geometryWork != nil {
       queuedResize = (target, edge, verified)
       return
@@ -428,7 +576,17 @@ final class Mirror: NSObject, SCStreamOutput, SCStreamDelegate, NSWindowDelegate
       end()
       return
     }
-    guard PinGeometry.overlaps(frame, displays: PinGeometry.displays) else { return }
+    let visible = PinGeometry.overlaps(frame, displays: PinGeometry.displays)
+    let turning = rotation.candidate != nil || PinRotation.mayRotate(from: pictureFrame.size, to: frame.size)
+    if (phone || turning) && (visible || parked) {
+      if parked && visible {
+        position.unpin(at: frame, activate: false)
+        parked = false
+      }
+      followRotation(frame, parkedOffscreen: !visible)
+      return
+    }
+    guard visible else { return }
     if parked {
       position.restore()
       parked = false
@@ -460,14 +618,20 @@ final class Mirror: NSObject, SCStreamOutput, SCStreamDelegate, NSWindowDelegate
         return
       }
       guard kind == .closeButton || kind == .miniaturizeButton else { return }
-      let attribute = kind == .closeButton ? kAXCloseButtonAttribute : kAXMinimizeButtonAttribute
-      guard let button = position.button(attribute, on: window) else {
-        throw Issue(kind == .closeButton ? "原窗口的关闭按钮不可用。" : "原窗口的最小化按钮不可用。")
-      }
-      // Show the original first so that a save sheet or a refusal stays visible.
+      let action: PinWindowAction = kind == .closeButton ? .close : .minimize
+      // Closing the mirror releases it. Retain only the verified target and
+      // the inline error handler while the original window becomes active.
       panel.close()
-      let status = AXUIElementPerformAction(button, kAXPressAction as CFString)
-      guard status == .success else { throw Issue("原应用未确认操作，请在原窗口中检查。") }
+      Task { @MainActor [position, issue] in
+        do {
+          try await position.perform(action, on: window)
+        } catch is CancellationError {
+          return
+        } catch {
+          issue?(error.localizedDescription)
+          if CommandLine.arguments.contains("--check-pin") { print("window action failed", error) }
+        }
+      }
     } catch {
       issue?(error.localizedDescription)
       if CommandLine.arguments.contains("--check-pin") {

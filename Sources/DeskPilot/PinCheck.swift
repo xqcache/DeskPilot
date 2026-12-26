@@ -686,7 +686,7 @@ enum PinCheck {
         }
         button.performClick(nil)
         try await Task.sleep(for: .milliseconds(460))
-        return child.isRunning && visibleTitle(other.windowID) == other.title
+        return pins.issue.isEmpty && child.isRunning && visibleTitle(other.windowID) == other.title
       }
       var visible = last.panel.screen?.visibleFrame ?? NSScreen.main!.visibleFrame
       visible.size.height -= PinFrame.end

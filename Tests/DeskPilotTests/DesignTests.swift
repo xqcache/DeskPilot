@@ -5,6 +5,60 @@ import XCTest
 @testable import DeskPilot
 
 final class DesignTests: XCTestCase {
+  @MainActor func testPinResolvesAgainOnlyBeforePress() async throws {
+    var lookups = 0, presses = 0
+    try await PinWindowAction.close.perform {
+      lookups += 1
+      if lookups == 1 { throw Issue("stale control") }
+      return { presses += 1; return .success }
+    } completed: { false }
+    XCTAssertEqual(lookups, 2)
+    XCTAssertEqual(presses, 1)  // A document can veto a successful press.
+  }
+
+  @MainActor func testPinWaitsForLateConfirmationWithoutRepeatingPress() async throws {
+    for action in [PinWindowAction.close, .minimize] {
+      var presses = 0, observations = 0
+      try await action.perform {
+        return { presses += 1; return .cannotComplete }
+      } completed: {
+        if presses > 0 { observations += 1 }
+        return observations == 2
+      }
+      XCTAssertEqual(presses, 1)
+      XCTAssertEqual(observations, 2)
+    }
+  }
+
+  @MainActor func testPinSkipsCompletedOrUnverifiedTarget() async throws {
+    try await PinWindowAction.close.perform {
+      XCTFail("Already closed")
+      return { .success }
+    } completed: { true }
+    do {
+      try await PinWindowAction.close.perform {
+        throw Issue("different window")
+      } completed: { false }
+      XCTFail("Must reject an ambiguous target")
+    } catch {
+      XCTAssertEqual(error.localizedDescription, "different window")
+    }
+  }
+
+  @MainActor func testPinReportsPersistentFailureOnce() async {
+    var presses = 0
+    do {
+      try await PinWindowAction.minimize.perform {
+        return { presses += 1; return .actionUnsupported }
+      } completed: { false }
+      XCTFail("Missing failure")
+    } catch {
+      XCTAssertTrue(error.localizedDescription.contains(String(AXError.actionUnsupported.rawValue)))
+      XCTAssertTrue(error.localizedDescription.contains("最小化"))
+    }
+    XCTAssertEqual(presses, 1)
+  }
+
   func testPinFramesRemainInPointsAndReverseAcrossScreens() {
     for rect in [
       CGRect(x: 80, y: 65, width: 1237, height: 800),
@@ -248,6 +302,194 @@ final class DesignTests: XCTestCase {
       XCTAssertTrue(chrome.material.contains(chrome.pinCenter, using: .evenOdd))
     }
   }
+  func testPhoneCornerSamplingSettlesOnceAfterLastResize() {
+    let large = CGSize(width: 2716, height: 1330)
+    let small = CGSize(width: 1988, height: 994)
+    var sampling = PinCorners.Sampling()
+    XCTAssertTrue(sampling.needsMeasurement(large, phone: true, at: 0))
+    XCTAssertTrue(sampling.needsMeasurement(small, phone: true, at: 0.2))
+    XCTAssertFalse(sampling.needsMeasurement(small, phone: true, at: 0.4))
+    XCTAssertTrue(sampling.needsMeasurement(small, phone: true, at: 0.6))
+    XCTAssertFalse(sampling.needsMeasurement(small, phone: true, at: 1.5))
+    XCTAssertTrue(sampling.needsMeasurement(large, phone: false, at: 2))
+    XCTAssertFalse(sampling.needsMeasurement(large, phone: false, at: 3))
+  }
+
+  func testLargePhoneBezelFollowsBothBottomCorners() throws {
+    for scale in [1, 2] {
+      let w = 1358 * scale, h = 665 * scale
+      var image: CVPixelBuffer?
+      XCTAssertEqual(CVPixelBufferCreate(nil, w, h, kCVPixelFormatType_32BGRA, nil, &image), kCVReturnSuccess)
+      let buffer = try XCTUnwrap(image)
+      do {
+        XCTAssertEqual(CVPixelBufferLockBaseAddress(buffer, []), kCVReturnSuccess)
+        defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
+        let bytes = try XCTUnwrap(CVPixelBufferGetBaseAddress(buffer))
+        let stride = CVPixelBufferGetBytesPerRow(buffer)
+        memset(bytes, 255, stride * h)
+        // Different radii make a fallback or swapped corners detectable.
+        for (right, radius) in [(false, 110 * scale), (true, 123 * scale)] {
+          for y in 0..<radius {
+            let inset = radius - Int(sqrt(Double(radius * radius - (radius - y) * (radius - y))))
+            let x = right ? w - inset : 0
+            memset(bytes.advanced(by: (h - 1 - y) * stride + x * 4), 0, inset * 4)
+          }
+        }
+      }
+      let size = CGSize(width: 1358, height: 665)
+      let shape = PinCorners.measure(buffer, scale: CGFloat(scale), phone: true).forPhone(size: size)
+      XCTAssertEqual(shape.bottomLeft.width, 110, accuracy: 0.01)
+      XCTAssertEqual(shape.bottomRight.width, 123, accuracy: 0.01)
+      XCTAssertEqual(shape.topLeft.width, 28, accuracy: 0.01)
+      let r = CGRect(origin: .zero, size: size)
+      let frame = PinFrame(picture: r, phase: 0, below: false, corners: shape)
+      for path in [frame.outline, frame.picturePath] {
+        XCTAssertFalse(path.contains(CGPoint(x: 25, y: 25)))
+        XCTAssertFalse(path.contains(CGPoint(x: r.maxX - 25, y: 25)))
+        XCTAssertTrue(path.contains(CGPoint(x: 40, y: 40)))
+        XCTAssertTrue(path.contains(CGPoint(x: r.maxX - 40, y: 40)))
+      }
+    }
+  }
+
+  func testPhoneRotationWithinUnchangedWindow() throws {
+    var image: CVPixelBuffer?
+    XCTAssertEqual(CVPixelBufferCreate(nil, 160, 340, kCVPixelFormatType_32BGRA, nil, &image), kCVReturnSuccess)
+    let buffer = try XCTUnwrap(image)
+    func paint(_ alpha: Int32) throws {
+      CVPixelBufferLockBaseAddress(buffer, [])
+      defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
+      let bytes = try XCTUnwrap(CVPixelBufferGetBaseAddress(buffer))
+      let stride = CVPixelBufferGetBytesPerRow(buffer)
+      memset(bytes, alpha, stride * 340)
+      for y in 0..<340 { memset(bytes.advanced(by: y * stride + 40 * 4), 255, 80 * 4) }
+    }
+    var animation = PinRotation.Animation()
+    try paint(255)
+    XCTAssertFalse(PinRotation.inTransition(buffer))
+    try paint(0)
+    XCTAssertTrue(PinRotation.inTransition(buffer))
+    XCTAssertTrue(animation.hold(unstable: true, at: 1))
+    XCTAssertTrue(animation.active(at: 1.09))
+    XCTAssertFalse(animation.active(at: 1.2))
+    for tick in 0...15 { _ = animation.hold(unstable: true, at: 2 + Double(tick) / 10) }
+    XCTAssertFalse(animation.active(at: 3.51))
+    XCTAssertTrue(animation.hold(unstable: true, at: 4))
+  }
+
+  func testTransparentPhoneGripsAtLandscapeCorners() {
+    let r = CGRect(x: 6, y: 44, width: 842, height: 427)
+    for below in [true, false] {
+      for phase: CGFloat in [0, 1] {
+        let chrome = PinFrame(picture: r, phase: phase, below: below, corners: PinCorners().forPhone(size: r.size))
+        XCTAssertEqual(Set(chrome.grips.map { $0.1.rawValue }).count, 8)
+        for (area, expected) in chrome.grips {
+          let p = CGPoint(x: area.midX, y: area.midY)
+          XCTAssertEqual(PinBorder.hit(p, in: r, chrome: chrome), expected)
+        }
+        for (area, expected) in PinBorder.grips(r).prefix(4) {
+          for p in [CGPoint(x: area.midX, y: area.midY),
+                    CGPoint(x: area.midX < r.midX ? r.minX + 1 : r.maxX - 1,
+                            y: area.midY < r.midY ? r.minY + 1 : r.maxY - 1)] {
+            XCTAssertEqual(PinBorder.hit(p, in: r, chrome: chrome), expected)
+          }
+        }
+        let point = CGPoint(x: chrome.gripBounds.maxX - 6, y: chrome.gripBounds.minY + 10)
+        XCTAssertEqual(PinBorder.hit(point, in: r, chrome: chrome), [.right, .bottom])
+        let outside = CGPoint(x: chrome.gripBounds.maxX + 3, y: chrome.gripBounds.minY - 2)
+        XCTAssertEqual(PinBorder.hit(outside, in: r, chrome: chrome), [.right, .bottom])
+        XCTAssertTrue(PinBorder.hit(chrome.pinCenter, in: r, chrome: chrome).isEmpty)
+        XCTAssertTrue(PinBorder.hit(CGPoint(x: r.midX, y: r.midY), in: r, chrome: chrome).isEmpty)
+      }
+    }
+  }
+
+  func testPinDefaultsToOpaqueAndRespectsSavedOpacity() throws {
+    var prefs = Preferences()
+    XCTAssertEqual(prefs.opacity, 1)
+    prefs.opacity = 0.72
+    let saved = try JSONEncoder().encode(prefs)
+    XCTAssertEqual(try JSONDecoder().decode(Preferences.self, from: saved).opacity, 0.72)
+  }
+
+  func testRotationDetectionForOrdinaryWindows() {
+    let portrait = CGSize(width: 400, height: 800)
+    let landscape = CGSize(width: 800, height: 400)
+    let square = CGSize(width: 800, height: 800)
+    XCTAssertTrue(PinRotation.mayRotate(from: portrait, to: square))
+    XCTAssertTrue(PinRotation.mayRotate(from: landscape, to: square))
+    XCTAssertTrue(PinRotation.mayRotate(from: portrait, to: landscape))
+    XCTAssertFalse(PinRotation.mayRotate(from: square, to: CGSize(width: 801, height: 800)))
+    XCTAssertFalse(PinRotation.mayRotate(from: portrait, to: CGSize(width: 408, height: 808)))
+    var rotation = PinRotation()
+    XCTAssertFalse(rotation.ready(square, current: portrait, at: 0, phone: false))
+    XCTAssertFalse(rotation.ready(square, current: portrait, at: 0.5, phone: false))
+    XCTAssertFalse(rotation.ready(landscape, current: portrait, at: 0.6, phone: false))
+    XCTAssertTrue(rotation.ready(landscape, current: portrait, at: 0.75, phone: false))
+    XCTAssertFalse(rotation.ready(square, current: landscape, at: 1, phone: false))
+    XCTAssertTrue(rotation.ready(square, current: landscape, at: 2, phone: false))
+  }
+
+  func testPhoneNeverCommitsRotationEnvelope() {
+    let portrait = CGSize(width: 467, height: 1024)
+    let landscape = CGSize(width: 994, height: 497)
+    let envelope = CGSize(width: 1100, height: 1098)
+    for (start, end) in [(portrait, landscape), (landscape, portrait), (envelope, portrait)] {
+      var rotation = PinRotation()
+      for t in [0.0, 0.09, 0.86, 1.8, 5.0] {
+        XCTAssertFalse(rotation.ready(envelope, current: start, at: t, phone: true))
+      }
+      XCTAssertFalse(rotation.ready(end, current: start, at: 5.01, phone: true))
+      XCTAssertTrue(rotation.ready(end, current: start, at: 5.15, phone: true))
+    }
+    var cancelled = PinRotation()
+    XCTAssertFalse(cancelled.ready(envelope, current: portrait, at: 0, phone: true))
+    XCTAssertFalse(cancelled.ready(landscape, current: portrait, at: 1, phone: true))
+    XCTAssertFalse(cancelled.ready(envelope, current: portrait, at: 1.05, phone: true))
+    XCTAssertTrue(cancelled.ready(portrait, current: portrait, at: 1.1, phone: true))
+    XCTAssertNil(cancelled.candidate)
+  }
+
+  func testPhoneRotationWaitsForStableGeometryAndMatchingCapture() {
+    var rotation = PinRotation()
+    let portrait = CGSize(width: 266, height: 588)
+    let landscape = CGSize(width: 588, height: 266)
+    let square = CGSize(width: 588, height: 588)
+    XCTAssertFalse(rotation.ready(square, current: portrait, at: 0, phone: true))
+    XCTAssertFalse(rotation.ready(square, current: portrait, at: 0.45, phone: true))
+    XCTAssertFalse(rotation.ready(landscape, current: portrait, at: 0.5, phone: true))
+    XCTAssertTrue(rotation.ready(landscape, current: portrait, at: 0.65, phone: true))
+    XCTAssertFalse(PinRotation.matches(CGSize(width: 532, height: 1176), target: landscape, scale: 2))
+    XCTAssertTrue(PinRotation.matches(CGSize(width: 1176, height: 532), target: landscape, scale: 2))
+    XCTAssertTrue(rotation.ready(portrait, current: portrait, at: 0.7, phone: true))
+    XCTAssertNil(rotation.candidate)
+    let screen = CGRect(x: -1440, y: 0, width: 1440, height: 900)
+    let frame = CGRect(x: -280, y: 100, width: 266, height: 588)
+    let result = PinRotation.centered(landscape, around: frame, visible: screen)
+    XCTAssertTrue(screen.contains(result))
+    XCTAssertEqual(result.size, landscape)
+  }
+
+  func testPhoneCornersAndRoundedResizeGrip() {
+    let rect = CGRect(x: 6, y: 44, width: 266, height: 588)
+    let corners = PinCorners().forPhone(size: rect.size)
+    for below in [false, true] {
+      for phase: CGFloat in [0, 0.5, 1, 1.04] {
+        let chrome = PinFrame(picture: rect, phase: phase, below: below, corners: corners)
+        XCTAssertTrue(chrome.outline.contains(chrome.pinCenter))
+        XCTAssertFalse(chrome.picturePath.contains(CGPoint(x: rect.minX + 1, y: rect.minY + 1)))
+        XCTAssertTrue(chrome.picturePath.contains(CGPoint(x: rect.midX, y: rect.midY)))
+        XCTAssertFalse(chrome.outline.contains(CGPoint(x: rect.minX + 1, y: chrome.bounds.minY + 1)))
+        XCTAssertTrue(PinBorder.hit(chrome.pinCenter, in: rect, chrome: chrome).isEmpty)
+      }
+    }
+    let bar = PinFrame(picture: rect, phase: 1, below: false, corners: corners)
+    let point = CGPoint(x: rect.minX + 13, y: rect.minY + 13)
+    XCTAssertTrue(bar.outline.contains(point))
+    XCTAssertEqual(PinBorder.hit(point, in: rect, chrome: bar), [.bottom, .left])
+    XCTAssertTrue(PinBorder.hit(CGPoint(x: rect.minX + 23, y: rect.minY + 23), in: rect, chrome: bar).isEmpty)
+  }
+
   func testHoverTiming() {
     let opening = (0...100).map { PinFrame.progress(CGFloat($0) / 100, opening: true) }
     let closing = (0...100).map { PinFrame.progress(CGFloat($0) / 100, opening: false) }

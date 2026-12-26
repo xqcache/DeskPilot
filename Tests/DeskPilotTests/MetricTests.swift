@@ -64,6 +64,71 @@ final class MetricTests: XCTestCase {
     XCTAssertEqual(RankedProcess.parse((1...20).map { "\($0) \($0) app" }.joined(separator: "\n")).count, 10)
   }
 
+  func testNetworkRankingDiscardsFirstFrameAndRanksDirectionsSeparately() throws {
+    let sample = try XCTUnwrap(NetworkRanking.parse("""
+      ,bytes_in,bytes_out,
+      Old.7,700000000,900000000,
+      ,bytes_in,bytes_out,
+      Test App, v1.0.22,4000000,250,
+      Helper.8,500,20000,
+      Download.19,1000,0,
+      Upload.12,0,4000,
+      Idle.15,0,0,
+      Invalid.0,4500000,0,
+      Bad.4,-100,0,
+      broken
+      """, seconds: 2))
+    XCTAssertEqual(sample.download.map(\.id), [22, 19, 8])
+    XCTAssertEqual(sample.upload.map(\.id), [8, 12, 22])
+    XCTAssertEqual(sample.download.first?.name, "Test App, v1.0")
+    XCTAssertEqual(Metric.speed(sample.download.first?.value), "2.0 MB/s")
+    XCTAssertEqual(Metric.speed(sample.upload.first?.value), "10 KB/s")
+    XCTAssertEqual(Metric.speed(sample.upload.last?.value), "125 B/s")
+  }
+
+  func testLocalProxyClientsAndTunnelForwardingAreSeparate() throws {
+    let ports = NetworkRanking.localPorts([
+      "HTTPEnable": 1, "HTTPProxy": "127.0.0.1", "HTTPPort": 1082,
+      "HTTPSEnable": 1, "HTTPSProxy": "proxy.example", "HTTPSPort": 8000,
+      "SOCKSEnable": 0, "SOCKSProxy": "localhost", "SOCKSPort": 1080])
+    XCTAssertEqual(ports, [1082])
+    let sample = try XCTUnwrap(NetworkRanking.parse("""
+      ,interface,bytes_in,bytes_out,
+      App.42,,700000000,4500,
+      ,interface,bytes_in,bytes_out,
+      App.42,,9000000,4500,
+      tcp4 127.0.0.1:40001<->127.0.0.1:1082,lo0,,,
+      tcp4 127.0.0.1:43210<->127.0.0.1:1082,lo0,6000000,2000,
+      tcp4 127.0.0.1:9999<->127.0.0.1:4444,lo0,1000000,500,
+      tcp4 192.0.2.2:3222<->192.0.2.3:443,utun5,2000000,2000,
+      Other.43,,40000,2000,
+      tcp6 [::1]:1234<->[::1]:1082,lo0,40000,2000,
+      Proxy.54,,5000,6200000,
+      tcp4 127.0.0.1:1082<->127.0.0.1:43210,lo0,2000,6000000,
+      tcp4 192.0.2.2:3211<->192.0.2.4:443,en1,6100000,4000,
+      Extension.55,,2100000,4000,
+      udp4 192.0.2.2:1133<->192.0.2.3:443,en1,,,
+      udp4 192.0.2.2:3333<->192.0.2.3:443,en1,2100000,4000,
+      """, seconds: 2, proxyPorts: ports, isTunnel: { $0 == 55 }))
+    XCTAssertEqual(sample.download.map(\.id), [42, 43])
+    XCTAssertEqual(sample.download.map(\.value), [4000, 20])
+    XCTAssertEqual(sample.upload.map(\.value), [2, 1])
+    XCTAssertEqual(sample.forwardedDown, 4100)
+    XCTAssertEqual(sample.forwardedUp, 4)
+  }
+
+  func testNetworkRankingHandlesIdleMissingAndDuplicateRows() throws {
+    let header = ",bytes_in,bytes_out,\n"
+    XCTAssertNil(NetworkRanking.parse(header + "Example.1,5000,1000,", seconds: 1))
+    XCTAssertNil(NetworkRanking.parse(header + header, seconds: 0))
+    let empty = try XCTUnwrap(NetworkRanking.parse(header + header, seconds: 1))
+    XCTAssertTrue(empty.download.isEmpty && empty.upload.isEmpty)
+    let lines = (1...15).map { "App.\($0),100,\($0)," }.joined(separator: "\n")
+    let sample = try XCTUnwrap(NetworkRanking.parse(header + header + lines + "\nApp.1,100,1,", seconds: 1))
+    XCTAssertEqual(sample.download.map(\.id), Array(1...10))
+    XCTAssertEqual(sample.upload.map(\.id), Array((6...15).reversed()))
+  }
+
   func testDashboardCPUComponentsUseSameTickWindow() {
     let reading = SystemSampler.cpuReading([10, 20, 65, 5], [0, 0, 0, 0])
     XCTAssertEqual(reading?.value, 35)

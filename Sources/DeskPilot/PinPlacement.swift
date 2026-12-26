@@ -40,6 +40,39 @@ enum PinGeometry {
   static func near(_ a: CGRect, _ b: CGRect) -> Bool { WindowTarget.near(a, b) }
 }
 
+enum PinWindowAction {
+  case close, minimize
+
+  var attribute: String { self == .close ? kAXCloseButtonAttribute : kAXMinimizeButtonAttribute }
+  var verb: String { self == .close ? "关闭" : "最小化" }
+
+  // Only resolution can be retried. Even a timed-out press may have reached
+  // the app, which can open a save sheet or veto the close.
+  @MainActor func perform(
+    resolve: () throws -> () -> AXError, completed: () -> Bool
+  ) async throws {
+    let delays = [50, 90, 160]
+    for delay in delays {
+      try await Task.sleep(for: .milliseconds(delay))
+      if completed() { return }
+      let press: () -> AXError
+      do {
+        press = try resolve()
+      } catch {
+        if delay == delays.last { throw error }
+        continue
+      }
+      let status = press()
+      guard status != .success else { return }
+      for wait in [60, 120, 240, 400] {
+        try await Task.sleep(for: .milliseconds(wait))
+        if completed() { return }
+      }
+      throw Issue("未确认原窗口是否已" + verb + "，请在原窗口中检查（AX " + String(status.rawValue) + "）。")
+    }
+  }
+}
+
 // No title-based guesses. Only a single matching window of the same process
 // may move. Keep enough geometry to undo that move after an interrupted session.
 final class PinPlacement {
@@ -100,7 +133,40 @@ final class PinPlacement {
     }
     return NSRunningApplication(processIdentifier: pid)?.launchDate
   }
-  func button(_ attribute: String, on window: AXUIElement) -> AXUIElement? {
+  @MainActor func perform(_ action: PinWindowAction, on original: AXUIElement) async throws {
+    try await action.perform {
+      // Activation can replace title-bar controls. Check the original AX
+      // identity as well as the PID and CGWindowID after the handoff.
+      let window = try targetWindow.sourceWindow(matching: original)
+      guard let control = button(action.attribute, on: window) else {
+        throw Issue("原窗口的" + action.verb + "按钮不可用。")
+      }
+      AXUIElementSetMessagingTimeout(control, 0.5)
+      return { AXUIElementPerformAction(control, kAXPressAction as CFString) }
+    } completed: {
+      guard let rows = CGWindowListCopyWindowInfo(.optionIncludingWindow, id) as? [[String: Any]]
+      else { return false }
+      guard let row = rows.first, row[kCGWindowOwnerPID as String] as? pid_t == pid else {
+        return true  // The original window or its process is gone.
+      }
+      if action == .minimize {
+        var minimized: CFTypeRef?
+        return AXUIElementCopyAttributeValue(original, kAXMinimizedAttribute as CFString, &minimized)
+          == .success && minimized as? Bool == true
+      }
+      // AppKit may retain a closed window. Off-screen alone is insufficient
+      // because a parked or hidden window can still be open.
+      guard row[kCGWindowIsOnscreen as String] as? Bool != true else { return false }
+      var value: CFTypeRef?
+      let app = AXUIElementCreateApplication(pid)
+      AXUIElementSetMessagingTimeout(app, 0.25)
+      guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &value) == .success,
+        let windows = value as? [AXUIElement] else { return false }
+      return !windows.contains { CFEqual($0, original) }
+    }
+  }
+
+  private func button(_ attribute: String, on window: AXUIElement) -> AXUIElement? {
     var value: CFTypeRef?
     guard AXUIElementCopyAttributeValue(window, attribute as CFString, &value) == .success,
       let value, CFGetTypeID(value) == AXUIElementGetTypeID()

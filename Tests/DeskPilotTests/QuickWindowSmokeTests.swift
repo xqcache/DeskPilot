@@ -39,7 +39,7 @@ final class QuickWindowSmokeTests: XCTestCase {
     model.statusController.preview(.example)
     let menu = QuickWindow()
     defer { menu.close() }
-    for group: [Metric] in [[], [.memory], [.cpu]] {
+    for group: [Metric] in [[], [.memory], [.cpu], [.upload, .download], [.upload], [.download]] {
       menu.toggle(button, model: model, group: group)
       let firstFrame = try XCTUnwrap(app.windows.first {
         $0.isVisible && $0.level == .popUpMenu && $0 is NSPanel

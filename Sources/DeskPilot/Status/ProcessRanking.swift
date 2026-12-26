@@ -37,10 +37,43 @@ struct RankedProcess: Identifiable, Sendable {
 }
 
 struct ProcessRanking: View {
-  let cpu: Bool
+  let metric: Metric
   let interval: Int
   var preview = false
-  @State private var rows: [RankedProcess]?
+  @State private var snapshot: [RankedProcess]?
+  @State private var network: NetworkRanking?
+  @State private var direction: Metric?
+  @State private var unavailable = false
+  private var cpu: Bool { metric == .cpu }
+  private var active: Metric { direction ?? metric }
+  private var rows: [RankedProcess]? {
+    guard metric.network else { return snapshot }
+    return active == .upload ? network?.upload : network?.download
+  }
+
+  private func formatted(_ value: Double) -> String {
+    if metric.network { return Metric.speed(value) }
+    return cpu ? String(format: "%.1f%%", value) : String(format: "%.0f MB", value / 1024)
+  }
+
+  private var hint: String {
+    if metric.network { return "统计应用直连、隧道和发往本机系统代理的流量。代理转发单独显示，不与应用相加。" }
+    return cpu ? "进程占用按单核 100% 计算" : "常驻内存"
+  }
+
+  private var forwarding: Double {
+    guard let network else { return 0 }
+    return active == .upload ? network.forwardedUp : network.forwardedDown
+  }
+
+  private var emptyText: String {
+    if unavailable { return "暂时无法读取进程网速" }
+    if rows == nil { return "正在读取…" }
+    if forwarding > 0 { return "仅检测到代理转发，暂未识别来源应用" }
+    if metric.network { return active == .upload ? "暂无上传流量" : "暂无下载流量" }
+    return "暂无进程数据"
+  }
+
   @State private var expanded = false
   @State private var icons: [Int: NSImage] = [:]
 
@@ -54,14 +87,20 @@ struct ProcessRanking: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 9) {
       HStack {
-        Text(cpu ? "高占用进程" : "常驻内存").fontWeight(.semibold)
+        Text(metric.network ? "进程网速" : cpu ? "高占用进程" : "常驻内存").fontWeight(.semibold)
+        if metric.network {
+          Picker("排行方向", selection: Binding(get: { active }, set: { direction = $0 })) {
+            Text("下载").tag(Metric.download)
+            Text("上传").tag(Metric.upload)
+          }.labelsHidden().pickerStyle(.segmented).controlSize(.small).frame(width: 112)
+        }
         Spacer()
         if let rows, rows.count > 5 {
           Button(expanded ? "收起" : "全部 \(rows.count) 项") { expanded.toggle() }
             .buttonStyle(.plain).foregroundStyle(.tint).font(.caption)
         }
       }
-      // Five 23 pt rows, including four 9 pt gaps, even before ps returns.
+      // Five 23 pt rows, including four 9 pt gaps, even before the first sample.
       VStack(spacing: 9) {
       if let rows, let first = rows.first {
         ForEach(Array(rows.prefix(expanded ? 10 : 5))) { row in
@@ -76,41 +115,71 @@ struct ProcessRanking: View {
             }
             Text(row.name).lineLimit(1).minimumScaleFactor(0.87).truncationMode(.tail)
             Spacer(minLength: 1)
-            DashboardBar(value: row.value / first.value * 100, tint: cpu ? Metric.cpu.tint : Metric.memory.tint)
+            DashboardBar(value: row.value / first.value * 100, tint: active.tint)
               .frame(width: 56)
-            Text(
-              cpu
-                ? String(format: "%.1f%%", row.value) : String(format: "%.0f MB", row.value / 1024)
-            )
-            .monospacedDigit().font(.system(size: 12, weight: .medium)).frame(width: 60, alignment: .trailing)
+            Text(formatted(row.value))
+              .monospacedDigit().font(.system(size: 12, weight: .medium))
+              .lineLimit(1).minimumScaleFactor(0.8)
+              .frame(width: metric.network ? 76 : 60, alignment: .trailing)
           }.frame(height: 23).font(.system(size: 13)).help("\(row.name) · PID \(row.id)")
         }
 
       } else {
-        Text(rows == nil ? "正在读取…" : "暂无进程数据").foregroundStyle(.secondary)
+        Text(emptyText).foregroundStyle(.secondary)
       }
       }.frame(maxWidth: .infinity, minHeight: 151, alignment: .top)
-    }.dashboardCard().help(cpu ? "进程占用按单核 100% 计算" : "常驻内存")
-      .task(id: cpu) {
+      if let network, network.forwardedDown > 0 || network.forwardedUp > 0 {
+        Divider()
+        HStack {
+          Text("代理转发（单列）")
+          Spacer()
+          Text(Metric.speed(forwarding)).monospacedDigit()
+        }.font(.caption).foregroundStyle(.secondary)
+      }
+    }.dashboardCard().help(hint)
+      .task(id: metric) {
         if preview {
-          rows = RankedProcess.parse("1 160.5 Terminal\n2 115.6 Safari\n3 42.7 Xcode\n4 32.4 WindowServer\n5 2.1 DeskPilot\n6 1.2 Finder")
+          if metric.network {
+            network = NetworkRanking(
+              download: RankedProcess.parse("1 12400 Safari\n2 5300 Xcode\n3 431 Music\n4 52 Mail\n5 0.3 Finder"),
+              upload: RankedProcess.parse("5 6700 Finder\n4 195 Mail\n1 71 Safari\n3 3 Music\n2 0.5 Xcode"))
+          } else {
+            snapshot = RankedProcess.parse("1 160.5 Terminal\n2 115.6 Safari\n3 42.7 Xcode\n4 32.4 WindowServer\n5 2.1 DeskPilot\n6 1.2 Finder")
+          }
           return
         }
         let useCPU = cpu
+        var first = true
         while !Task.isCancelled {
-          let snapshot = await Task.detached(priority: .utility) {
-            RankedProcess.sample(cpu: useCPU)
-          }.value
-          guard !Task.isCancelled else { return }
+          let previous = displayedProcesses
+          if metric.network {
+            let result = await NetworkRanking.sample(seconds: first ? 1 : max(1, interval))
+            guard !Task.isCancelled else { return }
+            network = result
+            unavailable = result == nil
+            first = false
+          } else {
+            let result = await Task.detached(priority: .utility) {
+              RankedProcess.sample(cpu: useCPU)
+            }.value
+            guard !Task.isCancelled else { return }
+            snapshot = result
+          }
           var next: [Int: NSImage] = [:]
-          for row in snapshot {
-            let known = rows?.contains { $0.id == row.id && $0.name == row.name } == true
+          for row in displayedProcesses where next[row.id] == nil {
+            let known = previous.contains { $0.id == row.id && $0.name == row.name }
             next[row.id] = (known ? icons[row.id] : nil) ?? icon(for: row)
           }
           icons = next
-          rows = snapshot
-          try? await Task.sleep(for: .seconds(max(3, interval)))
+          if !metric.network || unavailable {
+            try? await Task.sleep(for: .seconds(max(3, interval)))
+          }
         }
       }
+  }
+
+  private var displayedProcesses: [RankedProcess] {
+    if let network { return network.download + network.upload }
+    return snapshot ?? []
   }
 }

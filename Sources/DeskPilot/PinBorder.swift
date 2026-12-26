@@ -1,5 +1,26 @@
 import AppKit
 
+// A non-activating panel can receive mouse events while NSCursor.set() only
+// updates this application's cursor. Opt in on our own WindowServer connection
+// for the synchronous resize update only. Fall back to AppKit on other systems.
+@MainActor private enum PinCursor {
+  private typealias Connection = @convention(c) () -> Int32
+  private typealias Property = @convention(c) (Int32, Int32, CFString, CFBoolean) -> Int32
+  private static let connection = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGSMainConnectionID")
+    .map { unsafeBitCast($0, to: Connection.self) }
+  private static let property = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGSSetConnectionProperty")
+    .map { unsafeBitCast($0, to: Property.self) }
+
+  static func set(_ cursor: NSCursor) {
+    guard !NSApp.isActive, let connection, let property else { cursor.set(); return }
+    let id = connection()
+    let key = "SetsCursorInBackground" as CFString
+    guard property(id, id, key, kCFBooleanTrue) == 0 else { cursor.set(); return }
+    defer { _ = property(id, id, key, kCFBooleanFalse) }
+    cursor.set()
+  }
+}
+
 // The rim extends six points into the picture to keep every edge easy to grab.
 struct PinBorder: OptionSet {
   let rawValue: Int
@@ -14,13 +35,46 @@ struct PinBorder: OptionSet {
     if p.y >= rect.maxY - width { edge.insert(.top) }
     return edge
   }
-  // Cursor feedback and mouseDown must agree, even mid-animation or when
-  // the title bar has flipped to the bottom of the window.
+  // WindowServer discards fully transparent pixels. Keep the same eight
+  // regions for the backing layer, cursor rectangles and drag hit testing.
+  static func grips(_ rect: CGRect) -> [(CGRect, Self)] {
+    let reach = min(16, min(rect.width, rect.height) / 4)
+    let outer = rect.insetBy(dx: -width, dy: -width)
+    let w = reach + width
+    return [
+      (CGRect(x: outer.minX, y: outer.minY, width: w, height: w), [.bottom, .left]),
+      (CGRect(x: outer.maxX - w, y: outer.minY, width: w, height: w), [.bottom, .right]),
+      (CGRect(x: outer.minX, y: outer.maxY - w, width: w, height: w), [.top, .left]),
+      (CGRect(x: outer.maxX - w, y: outer.maxY - w, width: w, height: w), [.top, .right]),
+      (CGRect(x: outer.minX, y: rect.minY + reach, width: 2 * width, height: outer.height - 2 * w), .left),
+      (CGRect(x: outer.maxX - 2 * width, y: rect.minY + reach, width: 2 * width, height: outer.height - 2 * w), .right),
+      (CGRect(x: rect.minX + reach, y: outer.minY, width: outer.width - 2 * w, height: 2 * width), .bottom),
+      (CGRect(x: rect.minX + reach, y: outer.maxY - 2 * width, width: outer.width - 2 * w, height: 2 * width), .top),
+    ]
+  }
+
   static func hit(_ point: CGPoint, in picture: CGRect, chrome: PinFrame) -> Self {
-    var edge = hit(point, in: picture)
-    if point.y > picture.maxY && point.y < chrome.bounds.maxY - width { edge.remove(.top) }
-    if point.y < picture.minY && point.y > chrome.bounds.minY + width { edge.remove(.bottom) }
-    return edge
+    let bounds = chrome.gripBounds
+    guard bounds.insetBy(dx: -width, dy: -width).contains(point) else { return [] }
+    if chrome.pinRect.contains(point) && !picture.contains(point) { return [] }
+    if let grip = chrome.grips.first(where: { $0.0.contains(point) }) { return grip.1 }
+    // Keep a corner reachable when the header moves away from the pointer.
+    if picture.contains(point) {
+      let edge = hit(point, in: picture)
+      if !edge.isEmpty { return edge }
+    }
+    // The bezel of a large phone can have a radius over 60 points.
+    let dx = min(point.x - bounds.minX, bounds.maxX - point.x)
+    let dy = min(point.y - bounds.minY, bounds.maxY - point.y)
+    if max(dx, dy) <= 32, abs(dx - dy) <= 12 {
+      let left = point.x < bounds.midX
+      let bottom = point.y < bounds.midY
+      let test = CGPoint(x: point.x + (left ? -width : width), y: point.y + (bottom ? -width : width))
+      if !chrome.outline.contains(test) {
+        return [left ? .left : .right, bottom ? .bottom : .top]
+      }
+    }
+    return []
   }
   var cursor: NSCursor {
     guard !isEmpty else { return .arrow }
@@ -114,6 +168,7 @@ final class PinLight: NSButton {
 final class PinnedSurface: NSView {
   let video = CALayer()
   private let surround = CAShapeLayer()
+  private let gripLayer = CAShapeLayer()
   private let label = NSTextField(labelWithString: "")
   private(set) var lights = [PinLight]()
   private var pointer: CGPoint?
@@ -133,7 +188,13 @@ final class PinnedSurface: NSView {
     picture: CGRect(x: 6, y: 44, width: 300, height: 200), phase: 0, below: false)
   private var below = false
   private var corners = PinCorners()
+  private let phoneMask = CAShapeLayer()
+  private var phone = false
+  private var maskSize = CGSize.zero
+  private var lastCursorBounds = CGRect.zero
+  private var resizingCursor = false
   func updateCorners(_ value: PinCorners) {
+    maskSize = .zero
     corners = value
     render()
   }
@@ -149,12 +210,16 @@ final class PinnedSurface: NSView {
     effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
       ? Self.darkFill : Self.lightFill
   }
-  func install(title: String) {
+  func install(title: String, phone: Bool = false) {
+    self.phone = phone
+    if phone { video.mask = phoneMask }
     wantsLayer = true
     surround.fillRule = .evenOdd
     surround.lineJoin = .round
     surround.lineWidth = 2
     video.isOpaque = false
+    gripLayer.fillColor = CGColor(gray: 0.5, alpha: 0.016)
+    layer?.addSublayer(gripLayer)
     layer?.addSublayer(surround)
     video.contentsGravity = .resize
     layer?.addSublayer(video)
@@ -183,6 +248,7 @@ final class PinnedSurface: NSView {
     pin.imagePosition = .imageOnly
     pin.image = NSImage(systemSymbolName: "pin.fill", accessibilityDescription: "取消置顶")?
       .withSymbolConfiguration(.init(pointSize: 14, weight: .semibold))
+    pin.image?.isTemplate = true
     pin.contentTintColor = .systemBlue
     pin.toolTip = "取消置顶"
     pin.setAccessibilityLabel("取消置顶")
@@ -220,21 +286,38 @@ final class PinnedSurface: NSView {
   private func render() {
     let rect = picture
     guard rect.width >= 40, rect.height >= 40 else { return }
-    chrome = PinFrame(picture: rect, phase: phase, below: below, corners: corners)
+    let shape = phone ? corners.forPhone(size: rect.size) : corners
+    chrome = PinFrame(picture: rect, phase: phase, below: below, corners: shape)
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     defer { CATransaction.commit() }
+    if lastCursorBounds != chrome.gripBounds {
+      lastCursorBounds = chrome.gripBounds
+      gripLayer.frame = bounds
+      let path = CGMutablePath()
+      for (region, _) in chrome.grips { path.addRect(region) }
+      gripLayer.path = path
+      window?.invalidateCursorRects(for: self)
+    }
     surround.frame = bounds
     surround.contentsScale = window?.backingScaleFactor ?? 1
     surround.path = chrome.material
     let fill = frameFill
     if surround.fillColor != fill {
+      pin.contentTintColor = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        ? NSColor(srgbRed: 0.39, green: 0.75, blue: 1, alpha: 1)
+        : NSColor(srgbRed: 0.02, green: 0.39, blue: 0.91, alpha: 1)
       surround.fillColor = fill
       surround.strokeColor = fill
     }
     video.frame = rect
-    let center = chrome.pinCenter
-    pin.frame = CGRect(x: center.x - 13, y: center.y - 12, width: 26, height: 24).integral
+    if phone && maskSize != rect.size {
+      maskSize = rect.size
+      phoneMask.frame = video.bounds
+      var shift = CGAffineTransform(translationX: -rect.minX, y: -rect.minY)
+      phoneMask.path = chrome.picturePath.copy(using: &shift)
+    }
+    pin.frame = chrome.pinRect
     let alpha = chrome.controls
     let y = chrome.headerY
     for b in lights {
@@ -262,6 +345,27 @@ final class PinnedSurface: NSView {
     for light in lights where light.showingSymbol != over { light.showingSymbol = over }
   }
 
+  override func resetCursorRects() {
+    super.resetCursorRects()
+    for (region, edge) in chrome.grips.reversed() {
+      addCursorRect(region.intersection(bounds), cursor: edge.cursor)
+    }
+  }
+
+  // The panel misses mouseMoved when it is passing input to the original.
+  // Refresh on handoff too, without overriding the source's text/link cursor.
+  @discardableResult func updateCursor(at point: CGPoint, ownsPointer: Bool) -> Bool {
+    let edge = anchor?.edge ?? PinBorder.hit(point, in: picture, chrome: chrome)
+    if ownsPointer && !edge.isEmpty {
+      PinCursor.set(edge.cursor)
+      resizingCursor = true
+    } else if resizingCursor {
+      PinCursor.set(.arrow)
+      resizingCursor = false
+    }
+    return resizingCursor
+  }
+
   override func updateTrackingAreas() {
     super.updateTrackingAreas()
     if let tracking { removeTrackingArea(tracking) }
@@ -277,14 +381,8 @@ final class PinnedSurface: NSView {
   private func track(_ event: NSEvent) {
     guard let window else { return }
     pointerChanged?(window.convertPoint(toScreen: event.locationInWindow))
-    if event.type == .mouseExited && !dragging {
-      NSCursor.arrow.set()
-      return
-    }
-    if !window.ignoresMouseEvents {
-      let edge = anchor?.edge ?? PinBorder.hit(event.locationInWindow, in: picture, chrome: chrome)
-      edge.cursor.set()
-    }
+    updateCursor(at: event.locationInWindow, ownsPointer: dragging ||
+      (!window.ignoresMouseEvents && event.type != .mouseExited && bounds.contains(event.locationInWindow)))
   }
   override func cursorUpdate(with event: NSEvent) { track(event) }
   override func mouseMoved(with event: NSEvent) { track(event) }
@@ -340,6 +438,7 @@ final class PinnedSurface: NSView {
     link = nil
   }
   func stop() {
+    updateCursor(at: .zero, ownsPointer: false)
     stopLink()
     delay?.cancel()
     delay = nil
@@ -356,11 +455,11 @@ final class PinnedSurface: NSView {
     guard let window else { return }
     let point = event.locationInWindow
     let edge = PinBorder.hit(point, in: picture, chrome: chrome)
-    if edge.isEmpty && picture.contains(point) {
+    if edge.isEmpty && (picture.contains(point) || !chrome.outline.contains(point)) {
       pointerChanged?(window.convertPoint(toScreen: point))
       return
     }
-    edge.cursor.set()
+    updateCursor(at: point, ownsPointer: true)
     if event.clickCount == 2 && edge.isEmpty {
       unpin()
       return
@@ -370,7 +469,7 @@ final class PinnedSurface: NSView {
   }
   override func mouseDragged(with event: NSEvent) {
     guard let window, let anchor else { return }
-    anchor.edge.cursor.set()
+    if !anchor.edge.isEmpty { PinCursor.set(anchor.edge.cursor) }
     let point = window.convertPoint(toScreen: event.locationInWindow)
     let delta = CGPoint(x: point.x - anchor.point.x, y: point.y - anchor.point.y)
     let frame =
