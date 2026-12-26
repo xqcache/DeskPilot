@@ -52,6 +52,8 @@ final class DashboardSelection: ObservableObject {
 
   private(set) var previous: [Metric] = []
   private(set) var pageID = 0
+  @Published var extras = false
+  @Published var editingModules = false
   @Published private(set) var group: [Metric]
   @Published private(set) var closing: Closing?
   private(set) var dismissing = false
@@ -137,8 +139,8 @@ final class QuickWindow {
   func toggle(_ button: NSStatusBarButton, model: Model, group: [Metric]) {
     guard let window = button.window else { return }
     var anchor = window.convertToScreen(button.convert(button.bounds, to: nil))
-    guard let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) })
-      ?? window.screen else { return }
+    let pointerScreen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) }
+    guard let screen = model.smoke ? (panel?.screen ?? window.screen) : (pointerScreen ?? window.screen) else { return }
     if let panel, panel.screen === screen, let selection, !selection.dismissing {
       if !group.isEmpty, selection.group != group {
         source = button
@@ -177,12 +179,14 @@ final class QuickWindow {
     let root = Quick(model: model, pins: model.pins, monitors: model.monitors,
       dismissQuick: { [weak self] in self?.dismiss() }, available: placement.bounds.size, selection: selection,
       entranceX: placement.entranceX(click: click, showingDetails: true))
-      .fixedSize()
       // Resizing a visible NSPanel can present a clipped backing store for a frame.
       // Reserve the gauge column even while it is folded away.
       .frame(minWidth: placement.bounds.width >= 753 ? 753 : nil,
              minHeight: placement.bounds.width >= 753 ? min(720, placement.bounds.height) : nil,
              alignment: .topTrailing)
+      // Measure the full stack, including its minimum frame, outside the
+      // current panel proposal. Otherwise the initial 720 pt can cap expansion.
+      .fixedSize()
       .onGeometryChange(for: CGSize.self, of: { $0.size }) { [weak panel] size in
         let frame = placement.frame(size)
         DispatchQueue.main.async {
@@ -207,6 +211,9 @@ final class QuickWindow {
       context.timingFunction = CAMediaTimingFunction(name: .easeOut)
       panel.animator().alphaValue = 1
     }
+    // Interactive tests drive dismissal directly. Desktop clicks elsewhere
+    // must not invalidate their test panel.
+    guard !model.smoke else { return }
     let clicks: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
     global = NSEvent.addGlobalMonitorForEvents(matching: clicks) { [weak self] _ in self?.dismiss() }
     local = NSEvent.addLocalMonitorForEvents(matching: clicks.union(.keyDown)) { [weak self, weak panel] event in
@@ -230,17 +237,47 @@ struct GlassColumn<Content: View>: View {
     let column = content().frame(width: width).fixedSize(horizontal: false, vertical: true)
     ViewThatFits(in: .vertical) {
       column
-      ScrollView { column }.scrollIndicators(.hidden).frame(height: limit)
+      // Keep the native scroll host outside the Metal render pass.
+      ScrollView { column }
+        .scrollIndicators(.hidden).frame(height: limit)
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous)
+          .strokeBorder(.primary.opacity(0.15)).allowsHitTesting(false))
     }
       .frame(width: width).frame(maxHeight: limit, alignment: .top).fixedSize()
   }
 }
 
+extension Color {
+  static let dashboardNote = Color.primary.opacity(0.9)
+}
+
+struct DashboardAction: ButtonStyle {
+  @Environment(\.colorScheme) private var scheme
+  @State private var hovering = false
+
+  func makeBody(configuration: ButtonStyleConfiguration) -> some View {
+    configuration.label.fontWeight(.medium).foregroundStyle(.primary)
+      .lineLimit(1).padding(.horizontal, 8).frame(height: 23)
+      .background((scheme == .dark ? Color.black : Color.white)
+        .opacity(configuration.isPressed ? 0.36 : hovering ? 0.28 : 0.18), in: Capsule())
+      .overlay(Capsule().strokeBorder(.primary.opacity(hovering ? 0.35 : 0.15)))
+      .contentShape(Capsule()).onHover { hovering = $0 }
+  }
+}
+
+private struct DashboardCard: ViewModifier {
+  @Environment(\.colorScheme) private var scheme
+  func body(content: Content) -> some View {
+    let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+    content.padding(14).background((scheme == .dark ? Color.black : Color.white).opacity(0.10), in: shape)
+      .overlay(shape.strokeBorder(.primary.opacity(0.15)))
+  }
+}
+
 extension View {
   func dashboardCard() -> some View {
-    let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
-    return padding(14).background(.primary.opacity(0.055), in: shape)
-      .overlay(shape.strokeBorder(.primary.opacity(0.13)))
+    modifier(DashboardCard())
   }
 }
 
@@ -303,7 +340,7 @@ struct DashboardUnfold: GeometryEffect {
   }
 }
 
-private struct DashboardLamp: AnimatableModifier {
+struct DashboardLamp: AnimatableModifier {
   @Environment(\.colorScheme) private var scheme
   var progress: CGFloat
   let origin: CGPoint
@@ -314,8 +351,17 @@ private struct DashboardLamp: AnimatableModifier {
     set { progress = newValue }
   }
 
-  private static let library = Bundle.main.url(forResource: "Dashboard", withExtension: "metallib")
-    .map { ShaderLibrary(url: $0) }
+  static let libraryURL: URL? = {
+    // XCTest runs outside the signed app. Exercise the exact build under test.
+    let host = Bundle.main
+    if host.bundleURL.pathExtension != "app",
+       ProcessInfo.processInfo.environment["DESKPILOT_WINDOW_TEST"] == "1",
+       let path = ProcessInfo.processInfo.environment["DESKPILOT_TEST_APP"] {
+      return Bundle(path: path)?.url(forResource: "Dashboard", withExtension: "metallib")
+    }
+    return host.url(forResource: "Dashboard", withExtension: "metallib")
+  }()
+  private static let library = libraryURL.map { ShaderLibrary(url: $0) }
 
   @ViewBuilder func body(content: Content) -> some View {
     let t = min(1, max(0, progress))
@@ -359,13 +405,16 @@ struct DashboardEntrance: ViewModifier {
   let closing: Bool
   var detail = false
   var staged = false
+  let limit: CGFloat
 
   func body(content: Content) -> some View {
     let visible = shown && !closing
     let motion = Animation.timingCurve(0.33, 0.08, 0.32, 1, duration: DashboardTiming.duration(detail: detail, closing: false))
-    content
-      .modifier(DashboardLamp(progress: visible || reduceMotion ? 1 : 0, origin: origin, detail: detail))
-      .opacity(reduceMotion && !visible ? 0 : 1)
+    GlassColumn(width: detail ? MetricStrip.width : 388, limit: limit) {
+      content
+        .modifier(DashboardLamp(progress: visible || reduceMotion ? 1 : 0, origin: origin, detail: detail))
+        .opacity(reduceMotion && !visible ? 0 : 1)
+    }
       .transaction { transaction in
         if detail && closing && !reduceMotion && transaction.animation != nil {
           transaction.animation = .timingCurve(0.68, 0, 0.67, 0.92,

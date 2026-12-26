@@ -57,22 +57,23 @@ struct RemoteQuick: View {
         Image(systemName: "chevron.right")
       }.buttonStyle(.plain)
       if remote.active == nil, let d = remote.saved.first {
-        Button("重连") { remote.connect(d) }.buttonStyle(.link)
+        Button("重连") { remote.connect(d) }.buttonStyle(InlineAction())
       }
     }.padding(.vertical, 7)
     if remote.active != nil {
       HStack {
         Label("语音输入", systemImage: "mic")
         Spacer()
-        Menu(
-          model.remotePrefs.typing
-            ? VoiceSource.preferred(model.remotePrefs.inputSource, in: remote.sources)?.name
-              ?? "语音输入" : "纯麦克风"
-        ) {
+        let voice = model.remotePrefs.typing
+          ? VoiceSource.preferred(model.remotePrefs.inputSource, in: remote.sources)?.name
+            ?? "语音输入" : "纯麦克风"
+        Menu {
           Button("语音输入") { model.remotePrefs.typing = true }
           Button("纯麦克风") { model.remotePrefs.typing = false }
           Button("语音设置…") { open(2) }
-        }.fixedSize()
+        } label: {
+          menuLabel(voice)
+        }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
       }
     }
     HStack {
@@ -90,14 +91,22 @@ struct RemoteQuick: View {
         }
         Button("编辑按键…") { open(1) }
       } label: {
-        Text(
+        menuLabel(
           model.remotePrefs.profileName
             + (remote.fixedApp.isEmpty
               ? "" : " · " + (remote.fixedApp == "*" ? "通用" : TargetApp(remote.fixedApp).name))
         )
-        .lineLimit(1).truncationMode(.middle)
-      }.frame(maxWidth: 178)
+      }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
     }.padding(.vertical, 6)
+  }
+
+  // Native pop-up fields do not render in a SwiftUI layerEffect.
+  private func menuLabel(_ text: String) -> some View {
+    HStack(spacing: 5) {
+      Text(text).lineLimit(1).truncationMode(.middle)
+      Image(systemName: "chevron.down").font(.caption)
+    }.frame(maxWidth: 178, minHeight: 22, alignment: .trailing)
+      .foregroundStyle(.primary).contentShape(Rectangle())
   }
 }
 
@@ -302,7 +311,7 @@ struct RemoteSettings: View {
         HStack(spacing: 16) {
           Caption(title: "显示 DeskPilot 录音浮窗", note: "可拖动浮窗，双击复位。两种语音模式分别记住开关。")
           Spacer()
-          Button("预览") { remote.voice.preview(typing: p.typing) }.buttonStyle(.link)
+          Button("预览") { remote.voice.preview(typing: p.typing) }.buttonStyle(InlineAction())
           Toggle("显示 DeskPilot 录音浮窗", isOn: prefs.showVoiceOverlay).labelsHidden()
         }.frame(minHeight: 66)
       }
@@ -321,7 +330,7 @@ struct RemoteSettings: View {
       Button(remote.tab == 2 ? "语音输入" : "高级设置", systemImage: "chevron.left") {
         details = false
         remote.micTest = false
-      }.buttonStyle(.link)
+      }.buttonStyle(InlineAction())
       Text(title).font(.sectionTitle).padding(.leading, 16)
       Spacer()
       Button("重新检测", systemImage: "arrow.clockwise") { remote.refresh() }
@@ -401,7 +410,7 @@ struct RemoteSettings: View {
           next.startMS = 350
           next.intervalMS = 80
           model.remotePrefs = next
-        }.buttonStyle(.link)
+        }.buttonStyle(InlineAction())
       }
       Box {
         delay("双击间隔", prefs.doubleMS, 150...600)
@@ -414,7 +423,7 @@ struct RemoteSettings: View {
       }
       Box {
         Setting("虚拟麦克风驱动", 60) {
-          Button("管理驱动", systemImage: "chevron.right") { details = true }.buttonStyle(.link)
+          Button("管理驱动", systemImage: "chevron.right") { details = true }.buttonStyle(InlineAction())
         }
       }
     }

@@ -103,6 +103,9 @@ struct Quick: View {
   let dismissQuick: () -> Void
   @State private var displayID: UInt32?
   @State private var showMouse = false
+  @AppStorage("dashboard.modules") private var savedModules = ""
+
+  private var layout: QuickLayout { QuickLayout(model.smoke ? "" : savedModules) }
   @ObservedObject private var selection: DashboardSelection
   private var selected: [Metric] {
     get { selection.group }
@@ -140,7 +143,7 @@ struct Quick: View {
   }
 
   @AppStorage("dashboard.dark") private var dark = true
-  @State private var extras = false
+  @Environment(\.colorScheme) private var previewScheme
   private var app: TargetApp? { model.target }
   private var display: Monitors.Display? {
     monitors.list.first { $0.id == displayID } ?? monitors.list.first
@@ -161,31 +164,29 @@ struct Quick: View {
     let narrow = available.width < 753
     HStack(alignment: .top, spacing: 10) {
       if !selected.isEmpty {
-        GlassColumn(width: MetricStrip.width, limit: available.height) {
-          MetricPages(feed: model.statusController, group: selected, previous: selection.previous, pageID: selection.pageID,
-            interval: model.barPrefs.interval, live: !model.smoke, close: { selected = [] }) {
-              model.show(selected.first == .power || selected.first == .cost ? .energy : .status)
+        MetricPages(feed: model.statusController, group: selected, previous: selection.previous, pageID: selection.pageID,
+          interval: model.barPrefs.interval, live: !model.smoke, close: { selected = [] }) {
+            model.show(selected.first == .power || selected.first == .cost ? .energy : .status)
+          }
+          .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { height in
+            let animate = !reduced && detailHeight > 0 &&
+              DashboardSelection.direction(from: selection.previous, to: selected) != 0
+            guard height > 0, height != detailHeight else { return }
+            withAnimation(animate ? DashboardSelection.slide : nil) {
+              detailHeight = height
             }
-            .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { height in
-              let animate = !reduced && detailHeight > 0 &&
-                DashboardSelection.direction(from: selection.previous, to: selected) != 0
-              guard height > 0, height != detailHeight else { return }
-              withAnimation(animate ? DashboardSelection.slide : nil) {
-                detailHeight = height
-              }
-            }
-            .modifier(PageHeight(height: detailHeight))
-            .clipped()
-        }
+          }
+          .modifier(PageHeight(height: detailHeight))
+          .clipped()
         .modifier(DashboardEntrance(origin: narrow ? CGPoint(x: 355, y: 98) : detailOrigin, closing: selection.closing != nil,
-          detail: true, staged: initialSelection && !narrow))
+          detail: true, staged: initialSelection && !narrow, limit: available.height))
         .frame(minHeight: gaugeHeight, alignment: .top)
         .zIndex(1)
       }
       if selected.isEmpty || !narrow {
-        GlassColumn(width: 388, limit: available.height) { controls }
+        controls
           .coordinateSpace(name: "dashboardControls")
-          .modifier(DashboardEntrance(origin: CGPoint(x: entranceX, y: 0), closing: selection.closing == .main))
+          .modifier(DashboardEntrance(origin: CGPoint(x: entranceX, y: 0), closing: selection.closing == .main, limit: available.height))
       }
     }
     .onPreferenceChange(MetricRowPositions.self) { rowPositions = $0 }
@@ -194,7 +195,7 @@ struct Quick: View {
       if selected.isEmpty { detailHeight = 0 }
     }
     .font(.system(size: 13)).foregroundStyle(.primary).tint(.blue)
-    .environment(\.colorScheme, dark ? .dark : .light)
+    .environment(\.colorScheme, model.smoke ? previewScheme : (dark ? .dark : .light))
     .onChange(of: model.barPrefs.sampled) { _, enabled in
       if !enabled.union(StatusController.gauges).isSuperset(of: selected) { selected = [] }
     }
@@ -224,85 +225,105 @@ struct Quick: View {
           tile("深色模式", "circle.lefthalf.filled", $dark)
         }
         Divider()
-        QuickBatteries(monitor: model.statusController.batteries, devices: model.barPrefs.visibleDevices,
-                       configure: { model.show(.status) })
-        if model.prefs.display, let display {
-          Divider()
-          monitor(display)
+        if selection.editingModules {
+          QuickModuleEditor(draft: layout, cancel: { selection.editingModules = false }) { next in
+            savedModules = next.storage
+            selection.editingModules = false
+          }
+        } else {
+          let modules = layout.visible(expanded: selection.extras,
+            display: model.prefs.display && display != nil, remote: model.remotePrefs.enabled)
+          ForEach(modules, id: \.self) { module in
+            if module != modules.first { Divider() }
+            moduleView(module)
+          }
+          if selection.extras { systemControls }
         }
-        Divider()
-        HStack {
-          Button { model.show(.status) } label: {
-            Label("菜单栏设置", systemImage: "slider.horizontal.3")
-          }
-          Spacer()
-          if hasWarning { Circle().fill(.orange).frame(width: 6, height: 6) }
-          Button { extras.toggle() } label: {
-            Label("更多控制", systemImage: extras ? "chevron.up" : "chevron.down")
-          }
-        }.buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(.secondary)
-        if extras { additionalControls }
       }
     }
     .font(.system(size: 13)).toggleStyle(PilotSwitch(small: true))
     .padding(15).frame(width: 388).fixedSize(horizontal: false, vertical: true)
   }
 
-  private var additionalControls: some View {
+  @ViewBuilder private func moduleView(_ module: QuickModule) -> some View {
+    switch module {
+    case .pin:
+      QuickCard {
+        targetMenu
+        Divider().padding(.vertical, 6)
+        pinRow
+        if model.prefs.pin && model.screen && !pins.issue.isEmpty {
+          Text(pins.issue).font(.caption).foregroundStyle(.orange).fixedSize(
+            horizontal: false, vertical: true)
+        }
+      }
+    case .bluetooth:
+      QuickBatteries(model: model, monitor: model.statusController.batteries,
+                     configure: { model.show(.status) })
+    case .display:
+      if let display { monitor(display) }
+    case .mouse:
+      Button { showMouse = true } label: {
+        row(.mouse, "鼠标增强") {
+          Text(model.prefs.zoom ? "缩放已开启" : "缩放已关闭").foregroundStyle(Color.dashboardNote)
+          Image(systemName: "chevron.right")
+        }.contentShape(Rectangle())
+      }.buttonStyle(QuietButton())
+    case .remote:
+      QuickCard { RemoteQuick(model: model, remote: model.remote) }
+    case .more:
+      HStack {
+        Button { model.show(.status) } label: {
+          Label("菜单栏设置", systemImage: "slider.horizontal.3")
+        }
+        Spacer()
+        Button { selection.editingModules = true } label: {
+          Label("模块排序", systemImage: "arrow.up.arrow.down")
+        }.help("拖动调整模块顺序和常驻位置")
+        Spacer()
+        if hasWarning { Circle().fill(.orange).frame(width: 6, height: 6) }
+        Button { selection.extras.toggle() } label: {
+          Label("更多控制", systemImage: selection.extras ? "chevron.up" : "chevron.down")
+        }
+      }.buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(Color.dashboardNote)
+    }
+  }
+
+  private var systemControls: some View {
     VStack(spacing: 10) {
-        QuickCard {
-          targetMenu
-          Divider().padding(.vertical, 6)
-          Button {
-            showMouse = true
-          } label: {
-            row(.mouse, "鼠标增强") {
-              Text(model.prefs.zoom ? "缩放已开启" : "缩放已关闭").foregroundStyle(Color.quiet)
-              Image(systemName: "chevron.right")
-            }.contentShape(Rectangle())
-          }.buttonStyle(QuietButton())
-          pinRow
-          if model.prefs.pin && model.screen && !pins.issue.isEmpty {
-            Text(pins.issue).font(.caption).foregroundStyle(.orange).fixedSize(
-              horizontal: false, vertical: true)
-          }
+      HStack {
+        Toggle("显示器控制", isOn: model.enabled(.display)).font(.system(size: 12))
+          .contextMenu { Button("打开显示器设置") { model.show(.display) } }
+        Spacer()
+        Button {
+          model.toggleAll()
+        } label: {
+          Label(
+            model.suspended == nil ? "暂停全部" : "恢复全部",
+            systemImage: model.suspended == nil ? "pause.fill" : "play.fill"
+          )
+          .font(.system(size: 11, weight: .medium)).foregroundStyle(.primary)
+          .padding(.horizontal, 5).padding(.vertical, 3)
+        }.buttonStyle(QuietButton())
+      }.padding(.leading, 5)
+      HStack {
+        Button {
+          model.show(.privacy)
+        } label: {
+          HStack(spacing: 5) {
+            PageIcon(page: .privacy, size: 22)
+            Text("权限管理")
+            if hasWarning { Circle().fill(.orange).frame(width: 6, height: 6) }
+          }.padding(.vertical, 5).padding(.horizontal, 6)
         }
-        if model.remotePrefs.enabled {
-          QuickCard { RemoteQuick(model: model, remote: model.remote) }
-        }
-        HStack {
-          Toggle("显示器控制", isOn: model.enabled(.display)).font(.system(size: 12))
-            .contextMenu { Button("打开显示器设置") { model.show(.display) } }
-          Spacer()
-          Button {
-            model.toggleAll()
-          } label: {
-            Label(
-              model.suspended == nil ? "暂停全部" : "恢复全部",
-              systemImage: model.suspended == nil ? "pause.fill" : "play.fill"
-            )
-            .font(.system(size: 11, weight: .medium)).foregroundStyle(Color.accentColor)
-            .padding(.horizontal, 5).padding(.vertical, 3)
-          }.buttonStyle(QuietButton())
-        }.padding(.leading, 5)
-        HStack {
-          Button {
-            model.show(.privacy)
-          } label: {
-            HStack(spacing: 5) {
-              PageIcon(page: .privacy, size: 22)
-              Text("权限管理")
-              if hasWarning { Circle().fill(.orange).frame(width: 6, height: 6) }
-            }.padding(.vertical, 5).padding(.horizontal, 6)
-          }
-          Spacer()
-          Button {
-            NSApp.terminate(nil)
-          } label: {
-            Text("退出 DeskPilot").padding(.vertical, 5).padding(.horizontal, 6)
-          }.help("退出 DeskPilot")
-        }.buttonStyle(QuietButton()).font(.system(size: 12, weight: .medium)).foregroundStyle(
-          .secondary)
+        Spacer()
+        Button {
+          NSApp.terminate(nil)
+        } label: {
+          Text("退出 DeskPilot").padding(.vertical, 5).padding(.horizontal, 6)
+        }.help("退出 DeskPilot")
+      }.buttonStyle(QuietButton()).font(.system(size: 12, weight: .medium)).foregroundStyle(
+        Color.dashboardNote)
     }
   }
 
@@ -315,7 +336,7 @@ struct Quick: View {
         }
       }.help("打开设置")
       Spacer()
-      Text(Self.machine).font(.system(size: 12)).foregroundStyle(.secondary)
+      Text(Self.machine).font(.system(size: 12)).foregroundStyle(Color.dashboardNote)
       Button { model.show(.status) } label: {
         Image(systemName: "slider.horizontal.3").frame(width: 26, height: 26)
       }.help("菜单栏设置")
@@ -371,15 +392,15 @@ struct Quick: View {
           Text(app?.name ?? "选择应用").font(.system(size: 14, weight: .semibold)).lineLimit(1)
             .truncationMode(.middle).frame(maxWidth: 155, alignment: .leading)
           Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Color.dashboardNote)
         }
       }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
         .frame(maxWidth: 179, alignment: .leading).clipped().help(app?.name ?? "选择应用")
       Spacer(minLength: 0)
       if model.selected == nil {
-        Text("跟随前台").font(.system(size: 12)).foregroundStyle(Color.quiet)
+        Text("跟随前台").font(.system(size: 12)).foregroundStyle(Color.dashboardNote)
       } else {
-        Button("跟随前台") { model.selected = nil }.font(.callout).buttonStyle(.plain).foregroundStyle(.tint)
+        Button("跟随前台") { model.selected = nil }.font(.callout).buttonStyle(InlineAction())
       }
     }.padding(.vertical, 2)
   }
@@ -397,12 +418,12 @@ struct Quick: View {
     HStack(spacing: 5) {
       Text(value).lineLimit(1)
       Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
-    }.font(.system(size: 13, weight: .medium)).foregroundStyle(Color.action)
+    }.font(.system(size: 13, weight: .medium)).foregroundStyle(.primary)
   }
   private var pinRow: some View {
     row(.pin, "窗口置顶") {
       if !model.prefs.pin {
-        Button("前往设置") { model.show(.pin) }.buttonStyle(.plain).foregroundStyle(.tint).font(.callout)
+        Button("前往设置") { model.show(.pin) }.buttonStyle(InlineAction()).font(.callout)
       } else if !model.screen {
         Button {
           model.show(.privacy)
@@ -419,7 +440,7 @@ struct Quick: View {
         } label: {
           Label("点选窗口", systemImage: "scope")
             .font(.system(size: 12, weight: .semibold))
-            .foregroundStyle(Color.accentColor).padding(.horizontal, 8).padding(.vertical, 5)
+            .foregroundStyle(.primary).padding(.horizontal, 8).padding(.vertical, 5)
             .background(Color.accentColor.opacity(0.1), in: Capsule())
         }.buttonStyle(.plain).fixedSize().help("点击屏幕上的窗口以置顶或取消置顶，按 Esc 取消选择")
         Menu {
@@ -472,14 +493,14 @@ struct Quick: View {
           Divider()
           Button("显示器设置…") { model.show(.display) }
         } label: {
-          Image(systemName: "ellipsis").font(.system(size: 16)).foregroundStyle(.secondary)
+          Image(systemName: "ellipsis").font(.system(size: 16)).foregroundStyle(Color.dashboardNote)
         }
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().help(
           "切换显示器和调光方式")
       }.frame(height: 26)
       if d.maxVolume > 0 && model.prefs.panelVolume { level(d, true) }
       if !monitors.message.isEmpty {
-        Text(monitors.message).font(.caption).foregroundStyle(.secondary)
+        Text(monitors.message).font(.caption).foregroundStyle(Color.dashboardNote)
       }
     }
   }
@@ -501,7 +522,7 @@ struct Quick: View {
       DashboardSlider(value: Binding(get: { value }, set: { monitors.set(d.id, $0, volume: sound) }),
                       minimum: d.software && !sound ? 15 : 0)
       .accessibilityLabel(sound ? "音量" : "亮度")
-      Text("\(Int(value.rounded()))%").monospacedDigit().foregroundStyle(.secondary).frame(
+      Text("\(Int(value.rounded()))%").monospacedDigit().foregroundStyle(Color.dashboardNote).frame(
         width: 42, alignment: .trailing)
     }.frame(height: 26).disabled(monitors.probing)
   }
@@ -510,9 +531,10 @@ struct Quick: View {
     return Button { state.wrappedValue.toggle() } label: {
       VStack(spacing: 5) {
         Image(systemName: symbol).font(.system(size: 17, weight: .medium)).frame(height: 21)
-        Text(name).font(.system(size: 12, weight: .medium)).lineLimit(1)
+          .foregroundStyle(on ? ((model.smoke ? previewScheme == .dark : dark) ? Color(red: 0.50, green: 0.78, blue: 1) : Color.blue) : Color.primary)
+        Text(name).font(.system(size: 12, weight: on ? .semibold : .medium)).lineLimit(1)
+          .foregroundStyle(.primary)
       }.frame(maxWidth: .infinity).frame(height: 60)
-        .foregroundStyle(on ? (dark ? Color(red: 0.50, green: 0.78, blue: 1) : Color.blue) : Color.primary)
         .background(on ? Color(red: 0.36, green: 0.62, blue: 1).opacity(0.18) : Color.primary.opacity(0.055),
                     in: RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(
@@ -525,30 +547,50 @@ struct Quick: View {
   }
 }
 
-// Keep the native slider as the input and accessibility surface.
-private struct DashboardSlider: View {
+// The track and the pointer share the same bounds, including inside the Metal layer.
+struct DashboardSlider: View {
   @Binding var value: Double
   let minimum: Double
   @Environment(\.colorScheme) private var scheme
-  @FocusState private var focused: Bool
-  @State private var editing = false
+  @GestureState private var editing = false
+  private static let radius: CGFloat = 7
+
+  static func level(at x: CGFloat, width: CGFloat, minimum: Double) -> Double {
+    let travel = max(1, width - 2 * radius)
+    let fraction = min(1, max(0, (x - radius) / travel))
+    return (minimum + Double(fraction) * (100 - minimum)).rounded()
+  }
 
   var body: some View {
-    Slider(value: $value, in: minimum...100, onEditingChanged: { editing = $0 })
-      .controlSize(.small).focused($focused).opacity(0.02)
-      .overlay {
-        GeometryReader { geo in
-          let fraction = min(1, max(0, (value - minimum) / (100 - minimum)))
-          let x = 7 + (geo.size.width - 14) * fraction
-          ZStack(alignment: .leading) {
-            Capsule().fill(.primary.opacity(0.16)).frame(height: 6)
-            Capsule().fill(scheme == .dark ? Color.white : Color.blue).frame(width: x, height: 6)
-            Circle().fill(.white).frame(width: 14, height: 14)
-              .shadow(color: .black.opacity(0.2), radius: 2, y: 1)
-              .scaleEffect(editing ? 1.1 : 1).offset(x: x - 7)
-          }.frame(height: geo.size.height)
-        }.allowsHitTesting(false)
+    GeometryReader { geo in
+      let fraction = min(1, max(0, (value - minimum) / (100 - minimum)))
+      let offset = max(0, geo.size.width - 2 * Self.radius) * CGFloat(fraction)
+      ZStack(alignment: .leading) {
+        Capsule().fill(.primary.opacity(0.16)).frame(height: 6)
+        Capsule().fill(scheme == .dark ? Color.white : Color.blue)
+          .frame(width: offset + Self.radius, height: 6)
+        Circle().fill(.white).frame(width: 2 * Self.radius, height: 2 * Self.radius)
+          .shadow(color: .black.opacity(0.2), radius: 2, y: 1)
+          .scaleEffect(editing ? 1.1 : 1).offset(x: offset)
       }
-      .overlay { if focused { Capsule().stroke(Color.accentColor, lineWidth: 1).allowsHitTesting(false) } }
+      .frame(width: geo.size.width, height: geo.size.height, alignment: .leading)
+      .contentShape(Rectangle())
+      .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .local)
+        .updating($editing) { _, active, _ in active = true }
+        .onChanged { event in
+          let next = Self.level(at: event.location.x, width: geo.size.width, minimum: minimum)
+          if value != next { value = next }
+        })
+    }
+    .frame(minWidth: 40).frame(height: 26)
+    .focusable()
+    .onMoveCommand { direction in
+      switch direction {
+      case .left, .down: value = max(minimum, value - 1)
+      case .right, .up: value = min(100, value + 1)
+      default: break
+      }
+    }
+    .accessibilityRepresentation { Slider(value: $value, in: minimum...100, step: 1) }
   }
 }

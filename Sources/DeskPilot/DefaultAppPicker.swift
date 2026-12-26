@@ -97,7 +97,7 @@ struct DefaultAppPicker: View {
           Button("从列表移除") {
             remove()
             dismiss()
-          }.buttonStyle(.link)
+          }.buttonStyle(InlineAction())
             .help("仅从列表中移除，保留当前的系统默认应用")
         }
         Spacer()
@@ -124,9 +124,9 @@ struct DefaultAppPicker: View {
     HStack {
       Text("已选 \(selectedIDs.count) 类\(group.rawValue)文件").font(.system(size: 13, weight: .medium))
       Spacer()
-      Button("全选") { selectedIDs = Set(edit.rows.map(\.id)) }.foregroundStyle(Color.action)
+      Button("全选") { selectedIDs = Set(edit.rows.map(\.id)) }.foregroundStyle(Color.textInk)
       Text("·").foregroundStyle(Color.quiet)
-      Button("清空") { selectedIDs.removeAll() }.foregroundStyle(Color.action)
+      Button("清空") { selectedIDs.removeAll() }.foregroundStyle(Color.textInk)
     }.buttonStyle(.plain).tint(Color.action).padding(.bottom, -5)
     ScrollView {
       LazyVGrid(
@@ -154,7 +154,7 @@ struct DefaultAppPicker: View {
     HStack {
       Text("选择应用").font(.system(size: 13, weight: .medium))
       Spacer()
-      Button("从访达选择…") { chooseApplication() }.buttonStyle(.plain).foregroundStyle(Color.action)
+      Button("从访达选择…") { chooseApplication() }.buttonStyle(.plain).foregroundStyle(Color.textInk)
     }.padding(.bottom, -5)
   }
 
@@ -197,7 +197,7 @@ struct DefaultAppPicker: View {
           }
           if !batch {
             Button("从访达选择其他应用…", systemImage: "folder") { chooseApplication() }.buttonStyle(.plain)
-              .foregroundStyle(Color.action).frame(maxWidth: .infinity, alignment: .leading)
+              .foregroundStyle(Color.textInk).frame(maxWidth: .infinity, alignment: .leading)
               .padding(12)
           }
         }.padding(6)

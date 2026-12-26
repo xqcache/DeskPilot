@@ -30,6 +30,11 @@ final class StatusController: NSObject, ObservableObject {
       DispatchQueue.main.async { [weak self] in self?.storageIssue = true }
     }
   }
+  let recentRanking = RecentRanking<NetworkRanking>()
+  let recentGPU = RecentRanking<[RankedProcess]>()
+  let drives = DriveMonitor()
+  private var driveItems = [String: NSStatusItem]()
+  private var driveObservations = [String: NSKeyValueObservation]()
   let batteries = BatteryMonitor()
   private var batteryItems = [String: NSStatusItem]()
   private var batteryObservations = [String: NSKeyValueObservation]()
@@ -80,6 +85,8 @@ final class StatusController: NSObject, ObservableObject {
   }
 
   private func resetDashboard() {
+    recentRanking.store(nil)
+    recentGPU.store(nil)
     dashboardRevision += 1
     dashboardBusy = false
     extra = History()
@@ -111,14 +118,20 @@ final class StatusController: NSObject, ObservableObject {
     guard next != prefs else { return }
     let previous = prefs
     prefs = next
+    drives.changed = { [weak self] in
+      self?.objectWillChange.send()
+      self?.updateDrives()
+    }
+    if previous.drives != next.drives { drives.select(next.drives) }
+    updateDrives()
     batteries.changed = { [weak self] in
       self?.objectWillChange.send()
       self?.updateBatteries()
     }
-    if previous.devices != next.devices {
+    if previous.devices != next.devices || previous.barDevices != next.barDevices {
       close()
       reconcileBatteries()
-      batteries.select(next.visibleDevices)
+      batteries.select(next.monitoredDevices)
     }
     updateBatteries()
     if previous.groups != next.groups || previous.interval != next.interval {
@@ -136,14 +149,14 @@ final class StatusController: NSObject, ObservableObject {
       if dashboardVisible { resetDashboard() }
       schedule()
     }
-    if previous.sampled != next.sampled || previous.visibleDevices != next.visibleDevices {
+    if previous.sampled != next.sampled || previous.monitoredDevices != next.monitoredDevices || previous.drives != next.drives {
       observeSleep()
     }
     updateButtons()
   }
   private func observeSleep() {
     center.removeObserver(self)
-    if needsTimer || !prefs.visibleDevices.isEmpty {
+    if needsTimer || !prefs.monitoredDevices.isEmpty || prefs.drives.contains(where: { $0.visible }) {
       center.addObserver(self, selector: #selector(sleep), name: NSWorkspace.willSleepNotification, object: nil)
       center.addObserver(self, selector: #selector(wake), name: NSWorkspace.didWakeNotification, object: nil)
     } else {
@@ -158,12 +171,14 @@ final class StatusController: NSObject, ObservableObject {
     sleeping = true
     resetDashboard()
     batteries.pause(true)
+    drives.pause(true)
     close()
     schedule()
   }
   @objc private func wake() {
     sleeping = false
     batteries.pause(false)
+    drives.pause(false)
     history = History()
     updateButtons()
     schedule()
@@ -171,6 +186,10 @@ final class StatusController: NSObject, ObservableObject {
   func stop() {
     dashboardVisible = false
     resetDashboard()
+    drives.pause(true)
+    driveObservations.removeAll()
+    for item in driveItems.values { NSStatusBar.system.removeStatusItem(item) }
+    driveItems.removeAll()
     batteryObservations.removeAll()
     batteries.pause(true)
     center.removeObserver(self)
@@ -469,8 +488,66 @@ final class StatusController: NSObject, ObservableObject {
     image.isTemplate = !color
     return image
   }
+  func toggleDrive(_ device: DriveDevice) {
+    guard let model else { return }
+    if let index = model.barPrefs.drives.firstIndex(where: { $0.id == device.id }) {
+      model.barPrefs.drives[index].visible.toggle()
+    } else {
+      model.barPrefs.drives.append(device)
+    }
+  }
+
+  static func driveImage(_ drive: DriveDevice, report: DriveReport?, prefs: BarPreferences) -> NSImage {
+    var icon = prefs.presentation == .text ? nil : NSImage(systemSymbolName: drive.symbol, accessibilityDescription: nil)
+    let color = prefs.presentation == .gauges
+    if color, let original = icon {
+      icon = BarArtwork.glyph(.disk, value: nil, fallback: original)
+    }
+    let prefix = icon == nil ? String(drive.name.prefix(8)) + " " : ""
+    return render(prefix: prefix, value: report?.degrees ?? "—", symbol: icon, mode: prefs.width,
+      reference: prefix + "100°C", reserve: 0, color: color)
+  }
+
+  private func updateDrives() {
+    let visible = prefs.barDrives.filter { drives.report($0.id) != nil }
+    for (id, item) in driveItems where !visible.contains(where: { $0.id == id }) {
+      driveObservations[id] = nil
+      NSStatusBar.system.removeStatusItem(item)
+      driveItems[id] = nil
+    }
+    for drive in visible {
+      let id = drive.id
+      if driveItems[id] == nil {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        item.autosaveName = "DeskPilot.Drive." + id
+        item.behavior = [.removalAllowed]
+        item.isVisible = true
+        item.button?.target = self
+        item.button?.action = #selector(driveClicked(_:))
+        driveItems[id] = item
+        driveObservations[id] = item.observe(\.isVisible, options: [.new]) { [weak self] item, _ in
+          DispatchQueue.main.async { [weak self, weak item] in
+            guard let self, let item, !item.isVisible, self.driveItems[id] === item,
+              let index = self.model?.barPrefs.drives.firstIndex(where: { $0.id == id }) else { return }
+            self.model?.barPrefs.drives[index].inBar = false
+          }
+        }
+      }
+      guard let button = driveItems[id]?.button, let report = drives.report(id) else { continue }
+      Self.display(Self.driveImage(drive, report: report, prefs: prefs), on: button, mode: prefs.width)
+      let label = drive.name + " · " + report.degrees
+      button.toolTip = label
+      button.setAccessibilityLabel(label)
+    }
+  }
+
+  @objc private func driveClicked(_ sender: NSStatusBarButton) {
+    close()
+    model?.openMetric(sender, [.disk])
+  }
+
   private func reconcileBatteries() {
-    let visible = Set(prefs.visibleDevices.map(\.id))
+    let visible = Set(prefs.barDevices.map(\.id))
     for (id, item) in batteryItems where !visible.contains(id) {
       batteryObservations[id] = nil
       NSStatusBar.system.removeStatusItem(item)
@@ -487,14 +564,14 @@ final class StatusController: NSObject, ObservableObject {
       batteryObservations[id] = item.observe(\.isVisible, options: [.new]) { [weak self] item, _ in
         DispatchQueue.main.async { [weak self, weak item] in
           guard let self, let item, !item.isVisible, self.batteryItems[id] === item,
-            let index = self.prefs.devices.firstIndex(where: { $0.id == id }) else { return }
-          self.model?.barPrefs.devices[index].visible = false
+            self.prefs.barDevices.contains(where: { $0.id == id }) else { return }
+          self.model?.barPrefs.setBatteryMenu(id, false)
         }
       }
     }
   }
   private func updateBatteries() {
-    for device in prefs.visibleDevices {
+    for device in prefs.barDevices {
       guard let button = batteryItems[device.id]?.button else { continue }
       let report = batteries.reports.first { $0.id == device.id }
       let image = Self.batteryImage(device, level: report?.level, mode: prefs.width, style: prefs.presentation)
@@ -505,7 +582,7 @@ final class StatusController: NSObject, ObservableObject {
     }
   }
   @objc private func batteryClicked(_ sender: NSStatusBarButton) {
-    guard let device = prefs.visibleDevices.first(where: { batteryItems[$0.id]?.button === sender }) else { return }
+    guard let device = prefs.barDevices.first(where: { batteryItems[$0.id]?.button === sender }) else { return }
     close()
     batteries.refresh()
     let panel = NSPopover()

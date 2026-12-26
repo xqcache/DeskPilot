@@ -33,7 +33,10 @@ struct QuickMetrics: View {
 
   private func subtitle(_ key: Metric) -> String {
     if readings[key] == nil { return feed.dashboardHistory.pending || key == .cpu ? "采样中" : "暂无读数" }
-    if key == .disk { return "剩余" }
+    if key == .disk {
+      guard let hottest = feed.drives.hottest else { return "剩余" }
+      return (feed.drives.devices.filter(\.visible).count > 1 ? "最高" : "") + hottest.degrees
+    }
     if key == .memory { return readings[key]?.capacity?.amount ?? "已用" }
     let thermal: Metric = key == .cpu ? .cpuTemp : .gpuTemp
     if let sample = readings[thermal] { return thermal.value(sample.value) }
@@ -55,7 +58,7 @@ struct QuickMetrics: View {
             .stroke(key.tint, style: stroke).rotationEffect(.degrees(133.2))
           VStack(spacing: 1) {
             DashboardNumber(metric: key, value: value, size: 17)
-            Text(subtitle(key)).font(.system(size: 10)).foregroundStyle(.secondary)
+            Text(subtitle(key)).font(.system(size: 10)).foregroundStyle(Color.dashboardNote)
               .lineLimit(1).minimumScaleFactor(0.8)
           }.frame(width: 51).offset(y: 3)
         }.frame(width: 62, height: 60)
@@ -68,7 +71,15 @@ struct QuickMetrics: View {
         .overlay(
           RoundedRectangle(cornerRadius: 14).stroke(
             Color.primary.opacity(0.07)))
-    }.buttonStyle(.plain).help(key.title).metricSource(key)
+    }.buttonStyle(.plain)
+      .accessibilityLabel(names[index])
+      .accessibilityValue(key.value(value) + " " + subtitle(key))
+      .help(key == .disk ? diskHelp : key.title).metricSource(key)
+  }
+
+  private var diskHelp: String {
+    guard let report = feed.drives.hottest else { return Metric.disk.title }
+    return Metric.disk.title + " · " + report.device.name + " " + report.degrees
   }
 
   private func indicator(_ key: Metric) -> some View {
@@ -135,8 +146,10 @@ struct QuickMetrics: View {
 }
 
 struct QuickBatteries: View {
+  @ObservedObject var model: Model
   @ObservedObject var monitor: BatteryMonitor
-  let devices: [BatteryDevice]
+  private var devices: [BatteryDevice] { model.barPrefs.visibleDevices }
+  @State private var choosing = false
   let configure: () -> Void
   @State private var expanded = true
 
@@ -146,43 +159,93 @@ struct QuickBatteries: View {
         Image(systemName: "wave.3.right").foregroundStyle(.cyan)
         Text("蓝牙设备").fontWeight(.semibold)
         Spacer()
-        if devices.isEmpty {
-          Button("添加设备", action: configure).buttonStyle(.plain)
-        } else {
+        if !devices.isEmpty && !choosing {
           let connected = devices.filter { device in monitor.reports.contains { $0.id == device.id } }
           Button { expanded.toggle() } label: {
             HStack {
               Text("已连接 \(connected.count) 台")
               Image(systemName: expanded ? "chevron.down" : "chevron.right").font(.caption)
-            }.foregroundStyle(.secondary)
+            }.foregroundStyle(Color.dashboardNote)
           }.buttonStyle(.plain)
         }
+        Button(choosing ? "完成" : "选择设备") {
+          choosing.toggle()
+          expanded = true
+        }.buttonStyle(DashboardAction())
       }.frame(height: 24).contextMenu {
         Button("刷新电量") { monitor.refresh() }
         Button("管理设备", action: configure)
       }
-      if expanded {
-      ForEach(devices) { device in
-        let report = monitor.reports.first { $0.id == device.id }
-        HStack(spacing: 9) {
-          Image(systemName: device.symbol).frame(width: 25, height: 25).background(.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 8))
-          Text(device.name).lineLimit(1)
-          Spacer()
-          Text(report?.label ?? "未连接").monospacedDigit().foregroundStyle(.secondary)
-          if let level = report?.level {
-            HStack(spacing: 1) {
-              RoundedRectangle(cornerRadius: 3).strokeBorder(.secondary)
-                .frame(width: 22, height: 10)
-                .overlay(alignment: .leading) {
-                  RoundedRectangle(cornerRadius: 1).fill(level < 15 ? Color.orange : Metric.cpu.tint)
-                    .frame(width: CGFloat(level) * 0.18, height: 6).padding(.leading, 2)
-                }
-              Capsule().fill(.secondary).frame(width: 2, height: 4)
+      if choosing {
+        BatteryPanelChooser(model: model, monitor: monitor)
+      } else if expanded {
+        ForEach(devices) { device in
+          let report = monitor.reports.first { $0.id == device.id }
+          HStack(spacing: 9) {
+            Image(systemName: device.symbol).frame(width: 25, height: 25).background(.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 8))
+            Text(device.name).lineLimit(1)
+            Spacer()
+            Text(report?.label ?? "未连接").monospacedDigit().foregroundStyle(Color.dashboardNote)
+            if let level = report?.level {
+              HStack(spacing: 1) {
+                RoundedRectangle(cornerRadius: 3).strokeBorder(.secondary)
+                  .frame(width: 22, height: 10)
+                  .overlay(alignment: .leading) {
+                    RoundedRectangle(cornerRadius: 1).fill(level < 15 ? Color.orange : Metric.cpu.tint)
+                      .frame(width: CGFloat(level) * 0.18, height: 6).padding(.leading, 2)
+                  }
+                Capsule().fill(.secondary).frame(width: 2, height: 4)
+              }
             }
-          }
-        }.frame(height: 27).help(report?.detail ?? device.name)
-      }
+          }.frame(height: 27).help(report?.detail ?? device.name)
+        }
       }
     }
+  }
+}
+
+private struct BatteryPanelChooser: View {
+  @ObservedObject var model: Model
+  @ObservedObject var monitor: BatteryMonitor
+
+  var body: some View {
+    let saved = model.barPrefs.devices
+    let fresh = monitor.reports.filter { report in
+      report.level != nil && !saved.contains { $0.id == report.id }
+    }
+    let choices = saved + fresh.map(\.device)
+    VStack(alignment: .leading, spacing: 6) {
+      ForEach(choices) { device in
+        let report = monitor.reports.first { $0.id == device.id }
+        let selected = saved.contains { $0.id == device.id && $0.visible }
+        Button {
+          if saved.contains(where: { $0.id == device.id }) {
+            model.barPrefs.setBatteryPanel(device.id, !selected)
+          } else if let report {
+            model.barPrefs.addBattery(report)
+          }
+        } label: {
+          HStack {
+            Image(systemName: device.symbol).frame(width: 24)
+            Text(device.name).lineLimit(1)
+            if choices.filter({ $0.name == device.name }).count > 1 {
+              Text(device.id.suffix(6)).font(.caption.monospaced())
+            }
+            Spacer()
+            Text(report?.label ?? "未连接").monospacedDigit()
+            Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+          }.frame(height: 28).contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityLabel(device.name).accessibilityValue(selected ? "已显示" : "未显示")
+      }
+      HStack {
+        Text(choices.isEmpty ? (monitor.loading ? "正在查找设备…" : "未发现上报电量的设备") : "仅选择快捷面板显示的设备")
+          .foregroundStyle(Color.dashboardNote).font(.caption)
+        Spacer()
+        Button("刷新") { monitor.refresh() }.disabled(monitor.loading)
+        Button("管理设备") { model.show(.status) }
+      }.buttonStyle(InlineAction())
+    }
+    .onAppear { if !model.smoke { monitor.browse(true) } }
+    .onDisappear { if !model.smoke { monitor.browse(false) } }
   }
 }

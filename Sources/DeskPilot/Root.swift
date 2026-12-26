@@ -21,7 +21,7 @@ struct ProjectLinks: View {
         .accessibilityLabel("\(url.lastPathComponent) 的 GitHub 仓库")
         .help(url.absoluteString)
       }
-    }.buttonStyle(.link).font(.system(size: 14, weight: .medium))
+    }.buttonStyle(InlineAction()).font(.system(size: 14, weight: .medium))
   }
 }
 
@@ -144,7 +144,7 @@ struct Root: View {
           HStack(spacing: 12) {
             PageIcon(page: p)
             Text(p.rawValue).font(.system(size: 14, weight: p == page ? .semibold : .regular))
-              .foregroundStyle(p == page ? Color.action : Color.textInk)
+              .foregroundStyle(Color.textInk)
             Spacer(minLength: 0)
             if p == .privacy && !model.smoke && Page.modules.contains(where: { problem($0) != nil })
             {
@@ -252,7 +252,7 @@ struct Root: View {
                 ? "快捷键已暂停" : store.rules.contains(where: \.enabled) ? "所有已启用的快捷键均已注册" : "暂无启用的快捷键"
             ).font(.system(size: 13))
           } else {
-            Button("查看 \(store.errors.count) 条未注册的快捷键") { go(.keys) }.buttonStyle(.link)
+            Button("查看 \(store.errors.count) 条未注册的快捷键") { go(.keys) }.buttonStyle(InlineAction())
           }
         }.padding(.horizontal, 26).foregroundStyle(Color(red: 0.12, green: 0.17, blue: 0.27))
       }.padding(.top, 12)
@@ -329,7 +329,7 @@ struct Root: View {
                     RoundedRectangle(cornerRadius: 13).stroke(
                       chosen ? Color.action : Color.clear, lineWidth: 2.3
                     ).padding(-5))
-                Text(choice).foregroundStyle(chosen ? Color.action : Color.textInk).font(
+                Text(choice).foregroundStyle(Color.textInk).font(
                   .system(size: 13, weight: .medium))
               }.frame(maxWidth: .infinity).contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityAddTraits(chosen ? .isSelected : [])
@@ -384,7 +384,7 @@ struct Root: View {
                 model.permissionPanel.hide()
                 SMAppService.openSystemSettingsLoginItems()
               }.buttonStyle(Pill(small: true))
-              Button("前往访达增强") { go(.finder) }.buttonStyle(.plain).foregroundStyle(Color.action)
+              Button("前往访达增强") { go(.finder) }.buttonStyle(.plain).foregroundStyle(Color.textInk)
             }
             if !model.finderNotice.isEmpty {
               Text(model.finderNotice).foregroundStyle(Color.textInk)
@@ -489,7 +489,7 @@ struct Root: View {
     case .mouse:
       return "\(model.mouseConfig.apps("").count) 个应用 · " + (model.prefs.zoom ? "缩放已开启" : "缩放已关闭")
     case .status:
-      return "\(model.barPrefs.enabled.count + model.barPrefs.visibleDevices.count) 项指标已开启"
+      return "\(model.barPrefs.enabled.count + model.barPrefs.barDevices.count + model.barPrefs.barDrives.count) 项指标已开启"
     case .pin: return "\(pins.pinned.count) 个窗口已置顶"
     default: return "\(monitors.list.count) 台显示器"
     }

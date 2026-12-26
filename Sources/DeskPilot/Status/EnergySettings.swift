@@ -65,7 +65,7 @@ struct EnergySettings: View {
           } label: {
             VStack(alignment: .leading, spacing: 7) {
               HStack {
-                Text(p.rawValue).foregroundStyle(selected ? Color.action : .quiet)
+                Text(p.rawValue).foregroundStyle(selected ? Color.textInk : .quiet)
                 Spacer()
                 if selected {
                   Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.action)

@@ -114,13 +114,13 @@ extension MouseSettings {
             Text("测试时只显示按键反馈，不执行映射或计入统计。").font(.caption).foregroundStyle(Color.quiet)
             HStack {
               if devices.testing, let k = devices.last {
-                Text("刚刚按下 · " + MouseKey.name(k)).foregroundStyle(Color.action)
+                Text("刚刚按下 · " + MouseKey.name(k)).foregroundStyle(Color.textInk)
               }
               Spacer()
               Button("学习与检测 ›") {
                 tab = 0
                 DispatchQueue.main.async { startTest() }
-              }.foregroundStyle(Color.action)
+              }.foregroundStyle(Color.textInk)
             }.frame(height: 45)
           }
         }.frame(width: 360)
@@ -173,7 +173,7 @@ extension MouseSettings {
             p.actions = p.actions.filter { !$0.key.hasPrefix(prefix) }
             p.repeats = p.repeats.filter { !$0.key.hasPrefix(prefix) }
           }
-        }.foregroundStyle(Color.action).disabled(locked)
+        }.foregroundStyle(Color.textInk).disabled(locked)
       }.frame(height: 72)
       if locked {
         Hairline()
@@ -244,7 +244,7 @@ extension MouseSettings {
           Setting("执行动作", 64) {
             Button((current.actions["g\(direction)"]?.title ?? "未设置") + " ›") {
               editor = MouseEdit(scope: scope, key: MouseKey.thumb, index: 0, direction: direction)
-            }.foregroundStyle(Color.action)
+            }.foregroundStyle(Color.textInk)
           }
           Hairline()
           Setting("显示手势浮窗", 64) { Toggle("手势浮窗", isOn: binding(\.hud)) }
@@ -261,7 +261,7 @@ extension MouseSettings {
                 p.freeze = nil
                 p.threshold = nil
               }
-            }.foregroundStyle(Color.action)
+            }.foregroundStyle(Color.textInk)
           }
         }.frame(width: 357)
       }.fixedSize(horizontal: false, vertical: true)

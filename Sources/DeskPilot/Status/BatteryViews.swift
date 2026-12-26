@@ -84,11 +84,11 @@ struct BatterySettings: View {
       Text("蓝牙设备电量").font(.sectionTitle)
       Spacer()
       Button("添加设备", systemImage: "plus") { adding = true }
-        .buttonStyle(.link).popover(isPresented: $adding) { chooser }
+        .buttonStyle(InlineAction()).popover(isPresented: $adding) { chooser }
     }.frame(height: 44)
     Box(inset: 17) {
       if devices.isEmpty {
-        Label("点击「＋」选择遥控器、鼠标或耳机等设备。", systemImage: "battery.75")
+        Label("添加的设备默认只在快捷面板显示，可单独勾选「菜单栏」。", systemImage: "battery.75")
           .foregroundStyle(Color.quiet).frame(
             maxWidth: .infinity, minHeight: 43, alignment: .leading)
       }
@@ -105,7 +105,8 @@ struct BatterySettings: View {
             }
           }
           Spacer()
-          Text(device.visible ? (report?.label ?? "未连接") : "已关闭")
+          let pinned = model.barPrefs.barDevices.contains { $0.id == device.id }
+          Text(device.visible || pinned ? (report?.label ?? "未连接") : "已关闭")
             .foregroundStyle(Color.quiet).monospacedDigit()
           Button("移除", systemImage: "minus.circle") {
             let id = device.id
@@ -114,8 +115,11 @@ struct BatterySettings: View {
           Picker("显示方式", selection: $device.text) {
             Text("图标").tag(false)
             Text("文字").tag(true)
-          }.labelsHidden().pickerStyle(.segmented).frame(width: 110).disabled(model.barPrefs.presentation == .text)
-          Toggle(device.name, isOn: $device.visible).toggleStyle(PilotSwitch()).padding(.leading, 6)
+          }.labelsHidden().pickerStyle(.segmented).frame(width: 110).disabled(!pinned || model.barPrefs.presentation == .text)
+          Toggle("菜单栏", isOn: Binding(get: { pinned }, set: { model.barPrefs.setBatteryMenu(device.id, $0) }))
+            .toggleStyle(.checkbox).accessibilityLabel(device.name + " 菜单栏")
+          Toggle("快捷面板", isOn: Binding(get: { device.visible }, set: { model.barPrefs.setBatteryPanel(device.id, $0) }))
+            .toggleStyle(.checkbox).accessibilityLabel(device.name + " 快捷面板")
         }.frame(height: 43)
       }
     }

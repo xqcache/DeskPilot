@@ -99,6 +99,20 @@ struct Setting<Content: View>: View {
     }.frame(minHeight: height)
   }
 }
+// Keep actions legible on both glass and opaque surfaces.
+struct InlineAction: ButtonStyle {
+  @Environment(\.isEnabled) private var enabled
+  @State private var hovering = false
+
+  func makeBody(configuration: ButtonStyleConfiguration) -> some View {
+    configuration.label.fontWeight(.medium).foregroundStyle(.primary)
+      .underline(hovering && enabled)
+      .contentShape(Rectangle())
+      .opacity(enabled ? (configuration.isPressed ? 0.7 : 1) : 0.5)
+      .onHover { hovering = $0 }
+  }
+}
+
 struct Pill: ButtonStyle {
   var primary = false
   var small = false
@@ -257,7 +271,7 @@ struct SettingsTabs: View {
           tab = i
         } label: {
           Text(labels[i]).font(.system(size: 14, weight: tab == i ? .semibold : .medium))
-            .foregroundStyle(tab == i ? Color.action : Color.quiet).padding(.horizontal, 4).frame(
+            .foregroundStyle(tab == i ? Color.textInk : Color.quiet).padding(.horizontal, 4).frame(
               height: 45
             )
             .overlay(alignment: .bottom) {

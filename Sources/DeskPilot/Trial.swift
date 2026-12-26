@@ -27,7 +27,7 @@ struct WheelPreview: View {
         Text(zoom ? "缩放预览" : "滚动预览").font(.sectionTitle)
         Spacer()
         Button("重置", systemImage: "arrow.counterclockwise") { amount = 1 }.buttonStyle(.plain)
-          .foregroundStyle(Color.action).font(.system(size: 13, weight: .medium))
+          .foregroundStyle(Color.textInk).font(.system(size: 13, weight: .medium))
       }.frame(height: 20)
       Box(inset: 12) {
         VStack(spacing: 0) {

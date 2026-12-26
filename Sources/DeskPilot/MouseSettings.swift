@@ -210,7 +210,7 @@ struct MouseSettings: View {
               Button("编辑配置") {
                 scope = MouseScope(model: id)
                 tab = 3
-              }.buttonStyle(.link)
+              }.buttonStyle(InlineAction())
             }
           }
         }
@@ -252,7 +252,7 @@ struct MouseSettings: View {
               devices.last ?? -1), selected: devices.last, keys: controls
           ) { _ in }.frame(height: 245)
           Text(devices.last.map { "刚刚按下  ·  " + MouseKey.name($0) } ?? "等待按键…").foregroundStyle(
-            Color.action)
+            Color.textInk)
         }.frame(maxWidth: .infinity).padding(.vertical, 18).background(
           Color.soft, in: RoundedRectangle(cornerRadius: 16))
         Box {
@@ -276,7 +276,7 @@ struct MouseSettings: View {
         scopes
         Spacer()
         Button(scope.global ? "恢复默认" : "恢复继承") { edit { $0.clearScroll() } }.foregroundStyle(
-          Color.action)
+          Color.textInk)
       }
       Box {
         Setting("平滑滚动", 62) {
@@ -316,7 +316,7 @@ struct MouseSettings: View {
         }
         WheelPreview(zoom: false, prefs: model.prefs.preview(scope)).frame(width: 288)
       }
-      Button("调整滚动来缩放 ›") { tab = 2 }.foregroundStyle(Color.action)
+      Button("调整滚动来缩放 ›") { tab = 2 }.foregroundStyle(Color.textInk)
     }
   }
   func modifier(_ name: String, _ path: WritableKeyPath<MouseProfile, MouseBoost?>) -> some View {
@@ -339,7 +339,7 @@ struct MouseSettings: View {
           scopes
           Spacer()
           Button(scope.global ? "恢复默认" : "恢复继承") { edit { $0.clearZoom() } }.foregroundStyle(
-            Color.action)
+            Color.textInk)
         }
         HStack(alignment: .top, spacing: 16) {
           Box {
@@ -369,7 +369,7 @@ struct MouseSettings: View {
       HStack {
         Label("缩放跟随指针所在的窗口", systemImage: "rectangle.on.rectangle").foregroundStyle(Color.quiet)
         Spacer()
-        Button("管理应用规则 ›") { tab = 5 }.foregroundStyle(Color.action)
+        Button("管理应用规则 ›") { tab = 5 }.foregroundStyle(Color.textInk)
       }
     }
   }

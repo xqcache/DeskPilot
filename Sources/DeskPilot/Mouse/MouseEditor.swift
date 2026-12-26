@@ -101,7 +101,7 @@ struct MouseEditor: View {
         Hairline()
         Setting("执行动作") {
           if case .run(.rule(let r)) = choice {
-            Button(r.name + "  ›") { rule = r }.buttonStyle(.link)
+            Button(r.name + "  ›") { rule = r }.buttonStyle(InlineAction())
           } else if case .run(.key(let c)) = choice {
             Button {
               recording = true
@@ -109,7 +109,7 @@ struct MouseEditor: View {
               KeyCaps(combo: c)
             }.buttonStyle(.plain)
           } else {
-            Text(choice.title).foregroundStyle(Color.action)
+            Text(choice.title).foregroundStyle(Color.textInk)
           }
         }
       }
@@ -132,7 +132,7 @@ struct MouseEditor: View {
       }
       Hairline()
       HStack {
-        Button("恢复继承") { set(nil) }.buttonStyle(.link)
+        Button("恢复继承") { set(nil) }.buttonStyle(InlineAction())
         Spacer()
         Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
         Button("保存") {

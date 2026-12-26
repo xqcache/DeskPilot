@@ -1,4 +1,6 @@
 import AppKit
+import Metal
+import SwiftUI
 import XCTest
 @testable import DeskPilot
 
@@ -22,10 +24,90 @@ final class QuickWindowSmokeTests: XCTestCase {
   }
 
   @MainActor
+  private func verifyLamp() throws {
+    let path = try XCTUnwrap(ProcessInfo.processInfo.environment["DESKPILOT_TEST_APP"],
+      "Run the CMake check target so the window test uses the built DeskPilot.app")
+    let url = try XCTUnwrap(DashboardLamp.libraryURL, "Missing Dashboard.metallib")
+    XCTAssertEqual(url.standardizedFileURL.path,
+      URL(fileURLWithPath: path).appendingPathComponent("Contents/Resources/Dashboard.metallib").standardizedFileURL.path)
+    let device = try XCTUnwrap(MTLCreateSystemDefaultDevice())
+    let library = try device.makeLibrary(URL: url)
+    XCTAssertTrue(library.functionNames.contains("dashboardLamp"))
+  }
+
+  @MainActor
+  func testDashboardLampContours() throws {
+    guard ProcessInfo.processInfo.environment["DESKPILOT_WINDOW_TEST"] == "1" else {
+      throw XCTSkip("Requires an interactive Mac with Metal")
+    }
+    _ = NSApplication.shared
+    try verifyLamp()
+    for detail in [false, true] {
+      let w = detail ? 355 : 388, h = detail ? 700 : 620
+      let origin = detail ? CGPoint(x: 355, y: 100) : CGPoint(x: 194, y: 0)
+      let view = Color.blue.frame(width: CGFloat(w), height: CGFloat(h))
+        .modifier(DashboardLamp(progress: 0.5, origin: origin, detail: detail))
+      let bitmap = NSBitmapImageRep(cgImage: try XCTUnwrap(ImageRenderer(content: view).cgImage))
+      // Measure from the icon downwards, or from the right edge towards the left.
+      let span = detail ? h : w
+      let lengths = [0.01, 0.12, 0.40, 0.52, 0.9].map { fraction -> Int in
+        var count = 0
+        for i in 0..<span {
+          let x = detail ? w - 1 - Int(fraction * Double(w)) : i
+          let y = detail ? i : Int(fraction * Double(h))
+          if (bitmap.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.5 { count += 1 }
+        }
+        return count
+      }
+      print("Magic Lamp midpoint", detail ? "detail" : "main", lengths)
+      XCTAssertTrue((5...40).contains(lengths[0]))
+      XCTAssertGreaterThan(lengths[1], lengths[0])
+      XCTAssertGreaterThan(lengths[2], span / 2)
+      XCTAssertGreaterThan(lengths[3], lengths[2])
+      XCTAssertEqual(lengths[4], 0)
+    }
+  }
+
+  @MainActor
+  func testNetworkPickerInDashboardLayer() throws {
+    guard ProcessInfo.processInfo.environment["DESKPILOT_WINDOW_TEST"] == "1" else {
+      throw XCTSkip("Requires an interactive Mac with Metal")
+    }
+    _ = NSApplication.shared
+    try verifyLamp()
+    for scheme in [ColorScheme.light, .dark] {
+      for direction in [Metric.download, .upload] {
+        let content = NetworkDirectionPicker(active: direction) { _ in }
+          .frame(width: 160, height: 60)
+          .background(scheme == .light ? Color.white : Color.black)
+          .modifier(DashboardLamp(progress: 1, origin: CGPoint(x: 160, y: 30), detail: true))
+          .environment(\.colorScheme, scheme)
+        let image = try XCTUnwrap(ImageRenderer(content: content).cgImage)
+        let bitmap = NSBitmapImageRep(cgImage: image)
+        // Native controls inside a layerEffect may render as a yellow warning rectangle.
+        var yellow = 0
+        var ink = [0, 0]
+        for x in 24..<136 {
+          for y in 19..<41 {
+            guard let c = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+            if c.redComponent > 0.8 && c.greenComponent > 0.6 && c.blueComponent < 0.25 { yellow += 1 }
+            if scheme == .light ? c.redComponent < 0.65 : c.redComponent > 0.35 {
+              ink[x < 80 ? 0 : 1] += 1
+            }
+          }
+        }
+        XCTAssertEqual(yellow, 0)
+        XCTAssertTrue(ink.allSatisfy { $0 > 10 }, "Both directions must have visible labels: \(ink)")
+      }
+    }
+  }
+
+  @MainActor
   func testMenuWindow() async throws {
     guard ProcessInfo.processInfo.environment["DESKPILOT_WINDOW_TEST"] == "1" else {
       throw XCTSkip("Requires an interactive macOS menu bar")
     }
+    try verifyLamp()
     let app = NSApplication.shared
     let item = NSStatusBar.system.statusItem(withLength: 30)
     defer { NSStatusBar.system.removeStatusItem(item) }
@@ -44,7 +126,8 @@ final class QuickWindowSmokeTests: XCTestCase {
       let firstFrame = try XCTUnwrap(app.windows.first {
         $0.isVisible && $0.level == .popUpMenu && $0 is NSPanel
       }).frame
-      try await Task.sleep(for: .milliseconds(400))
+      // Wait through the full entrance, including the staged side card.
+      try await Task.sleep(for: .milliseconds(group.isEmpty ? 560 : 760))
       let panel = try XCTUnwrap(app.windows.first { $0.isVisible && $0.level == .popUpMenu && $0 is NSPanel })
       let visible = try XCTUnwrap(panel.screen).visibleFrame
       print("Dashboard frame", panel.frame, "visible", visible)
@@ -55,11 +138,30 @@ final class QuickWindowSmokeTests: XCTestCase {
       XCTAssertGreaterThan(panel.frame.height, 250)
       if group.isEmpty && visible.width >= 773 {
         menu.toggle(button, model: model, group: [.cpu])
-        try await Task.sleep(for: .milliseconds(260))
+        try await Task.sleep(for: .milliseconds(560))
         XCTAssertTrue(panel.isVisible)
         XCTAssertEqual(panel.frame.width, 753)
         let cpuFrame = panel.frame
         let selection = try XCTUnwrap(menu.selection)
+        // Exercise the real host resizing, not just the arithmetic in QuickPlacement.
+        model.remotePrefs.enabled = true
+        model.barPrefs.devices = (1...4).map { BatteryDevice(id: "test-\($0)", name: "设备 \($0)") }
+        selection.extras = true
+        try await Task.sleep(for: .milliseconds(420))
+        XCTAssertEqual(panel.frame.maxY, cpuFrame.maxY)
+        XCTAssertTrue(visible.contains(panel.frame))
+        if visible.height > 950 { XCTAssertGreaterThan(panel.frame.height, 800) }
+        selection.editingModules = true
+        try await Task.sleep(for: .milliseconds(240))
+        XCTAssertEqual(panel.frame.maxY, cpuFrame.maxY)
+        XCTAssertTrue(visible.contains(panel.frame))
+        XCTAssertEqual(selection.group, [.cpu])
+        selection.editingModules = false
+        selection.extras = false
+        model.barPrefs.devices = []
+        model.remotePrefs.enabled = false
+        try await Task.sleep(for: .milliseconds(420))
+        XCTAssertEqual(panel.frame, cpuFrame)
         for _ in 0..<3 {
           selection.select([])
           try await Task.sleep(for: .milliseconds(550))

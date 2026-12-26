@@ -177,15 +177,16 @@ struct BarSettings: View {
   @ObservedObject var feed: StatusController
   private var p: BarPreferences { model.barPrefs }
   private var preview: some View {
-    let count = p.enabled.count + p.visibleDevices.count
+    let barDrives = p.barDrives.filter { feed.drives.report($0.id) != nil }
+    let count = p.enabled.count + p.barDevices.count + barDrives.count
     let demo = count == 0
     var layout = p
     if demo { layout.enabled = Set(Metric.allCases) }
     let values = demo ? History.example : feed.history
-    let images = StatusController.images(history: values, preferences: layout) + p.visibleDevices.map { device in
+    let images = StatusController.images(history: values, preferences: layout) + p.barDevices.map { device in
       let level = feed.batteries.reports.first { $0.id == device.id }?.level
       return StatusController.batteryImage(device, level: level, mode: p.width, style: p.presentation)
-    }
+    } + barDrives.map { StatusController.driveImage($0, report: feed.drives.report($0.id), prefs: p) }
     return VStack(spacing: 11) {
       HStack(spacing: 10) {
         Text("菜单栏预览").fontWeight(.semibold)
@@ -200,7 +201,7 @@ struct BarSettings: View {
           .help("对全部指标生效。紧凑随读数变化，舒适按 100% 预留空间，宽松增加间距。")
         Button("重置显示", systemImage: "arrow.counterclockwise") {
           model.barPrefs.resetDisplay()
-        }.buttonStyle(.link).help("将全部指标恢复为图标和舒适宽度，保留已开启的项目")
+        }.buttonStyle(InlineAction()).help("将全部指标恢复为图标和舒适宽度，保留已开启的项目")
       }.font(.system(size: 12.5))
       HStack {
         Text("菜单栏样式").font(.callout)
@@ -306,12 +307,13 @@ struct BarSettings: View {
         }.labelsHidden().pickerStyle(.segmented).frame(width: 180)
       }.frame(height: 47)
       rows([.memory, .cpu, .gpu, .disk])
+      DriveSettings(model: model, monitor: feed.drives)
       Text("温度").font(.sectionTitle).frame(height: 43)
       rows([.cpuTemp, .gpuTemp])
       HStack {
         Text("用电").font(.sectionTitle)
         Spacer()
-        Button("电价与用电统计", systemImage: "chevron.right") { model.show(.energy) }.buttonStyle(.link)
+        Button("电价与用电统计", systemImage: "chevron.right") { model.show(.energy) }.buttonStyle(InlineAction())
       }.frame(height: 43)
       rows([.power, .cost])
     }
@@ -330,7 +332,7 @@ struct MetricPopover: View {
 
   private func stat(_ title: String, _ value: String) -> some View {
     VStack(alignment: .leading, spacing: 5) {
-      Text(title).font(.system(size: 12)).foregroundStyle(.secondary)
+      Text(title).font(.system(size: 12)).foregroundStyle(Color.dashboardNote)
       Text(value).font(.system(size: 15, weight: .semibold)).monospacedDigit()
     }.lineLimit(1).minimumScaleFactor(0.75).frame(maxWidth: .infinity, alignment: .leading)
   }
@@ -384,7 +386,7 @@ struct MetricPopover: View {
       HStack {
         Text(label).fontWeight(.semibold)
         Spacer()
-        if let cores { Text("\(cores) 核").font(.caption).foregroundStyle(.secondary) }
+        if let cores { Text("\(cores) 核").font(.caption).foregroundStyle(Color.dashboardNote) }
       }
       DashboardNumber(metric: key, value: value, size: 20)
       DashboardBar(value: value, tint: tint)
@@ -396,15 +398,18 @@ struct MetricPopover: View {
       HStack(spacing: 10) {
         Image(systemName: combined ? "arrow.up.arrow.down" : key == .gpu ? "display" : key.symbol)
           .font(.system(size: 18)).foregroundStyle(key.tint)
-        Text(combined ? "网络速度" : key == .cpu ? "CPU 处理器" : key == .gpu ? "GPU 图形处理器" : key.title)
+        Text(combined ? "网络速度" : key == .cpu ? "CPU 处理器" : key == .gpu ? "GPU 图形处理器" : key == .disk ? "磁盘" : key.title)
           .font(.system(size: 16, weight: .semibold))
         Spacer()
         if let close {
           Button(action: close) { Image(systemName: "xmark").frame(width: 26, height: 26) }
-            .buttonStyle(.plain).foregroundStyle(.secondary).help("关闭详情")
+            .buttonStyle(.plain).foregroundStyle(Color.dashboardNote).help("关闭详情")
         }
       }.frame(height: 26)
       summary
+      if key == .disk {
+        DriveCard(monitor: feed.drives, toggle: feed.toggleDrive, open: open)
+      }
       if key == .cpu, let sample = history.readings[key], let system = sample.systemPercent {
         HStack(spacing: 8) {
           if sample.coreGroups.count == 2 {
@@ -419,30 +424,36 @@ struct MetricPopover: View {
       }
       VStack(spacing: 10) {
         HStack {
-          Text(key.network ? "网速趋势" : key.unit == "%" ? "使用率趋势" : "变化趋势").fontWeight(.semibold)
+          Text(key.network ? "网速趋势" : key == .disk ? "系统盘剩余空间趋势" : key.unit == "%" ? "使用率趋势" : "变化趋势").fontWeight(.semibold)
           Spacer()
-          Text("最近 60 秒").foregroundStyle(.secondary)
+          Text("最近 60 秒").foregroundStyle(Color.dashboardNote)
         }
         if history.readings[key] == nil {
           Text(history.pending || key.network || key == .cpu ? "正在获取读数…" : feed.unavailable(key))
-            .foregroundStyle(.secondary).frame(height: 88)
+            .foregroundStyle(Color.dashboardNote).frame(height: 88)
         } else {
           MetricGraph(history: history, group: group, small: true, dashboard: true).frame(height: 88)
         }
         ForEach(group) { metric in
           HStack {
-            if combined { Text(metric == .upload ? "上传" : "下载").foregroundStyle(metric.tint) }
+            if combined {
+              HStack(spacing: 4) {
+                Circle().fill(metric.tint).frame(width: 6, height: 6)
+                Text(metric == .upload ? "上传" : "下载").foregroundStyle(.primary)
+              }
+            }
             else { Text("60 秒前") }
             Spacer()
             Text("均值 " + metric.value(history.average(metric)))
             Text("峰值 " + metric.value(history.peak(metric)))
             Spacer()
             Text("现在")
-          }.font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.75)
+          }.font(.system(size: 11)).foregroundStyle(Color.dashboardNote).lineLimit(1).minimumScaleFactor(0.75)
         }
       }.dashboardCard()
-      if key == .cpu || key == .memory || key.network {
-        ProcessRanking(metric: combined ? .download : key, interval: interval, preview: !liveProcesses)
+      if key == .cpu || key == .gpu || key == .memory || key.network {
+        ProcessRanking(metric: combined ? .download : key, interval: interval,
+                       recent: feed.recentRanking, recentGPU: feed.recentGPU, preview: !liveProcesses)
       }
       if key == .power || key == .cost {
         Button(action: open) {

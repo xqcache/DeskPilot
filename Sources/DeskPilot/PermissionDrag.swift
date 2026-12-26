@@ -69,7 +69,7 @@ private struct DragTile: View {
       VStack(alignment: .leading, spacing: 7) {
         if floating { Text(app.url.lastPathComponent).font(.sectionTitle) }
         Label("按住拖动", systemImage: "hand.draw").font(.system(size: 13, weight: .medium))
-          .foregroundStyle(Color.action)
+          .foregroundStyle(Color.textInk)
       }
     }
     .frame(width: floating ? 252 : 192, height: floating ? 100 : 120)
@@ -135,7 +135,7 @@ private struct FloatingTile: View {
       Button("在访达中显示") {
         dismissPanel()
         app.reveal()
-      }.buttonStyle(.link)
+      }.buttonStyle(InlineAction())
     }.padding(15)
   }
 }

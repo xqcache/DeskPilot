@@ -192,7 +192,7 @@ struct RuleLists: View {
             Button("添加文件类型", systemImage: "doc.badge.plus") {
               editing = EditSession(item: MenuEntry(parent: entry.id, name: "创建 TXT", ext: "txt"))
             }
-          }.font(.system(size: 12.5, weight: .medium)).foregroundStyle(Color.action).buttonStyle(
+          }.font(.system(size: 12.5, weight: .medium)).foregroundStyle(Color.textInk).buttonStyle(
             .plain
           ).padding(.leading, 62).frame(height: 36)
         }

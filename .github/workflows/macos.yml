@@ -52,7 +52,7 @@ jobs:
           "$app/Contents/MacOS/DeskPilot" --render "$preview"
           test -s "$preview/访达增强.png"
           test -s "$preview/概览.png"
-          for view in 菜单栏增强 用电统计 Status-upload-download Status-cpuTemp Status-disk Status-power Status-cost; do
+          for view in 菜单栏增强 用电统计 Status-upload-download Status-cpuTemp Status-gpu Status-disk Status-power Status-cost; do
             test -s "$preview/$view.png"
             test -s "$preview/$view-dark.png"
           done
@@ -109,10 +109,11 @@ jobs:
 
           ### 本次修复与改进
 
-          - 菜单栏新增彩色仪表、单色图标和文字显示。快捷面板可查看 CPU、GPU、内存和磁盘，即使没有把对应指标固定到菜单栏。
-          - 点击仪表查看最近 60 秒趋势。CPU 和内存详情可查看高占用进程。玻璃面板从菜单栏展开，切换指标时整页滑动，关闭时两张卡片同时收起。
-          - 修复重复收起和展开 CPU 等详情时主面板短暂跳动的问题。
-          - 开启自动重连后，DeskPilot 会持续等待上次使用的小米遥控器唤醒。手动断开后，本次运行期间暂停自动重连，直到手动连接或重新开启自动重连。
+          - 快捷面板默认将「窗口置顶」放在快捷开关下方，可直接点选窗口。点击底部「模块排序」拖动模块和「更多控制」分界线，自定首屏内容。
+          - 蓝牙设备电量可以在快捷面板和菜单栏分别显示。修复亮度滑块无法拖动、「更多控制」底部被截断及部分控件出现黄色占位的问题，提升了浅色和深色界面的文字对比度。
+          - GPU 详情新增高占用进程排行。网速详情支持切换上传与下载排行，单独列出代理转发流量。切回详情时可短暂复用上次读数。
+          - 在「磁盘 → 选择硬盘」查看内置和外置硬盘容量，安装 smartmontools 后可读取支持 SMART 的硬盘温度和健康状态。每块硬盘可以单独在菜单栏显示温度。
+          - 改进置顶镜像在横竖屏切换时的边框和关闭处理。新置顶窗口默认不透明。保留快捷面板的 Magic Lamp 神奇效果。
 
           ### 安装
 

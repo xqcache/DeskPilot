@@ -25,8 +25,8 @@ struct RemoteUsageView: View {
                 HStack {
                   Text(item.rawValue).fontWeight(.medium)
                   Spacer()
-                  if selected { Image(systemName: "checkmark.circle.fill") }
-                }.foregroundStyle(selected ? Color.accentColor : Color.quiet)
+                  if selected { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor) }
+                }.foregroundStyle(selected ? Color.textInk : Color.quiet)
                 Text(totals.duration).font(.system(size: 20, weight: .semibold)).lineLimit(1)
                   .minimumScaleFactor(0.7)
                 Text("使用 \(totals.sessions) 次").foregroundStyle(Color.quiet).font(.callout)

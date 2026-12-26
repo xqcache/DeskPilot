@@ -65,10 +65,8 @@ struct MenuIconPicker: View {
       Button("自定义图片…", systemImage: "photo") { choosePicture() }
         .buttonStyle(Pill(primary: pictureSelected, small: true))
       Spacer(minLength: 0)
-      Button("恢复默认") { selection = nil }.buttonStyle(.link)
-        .font(.system(size: 13)).foregroundStyle(
-          selection == nil ? Color.quiet.opacity(0.55) : Color.action
-        )
+      Button("恢复默认") { selection = nil }.buttonStyle(InlineAction())
+        .font(.system(size: 13))
         .disabled(selection == nil)
     }.controlSize(.regular)
       .alert("无法读取图标", isPresented: $invalidImage) {

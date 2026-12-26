@@ -4,6 +4,21 @@ import XCTest
 @testable import DeskPilot
 
 final class MetricTests: XCTestCase {
+  func testNetworkRankingIsShortLivedAndClearedOnDismiss() {
+    let feed = StatusController()
+    defer { feed.stop() }
+    feed.setDashboardVisible(true)
+    let cache = feed.recentRanking
+    let sample = NetworkRanking(download: [], upload: [], forwardedUp: 42)
+    XCTAssertNil(cache.latest(now: 10))
+    cache.store(sample, now: 10)
+    XCTAssertEqual(cache.latest(now: 12)?.forwardedUp, 42)
+    XCTAssertNil(cache.latest(now: 16))
+    cache.store(sample)
+    feed.setDashboardVisible(false)
+    XCTAssertNil(cache.latest())
+  }
+
   func testDashboardStyleKeepsExistingSamplingAndOverrides() throws {
     XCTAssertEqual(BarPreferences().presentation, .gauges)
     let legacy = Data(#"{"enabled":["cpu","memory"],"split":false,"gigabytes":true,"interval":2}"#.utf8)

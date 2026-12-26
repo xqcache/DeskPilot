@@ -4,6 +4,37 @@ import XCTest
 @testable import DeskPilot
 
 final class BatteryTests: XCTestCase {
+  func testIndependentPanelAndMenuSelections() throws {
+    var prefs = BarPreferences()
+    let first = BatteryDevice(id: "mouse", name: "鼠标")
+    prefs.addBattery(BatteryReport(device: first, level: 48))
+    XCTAssertTrue(prefs.barDevices.isEmpty)
+    XCTAssertEqual(prefs.visibleDevices, [first])
+    XCTAssertEqual(prefs.monitoredDevices, [first])
+    prefs.setBatteryMenu(first.id, true)
+    XCTAssertEqual(prefs.monitoredDevices, [first])
+    prefs.setBatteryPanel(first.id, false)
+    XCTAssertEqual(prefs.barDevices.map(\.id), [first.id])
+    XCTAssertTrue(prefs.visibleDevices.isEmpty)
+    XCTAssertEqual(try JSONDecoder().decode(BarPreferences.self, from: JSONEncoder().encode(prefs)), prefs)
+    prefs.setBatteryMenu(first.id, false)
+    XCTAssertTrue(prefs.monitoredDevices.isEmpty)
+  }
+
+  func testLegacyVisibleDevicesStayInBothLocationsUntilEdited() throws {
+    var old = BarPreferences()
+    old.devices = [BatteryDevice(id: "a", name: "A"), BatteryDevice(id: "b", name: "B", visible: false)]
+    var prefs = try JSONDecoder().decode(BarPreferences.self, from: JSONEncoder().encode(old))
+    XCTAssertNil(prefs.batteryMenuIDs)
+    XCTAssertEqual(prefs.barDevices.map(\.id), ["a"])
+    prefs.setBatteryPanel("b", true)
+    XCTAssertEqual(prefs.barDevices.map(\.id), ["a"])
+    XCTAssertEqual(prefs.visibleDevices.map(\.id), ["a", "b"])
+    prefs.devices.removeFirst()
+    XCTAssertTrue(prefs.barDevices.isEmpty)
+    XCTAssertEqual(prefs.monitoredDevices.map(\.id), ["b"])
+  }
+
   func testSelectionIsUnlimitedAndKeyedByDevice() throws {
     var p = BarPreferences()
     for i in 0..<20 {

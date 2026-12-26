@@ -62,7 +62,8 @@ check_feature(FinderRename FinderRename.swift)
 check_feature(PinPlacement PinPlacement.swift PinFrame.swift PinBorder.swift)
 
 add_test(NAME SwiftTests
-    COMMAND swift test --configuration "${config}" --scratch-path "${out}/swiftpm"
+    COMMAND "${CMAKE_COMMAND}" -E env "DESKPILOT_TEST_APP=${app}"
+        swift test --configuration "${config}" --scratch-path "${out}/swiftpm"
     WORKING_DIRECTORY "${src}")
 add_test(NAME FinderXPC
     COMMAND "${CMAKE_COMMAND}" -E env "APP_OUTPUT=${app}" ./test-xpc.sh "${config}"

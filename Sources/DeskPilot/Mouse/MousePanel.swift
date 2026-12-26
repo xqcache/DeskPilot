@@ -61,7 +61,7 @@ struct MouseQuick: View {
         MouseScopePicker(model: model, devices: devices, scope: $scope).scaleEffect(0.93).frame(
           width: 337, height: 53)
         Hairline()
-        Button("跟随指针所在应用", systemImage: "scope") { usePointer() }.foregroundStyle(Color.action)
+        Button("跟随指针所在应用", systemImage: "scope") { usePointer() }.foregroundStyle(.primary)
           .frame(height: 38)
       }
       Text("当前配置").font(.callout).foregroundStyle(Color.quiet)
@@ -90,7 +90,7 @@ struct MouseQuick: View {
           }
         }
         Spacer()
-        Button("鼠标增强设置 ›") { model.show(.mouse) }.foregroundStyle(Color.action)
+        Button("鼠标增强设置 ›") { model.show(.mouse) }.foregroundStyle(.primary)
       }.padding(6)
     }.buttonStyle(.plain).toggleStyle(PilotSwitch(small: true)).onAppear { usePointer() }
   }

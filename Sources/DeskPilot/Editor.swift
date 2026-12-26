@@ -305,7 +305,7 @@ struct Editor: View {
     row("组合键") {
       HStack {
         if store.recording {
-          Text("按下组合键…").foregroundStyle(Color.action)
+          Text("按下组合键…").foregroundStyle(Color.textInk)
         } else if let combo = editor.draft.combo {
           KeyCaps(combo: combo)
         } else {

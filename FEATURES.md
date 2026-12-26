@@ -17,4 +17,4 @@
 
 - [动画实现](Sources/DeskPilot/QuickWindow.swift) 使用 [Metal 着色器](Resources/Dashboard.metal) 的 `dashboardLamp` 函数。Release 应用包必须包含可加载的 `Contents/Resources/Dashboard.metallib`。
 - [构建脚本](build.sh) 优先编译着色器。缺少工具链时只可复用源码、部署目标及校验匹配的缓存。两者均不可用时停止 Release 打包，保留现有安装。仅 Debug 允许工具链缺失时使用简化动画。
-- 修改面板、动画或打包逻辑后，运行 [时序测试](Tests/DeskPilotTests/QuickPlacementTests.swift) 和 [窗口交互测试](Tests/DeskPilotTests/QuickWindowSmokeTests.swift)。在 Mac 上检查实际应用包的展开与收起，特别是动画中段的弯曲轮廓。仅核对静态截图或最终窗口尺寸无法验证神奇效果。
+- 修改面板、动画或打包逻辑后，运行 [时序测试](Tests/DeskPilotTests/QuickPlacementTests.swift) 和 [窗口交互测试](Tests/DeskPilotTests/QuickWindowSmokeTests.swift)。在 Mac 上检查实际应用包的展开与收起，特别是动画中段的弯曲轮廓。运行 `DESKPILOT_WINDOW_TEST=1 cmake --build --preset release --target check`，交互测试直接加载本次构建的应用资源并对两张卡片做中段轮廓断言。仅核对静态截图或最终窗口尺寸无法验证神奇效果。

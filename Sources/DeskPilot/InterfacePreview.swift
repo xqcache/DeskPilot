@@ -66,6 +66,14 @@ extension Pilot {
     ]
     m.statusController.batteries.example(examples)
     m.barPrefs.devices = examples.map { $0.device }
+    let disks = [
+      DriveReport(device: DriveDevice(id: "demo-internal", name: "Mac SSD", external: false),
+        size: 1_000_000_000_000, temperature: 41, healthy: true, free: 620_000_000_000, capacity: 1_000_000_000_000),
+      DriveReport(device: DriveDevice(id: "demo-external", name: "USB-C SSD", external: true),
+        size: 2_000_000_000_000, temperature: 45, healthy: true, free: 540_000_000_000, capacity: 2_000_000_000_000),
+    ]
+    m.barPrefs.drives = disks.map(\.device)
+    m.statusController.drives.example(disks)
     for offset in [1, 2, 8, 21, 390] {
       guard let date = UsagePeriod.calendar.date(byAdding: .day, value: -offset, to: Date()) else {
         continue
@@ -164,6 +172,15 @@ extension Pilot {
               return w
             }
           ))
+      }
+      for height: CGFloat in [560, 1100] {
+        shots.append(("Controls-\(Int(height))" + suffix, {
+          let selection = DashboardSelection([])
+          selection.extras = true
+          let view = Quick(model: m, pins: m.pins, monitors: m.monitors,
+            available: CGSize(width: 900, height: height), selection: selection)
+          return self.previewWindow(AnyView(view), dark: dark)
+        }))
       }
       shots.append(
         (
@@ -276,6 +293,40 @@ extension Pilot {
     if let app = PermissionApp() {
       shots.append(("拖动浮窗", { m.permissionPanel.makePanel(app) }))
     }
+    if ProcessInfo.processInfo.environment["DESKPILOT_GALLERY_PREVIEW"] == "1" {
+      let pages: [(String, [Metric])] = [
+        ("overview", [.cpu]), ("main", []), ("more", []), ("order", []),
+        ("cpu", [.cpu]), ("gpu", [.gpu]), ("memory", [.memory]), ("disk", [.disk]),
+        ("upload-download", [.upload, .download]), ("power", [.power]), ("cost", [.cost]),
+        ("cpuTemp", [.cpuTemp]), ("gpuTemp", [.gpuTemp]),
+      ]
+      for dark in [false, true] {
+        for (name, group) in pages {
+          shots.append(("Quick-" + name + (dark ? "-dark" : ""), {
+            let selection = DashboardSelection(group)
+            selection.extras = name == "more"
+            selection.editingModules = name == "order"
+            let quick = Quick(model: m, pins: m.pins, monitors: m.monitors,
+              available: CGSize(width: 900, height: 1180), selection: selection).fixedSize()
+            if name == "overview" {
+              let images = StatusController.images(history: .example, preferences: m.barPrefs)
+              let hero = VStack(spacing: 12) {
+                HStack(spacing: 0) {
+                  Image(nsImage: DeskMark.menu).renderingMode(.template).frame(width: 32)
+                  ForEach(images.indices, id: \.self) { i in
+                    Image(nsImage: images[i]).renderingMode(.original).padding(.horizontal, 3)
+                  }
+                }.foregroundStyle(Color.textInk).frame(width: 753, height: 36)
+                  .background(Color.paper, in: RoundedRectangle(cornerRadius: 10))
+                quick
+              }.fixedSize()
+              return self.previewWindow(AnyView(hero), dark: dark)
+            }
+            return self.previewWindow(AnyView(quick), dark: dark)
+          }))
+        }
+      }
+    }
     if ProcessInfo.processInfo.environment["DESKPILOT_DASHBOARD_PREVIEW"] == "1" {
       shots = [("Dashboard", { self.previewWindow(AnyView(Quick(model: m, pins: m.pins, monitors: m.monitors, selected: [.cpu]).fixedSize()), dark: true) })]
     }
@@ -294,7 +345,7 @@ extension Pilot {
       }
       let (name, make) = shots[i]
       let window = make()
-      DispatchQueue.main.asyncAfter(deadline: .now() + (name.hasPrefix("Quick-") || name == "Dashboard" ? 0.72 : 0.13)) {
+      DispatchQueue.main.asyncAfter(deadline: .now() + (name.hasPrefix("Quick-") || name.hasPrefix("Controls-") || name == "Dashboard" ? 0.72 : 0.13)) {
         self.savePreview(window, name: name)
         next(i + 1)
       }

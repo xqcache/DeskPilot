@@ -62,7 +62,7 @@ extension MouseSettings {
               Text("未修改的项目沿用上级配置").font(.caption).foregroundStyle(Color.quiet)
             }
             Spacer()
-            Button("全部恢复") { edit { $0 = MouseProfile() } }.foregroundStyle(Color.action)
+            Button("全部恢复") { edit { $0 = MouseProfile() } }.foregroundStyle(Color.textInk)
           }.frame(height: 78)
           Hairline()
           Toggle("只看已修改", isOn: $modified).toggleStyle(.checkbox).frame(height: 45)
@@ -107,7 +107,7 @@ extension MouseSettings {
           Text(name)
           Spacer()
           Text(changed ? "自定义" : "继承").font(.caption).foregroundStyle(
-            changed ? Color.action : Color.quiet)
+            changed ? Color.textInk : Color.quiet)
           Text(value).lineLimit(1)
           Image(systemName: "chevron.right").font(.caption)
         }.frame(height: 53).contentShape(Rectangle())
@@ -212,7 +212,7 @@ struct MouseStats: View {
       HStack {
         Label("仅本机保存每日计数和应用标识，不记录输入内容。", systemImage: "lock")
         Spacer()
-        Button("清空记录") { clear = true }.foregroundStyle(Color.action)
+        Button("清空记录") { clear = true }.foregroundStyle(Color.textInk)
       }.font(.callout).foregroundStyle(Color.quiet)
     }.onAppear { if !model.smoke { usage.load() } }
       .alert("清空所有鼠标使用统计？", isPresented: $clear) {
@@ -229,13 +229,12 @@ struct MouseStats: View {
         ForEach(0..<4, id: \.self) { i in
           Box(inset: 13) {
             VStack(alignment: .leading, spacing: 8) {
-              Label(
-                ["按键次数", "滚动格数", "缩放次数", "手势次数"][i],
-                systemImage: [
-                  "cursorarrow.click.2", "water.waves", "plus.magnifyingglass", "hand.draw",
-                ][i]
-              )
-              .foregroundStyle([Color.action, .purple, .teal, .orange][i])
+              Label {
+                Text(["按键次数", "滚动格数", "缩放次数", "手势次数"][i])
+              } icon: {
+                Image(systemName: ["cursorarrow.click.2", "water.waves", "plus.magnifyingglass", "hand.draw"][i])
+                  .foregroundStyle([Color.action, .purple, .teal, .orange][i])
+              }
               Text([t.count, t.scroll, t.zoom, t.gestures][i].formatted()).font(.title.bold())
                 .monospacedDigit()
             }.padding(.vertical, 16)

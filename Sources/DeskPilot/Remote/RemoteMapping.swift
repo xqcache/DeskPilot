@@ -303,7 +303,7 @@ struct RemoteMapping: View {
         HStack {
           Text("应用配置").font(.sectionTitle)
           Spacer()
-          Button("返回按键映射") { profiles = false }.buttonStyle(.link)
+          Button("返回按键映射") { profiles = false }.buttonStyle(InlineAction())
         }
         appPane
       } else if list {
@@ -521,7 +521,7 @@ struct RemoteMapping: View {
             Spacer()
             Button(app.isEmpty ? "恢复默认" : "继承全局") {
               model.remotePrefs.change(selected, app: app, plan: nil)
-            }.buttonStyle(.link)
+            }.buttonStyle(InlineAction())
           }.frame(height: 81)
           ForEach(0..<3, id: \.self) { i in
             Hairline()
@@ -559,7 +559,7 @@ struct RemoteMapping: View {
               ? "无法拦截系统按键，请检查辅助功能权限。" : "测试时只显示按键反馈，不执行操作或计入统计。"
           ).font(.callout).foregroundStyle(Color.quiet)
           Text(remote.last.map { "刚刚按下   " + $0.rawValue } ?? remote.keyStatus).font(.callout)
-            .foregroundStyle(Color.action).padding(.vertical, 13)
+            .foregroundStyle(Color.textInk).padding(.vertical, 13)
         }
       }
     }
@@ -648,7 +648,7 @@ struct PlanEditor: View {
       Text("键盘按键")
       Spacer()
       KeyCaps(combo: combo)
-      Button("重新录制") { recording = true }.foregroundStyle(Color.action).font(.callout)
+      Button("重新录制") { recording = true }.foregroundStyle(Color.textInk).font(.callout)
     case .system(let s):
       Text("执行动作")
       Spacer()
@@ -659,7 +659,7 @@ struct PlanEditor: View {
           if s == .clearInput { Image(systemName: "eraser.fill") }
           Text(s.rawValue).fontWeight(.semibold)
           arrow
-        }.foregroundStyle(Color.pilot(0x185EE3, 0x77ADFF)).frame(height: 38).contentShape(
+        }.foregroundStyle(Color.textInk).frame(height: 38).contentShape(
           Rectangle())
       }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
     case .rule(let r):
@@ -672,7 +672,7 @@ struct PlanEditor: View {
           Text(r.name).lineLimit(1)
           Image(systemName: "pencil")
         }
-      }.foregroundStyle(Color.action)
+      }.foregroundStyle(Color.textInk)
     default: EmptyView()
     }
   }

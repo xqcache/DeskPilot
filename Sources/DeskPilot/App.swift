@@ -231,7 +231,7 @@ final class Model: ObservableObject {
   }
   func apply(_ old: Preferences?) {
     if smoke { return }
-    if old?.bar != prefs.bar {
+    if old == nil || old?.bar != prefs.bar {
       statusController.configure(barPrefs, model: self)
       if var previous = old {
         previous.bar = prefs.bar

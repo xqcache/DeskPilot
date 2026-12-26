@@ -1,13 +1,13 @@
 # DeskPilot
 
-**macOS 的菜单栏效率工具。** 将鼠标增强、访达右键菜单、全局快捷键、显示器控制、窗口置顶、系统监控和小米蓝牙遥控器整合到一个原生应用中。
+**DeskPilot 是一款原生 macOS 菜单栏工具。** 点击菜单栏的 **D**，就能点选窗口置顶、拖动滑块调亮度，或查看哪些进程正在使用 CPU、GPU 和网络。常用模块可以拖到首屏。
 
-[![macOS 构建与测试](https://github.com/xqcache/DeskPilot/actions/workflows/macos.yml/badge.svg)](https://github.com/xqcache/DeskPilot/actions/workflows/macos.yml) · [MIT 许可证](LICENSE) · [查看完整界面图册](Media/Native-0.6.5/README.md)
+[![macOS 构建与测试](https://github.com/xqcache/DeskPilot/actions/workflows/macos.yml/badge.svg)](https://github.com/xqcache/DeskPilot/actions/workflows/macos.yml) · [MIT 许可证](LICENSE) · [查看完整界面图册](Media/Native-0.6.6/README.md)
 
 **[下载最新版本](https://github.com/xqcache/DeskPilot/releases/latest)** · macOS 14+ · Apple 芯片 / Intel
 
 <p align="center">
-  <a href="Media/Native-0.6.5/Quick-overview-dark.webp"><img src="Media/Native-0.6.5/Quick-overview-dark.webp" width="753" alt="DeskPilot 菜单栏快捷面板和处理器详情"></a>
+  <a href="Media/Native-0.6.6/Quick-overview-dark.webp"><img src="Media/Native-0.6.6/Quick-overview-dark.webp" width="753" alt="DeskPilot 菜单栏快捷面板和处理器详情"></a>
 </p>
 
 ## 主要功能
@@ -17,7 +17,8 @@
 | 鼠标增强 | 按鼠标及应用配置按键映射、八方向手势、平滑滚动、滚轮缩放、蓝牙电量 |
 | 访达增强 | 右键新建 TXT / Markdown / DOCX，在终端或 VS Code 打开目录，自定义菜单，批量设置默认应用 |
 | 全局快捷键 | 启动应用、模拟按键、执行 Shell 命令与 AppleScript |
-| 菜单栏监控 | CPU、GPU、内存、磁盘、温度、上下行网速及进程排行、系统功率和蓝牙电量 |
+| 快捷面板 | 顶部常驻四个仪表和八个快捷开关，下方模块可拖动排序。蓝牙电量可独立显示在面板或菜单栏 |
+| 菜单栏监控 | 最近 60 秒趋势、CPU / GPU / 内存和网速进程排行、系统功率、内外置硬盘温度与健康状态 |
 | 用电统计 | 本地记录用电趋势，支持统一电价和峰谷电价，估算用电费用 |
 | 窗口置顶 | 实时窗口镜像、横竖屏切换、大小和位置调整、默认不透明、可调透明度及鼠标穿透 |
 | 显示器控制 | 软件调光，兼容支持 DDC/CI 的显示器硬件亮度与音量控制 |
@@ -27,15 +28,19 @@
 
 ## 界面预览
 
+| 拖动模块，调整首屏 | GPU 高占用进程 | 内置和外置硬盘 |
+| --- | --- | --- |
+| [![模块排序](Media/Native-0.6.6/thumbs/Quick-order-dark.webp)](Media/Native-0.6.6/Quick-order-dark.webp) | [![GPU 使用率与进程排行](Media/Native-0.6.6/thumbs/Quick-gpu.webp)](Media/Native-0.6.6/Quick-gpu.webp) | [![硬盘温度和健康状态](Media/Native-0.6.6/thumbs/Quick-disk-dark.webp)](Media/Native-0.6.6/Quick-disk-dark.webp) |
+
 | 鼠标手势 | 访达增强 |
 | --- | --- |
-| [![鼠标手势](Media/Native-0.6.5/thumbs/鼠标手势-dark.webp)](Media/Native-0.6.5/鼠标手势-dark.webp) | [![访达增强](Media/Native-0.6.5/thumbs/访达增强.webp)](Media/Native-0.6.5/访达增强.webp) |
+| [![鼠标手势](Media/Native-0.6.6/thumbs/鼠标手势-dark.webp)](Media/Native-0.6.6/鼠标手势-dark.webp) | [![访达增强](Media/Native-0.6.6/thumbs/访达增强.webp)](Media/Native-0.6.6/访达增强.webp) |
 
 | 用电统计 | 遥控器与语音输入 |
 | --- | --- |
-| [![用电统计](Media/Native-0.6.5/thumbs/用电统计.webp)](Media/Native-0.6.5/用电统计.webp) | [![遥控器语音输入](Media/Native-0.6.5/thumbs/Remote-2-dark.webp)](Media/Native-0.6.5/Remote-2-dark.webp) |
+| [![用电统计](Media/Native-0.6.6/thumbs/用电统计.webp)](Media/Native-0.6.6/用电统计.webp) | [![遥控器语音输入](Media/Native-0.6.6/thumbs/Remote-2-dark.webp)](Media/Native-0.6.6/Remote-2-dark.webp) |
 
-[浏览完整原生界面图册（浅色 / 深色）](Media/Native-0.6.5/README.md)。截图使用演示数据。
+[浏览完整原生界面图册（浅色 / 深色）](Media/Native-0.6.6/README.md)。截图使用演示数据。
 
 ## 安装与使用
 
@@ -46,9 +51,23 @@
 
 GitHub Actions 构建的软件使用临时签名，未经 Apple 公证，macOS 可能阻止打开。建议核验 Release 附带的 SHA-256 校验文件。
 
-点击菜单栏网速可查看下载和上传进程排行，仅在详情打开时采样。代理和 VPN 转发流量单列，排行可能与网卡总速率不同。
+### 自定义快捷面板
+
+在「快捷面板 → 模块排序」拖动模块或点击上下箭头，点「完成」保存。默认将「窗口置顶」放在快捷开关下方，可直接点「点选窗口」。拖动「更多控制」分界线可调整常驻范围，分界线下方的模块默认收起。顶部监控和快捷开关保持原位。
 
 置顶窗口的红色和黄色按钮分别请求原应用关闭和最小化窗口。只想取消置顶时，点击大头针即可。
+
+在「快捷面板 → 蓝牙设备 → 选择设备」勾选要查看电量的设备。新设备默认只在快捷面板显示。在「菜单栏增强 → 蓝牙设备电量」可分别勾选「菜单栏」和「快捷面板」，原有设备保留之前的显示位置。
+
+### 查看资源占用
+
+在「快捷面板 → 磁盘 → 选择硬盘」勾选内置或外置硬盘，可查看温度、容量和 SMART 健康状态。磁盘仪表显示所选硬盘中的最高温度。在「菜单栏增强 → 硬盘温度」可为每块盘单独开启菜单栏显示。默认不选中硬盘，选中后每 30 秒刷新，系统睡眠期间暂停。
+
+读取温度和 SMART 健康状态需要本机已安装 smartmontools（可用 `brew install smartmontools` 安装）。部分 USB 硬盘盒无法透传 SMART 数据，无温度读数时显示「—」。
+
+点击 GPU 仪表可在趋势图下方查看高占用进程，默认显示前 5 项，最多展开 10 项。仅在 GPU 详情打开时采样，按显卡驱动上报的进程累计运行时间增量估算占用。部分驱动或进程不提供数据，并行任务的时间可能重叠，因此排行百分比之和可能与整机使用率不同。切回详情时可复用最近 5 秒内的结果，关闭面板后清空。
+
+点击菜单栏网速可查看下载和上传进程排行，仅在详情打开时采样。首次采样约需一秒，同一次打开快捷面板期间切回网速详情时可先显示最近 5 秒内的结果，面板关闭后清空。代理和 VPN 转发流量单列，排行可能与网卡总速率不同。
 
 ### 遥控器语音输入
 

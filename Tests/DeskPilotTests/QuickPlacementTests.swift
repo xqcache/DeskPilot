@@ -4,6 +4,55 @@ import XCTest
 @testable import DeskPilot
 
 final class QuickPlacementTests: XCTestCase {
+  func testQuickLayoutStartsWithPinAndAllowsMovingTheDivider() {
+    let initial = QuickLayout()
+    XCTAssertEqual(initial.visible(expanded: false, display: true, remote: true),
+                   [.pin, .bluetooth, .display, .more])
+    let compact = initial.moving(.more, by: -2)
+    XCTAssertEqual(compact.visible(expanded: false, display: true, remote: true), [.pin, .more])
+    XCTAssertEqual(compact.visible(expanded: true, display: true, remote: true),
+                   [.pin, .more, .bluetooth, .display, .mouse, .remote])
+    XCTAssertEqual(initial.moving(.more, by: -10).visible(expanded: false, display: true, remote: true), [.more])
+  }
+
+  func testQuickLayoutPreservesInactiveModulesAndUserOrder() {
+    let changed = QuickLayout().moving(.remote, by: -8).moving(.bluetooth, by: 10)
+    let restored = QuickLayout(changed.storage)
+    XCTAssertEqual(restored, changed)
+    XCTAssertEqual(restored.visible(expanded: false, display: false, remote: false), [.pin, .more])
+    XCTAssertEqual(restored.visible(expanded: false, display: true, remote: true),
+                   [.remote, .pin, .display, .more])
+    XCTAssertEqual(restored.visible(expanded: true, display: false, remote: false),
+                   [.pin, .more, .mouse, .bluetooth])
+  }
+
+  func testQuickLayoutRepairsMissingAndDuplicateItems() {
+    let repaired = QuickLayout("mouse,pin,older,mouse,more,more")
+    XCTAssertEqual(repaired.order, [.mouse, .pin, .more, .bluetooth, .display, .remote])
+    XCTAssertEqual(QuickLayout("unknown"), QuickLayout())
+    XCTAssertEqual(QuickLayout(repaired.storage), repaired)
+    for item in QuickModule.allCases {
+      for step in -6...6 {
+        let moved = repaired.moving(item, by: step)
+        XCTAssertEqual(Set(moved.order), Set(QuickModule.allCases))
+        XCTAssertEqual(moved.order.count, QuickModule.allCases.count)
+      }
+    }
+  }
+
+  func testSliderTracksKnobAndClampsDraggingBeyondEdges() {
+    for width: CGFloat in [80, 174, 240] {
+      for minimum: Double in [0, 15] {
+        XCTAssertEqual(DashboardSlider.level(at: -10, width: width, minimum: minimum), minimum)
+        XCTAssertEqual(DashboardSlider.level(at: 7, width: width, minimum: minimum), minimum)
+        XCTAssertEqual(DashboardSlider.level(at: width / 2, width: width, minimum: minimum),
+                       ((100 + minimum) / 2).rounded())
+        XCTAssertEqual(DashboardSlider.level(at: width - 7, width: width, minimum: minimum), 100)
+        XCTAssertEqual(DashboardSlider.level(at: width + 20, width: width, minimum: minimum), 100)
+      }
+    }
+  }
+
   func testReverseTiming() {
     for detail in [true, false] {
       let opening = DashboardTiming.duration(detail: detail, closing: false)

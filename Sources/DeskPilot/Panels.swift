@@ -72,7 +72,7 @@ struct DisplaySettings: View {
         Setting("在快捷面板显示音量") { Toggle("显示音量", isOn: $model.prefs.panelVolume) }
       }.toggleStyle(PilotSwitch())
       if model.prefs.media && !model.access {
-        Button("媒体键需要辅助功能权限，前往设置", action: permissions).buttonStyle(.link)
+        Button("媒体键需要辅助功能权限，前往设置", action: permissions).buttonStyle(InlineAction())
       }
     }.padding(.top, 16)
   }
@@ -106,7 +106,7 @@ struct DisplaySettings: View {
             HStack {
               Text("软件调光仅调整画面亮度").foregroundStyle(Color.quiet)
               Spacer()
-              Button("恢复软件亮度") { monitors.set(d.id, 100) }.buttonStyle(.link)
+              Button("恢复软件亮度") { monitors.set(d.id, 100) }.buttonStyle(InlineAction())
             }.font(.system(size: 13)).frame(height: 28)
           }
         }
@@ -205,7 +205,7 @@ struct PinSettings: View {
           Button("取消全部置顶（\(pins.pinned.count)）") {
             pins.stop(reveal: true)
             pins.refresh()
-          }.buttonStyle(.link)
+          }.buttonStyle(InlineAction())
         }
       }.font(.system(size: 13))
     }.padding(.top, 20)

@@ -133,7 +133,9 @@ enum BarStyle: String, Codable, CaseIterable {
 
 struct BarPreferences: Codable, Equatable {
   var enabled = Set<Metric>()
+  var diskDevices: [DriveDevice]?
   var batteryDevices: [BatteryDevice]?
+  var batteryMenuIDs: Set<String>?
   var split = false
   var gigabytes = false
   var interval = 2
@@ -192,6 +194,8 @@ struct BarPreferences: Codable, Equatable {
   }
   var valid: Bool {
     [1, 2, 5].contains(interval) && (tariff?.valid ?? true)
+      && Set(drives.map(\.id)).count == drives.count
+      && drives.allSatisfy { !$0.id.isEmpty && !$0.name.isEmpty }
       && Set(devices.map(\.id)).count == devices.count
       && devices.allSatisfy { !$0.id.isEmpty && !$0.name.isEmpty }
   }

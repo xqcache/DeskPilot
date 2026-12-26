@@ -37,7 +37,7 @@ struct DefaultAppsSettings: View {
         if group != .all && !visible.isEmpty {
           Button(query.trimmed.isEmpty ? "整组更改…" : "更改筛选结果…") {
             editing = AssociationEdit(rows: visible, group: group)
-          }.buttonStyle(.plain).foregroundStyle(Color.action)
+          }.buttonStyle(.plain).foregroundStyle(Color.textInk)
             .font(.system(size: 13, weight: .medium)).fixedSize()
         }
         Spacer(minLength: 0)
@@ -156,7 +156,7 @@ struct DefaultAppsSettings: View {
         Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold)).padding(
           .leading, 3)
       }.font(.system(size: 13, weight: .medium)).padding(.horizontal, 13).frame(height: 32)
-        .foregroundStyle(group == .all ? Color.textInk : Color.action)
+        .foregroundStyle(Color.textInk)
         .background(group == .all ? Color.paper : Color.action.opacity(0.09), in: Capsule())
         .overlay(Capsule().stroke(group == .all ? Color.strokeLine : Color.action.opacity(0.3)))
     }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
