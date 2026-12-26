@@ -99,6 +99,7 @@ struct ProcessRanking: View {
   }
 
   private var hint: String {
+    if network?.externalOnly == true { return "连接明细暂不可用，仅统计外网连接。本机代理的流量显示在代理进程下。" }
     if metric.network { return "统计应用直连、隧道和发往本机系统代理的流量。代理转发单独显示，不与应用相加。" }
     if metric == .gpu { return "按驱动上报的各进程 GPU 运行时间估算。任务可并行，进程占比之和可能与总使用率不同。" }
     return cpu ? "进程占用按单核 100% 计算" : "常驻内存"
@@ -166,9 +167,21 @@ struct ProcessRanking: View {
 
       } else if rows != nil || unavailable {
         Text(emptyText).foregroundStyle(Color.dashboardNote)
+      } else if metric.network {
+        // Preserve the row geometry until the first pair of counters arrives.
+        ForEach(0..<5, id: \.self) { index in
+          HStack {
+            RoundedRectangle(cornerRadius: 6).frame(width: 21, height: 21)
+            Capsule().frame(width: [90, 118, 78, 104, 86][index], height: 9)
+            Spacer()
+            Capsule().frame(width: 52, height: 9)
+          }.frame(height: 23).foregroundStyle(Color.primary.opacity(0.08)).accessibilityHidden(true)
+        }
       }
       }.frame(maxWidth: .infinity, minHeight: 151, alignment: .top)
-      if let network, network.forwardedDown > 0 || network.forwardedUp > 0 {
+      if network?.externalOnly == true {
+        Text("仅统计外网连接，代理流量计入代理进程").font(.caption).foregroundStyle(Color.dashboardNote)
+      } else if let network, network.forwardedDown > 0 || network.forwardedUp > 0 {
         Divider()
         HStack {
           Text("代理转发（单列）")

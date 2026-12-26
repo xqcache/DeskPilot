@@ -79,6 +79,54 @@ final class MetricTests: XCTestCase {
     XCTAssertEqual(RankedProcess.parse((1...20).map { "\($0) \($0) app" }.joined(separator: "\n")).count, 10)
   }
 
+  func testStalledNetworkProcessIsTerminated() async throws {
+    let child = Process()
+    child.executableURL = URL(fileURLWithPath: "/bin/sleep")
+    child.arguments = ["5"]
+    let start = ProcessInfo.processInfo.systemUptime
+    let result = await NetworkRanking.read(child, timeout: 0.15)
+    XCTAssertNil(result)
+    XCTAssertGreaterThan(child.processIdentifier, 0)
+    XCTAssertFalse(child.isRunning)
+    XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - start, 3)
+  }
+
+  func testNetworkFallbackRanksBothDirectionsAndMarksExternalOnly() async throws {
+    var calls = [Int]()
+    let result = await NetworkRanking.sample(seconds: 5, ports: [1082]) { seconds, ports in
+      calls.append(seconds)
+      guard ports.isEmpty else { return nil }
+      let header = ",bytes_in,bytes_out,\n"
+      return NetworkRanking.parse(header + header + "A.12,1200000,10,\nB.23,9,25000,", seconds: seconds)
+    }
+    let snapshot = try XCTUnwrap(result)
+    XCTAssertEqual(calls, [5, 1])
+    XCTAssertTrue(snapshot.externalOnly)
+    XCTAssertEqual(snapshot.download.first?.id, 12)
+    XCTAssertEqual(snapshot.download.first?.value, 1200)
+    XCTAssertEqual(snapshot.upload.first?.id, 23)
+    XCTAssertEqual(snapshot.upload.first?.value, 25)
+  }
+
+  func testNetworkFallbackSkipsIdleSuccessAndCancelledRequests() async {
+    var calls = 0
+    let idle = await NetworkRanking.sample(seconds: 1, ports: [1082]) { _, _ in
+      calls += 1
+      return NetworkRanking(download: [], upload: [])
+    }
+    XCTAssertEqual(calls, 1)
+    XCTAssertEqual(idle?.externalOnly, false)
+    let task = Task {
+      await NetworkRanking.sample(seconds: 1, ports: [1082]) { _, ports in
+        XCTAssertFalse(ports.isEmpty)
+        withUnsafeCurrentTask { $0?.cancel() }
+        return nil
+      }
+    }
+    let cancelled = await task.value
+    XCTAssertNil(cancelled)
+  }
+
   func testNetworkRankingDiscardsFirstFrameAndRanksDirectionsSeparately() throws {
     let sample = try XCTUnwrap(NetworkRanking.parse("""
       ,bytes_in,bytes_out,

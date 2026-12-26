@@ -6,6 +6,7 @@ struct NetworkRanking: Sendable {
   let upload: [RankedProcess]
   var forwardedDown: Double = 0
   var forwardedUp: Double = 0
+  var externalOnly = false
 
   static func localPorts(_ settings: [String: Any]) -> Set<UInt16> {
     var ports = Set<UInt16>()
@@ -124,26 +125,50 @@ struct NetworkRanking: Sendable {
 
   static func sample(seconds: Int) async -> Self? {
     let ports = localPorts(SCDynamicStoreCopyProxies(nil) as? [String: Any] ?? [:])
+    return await sample(seconds: seconds, ports: ports, request: capture)
+  }
+
+  static func sample(seconds: Int, ports: Set<UInt16>,
+                     request: (Int, Set<UInt16>) async -> Self?) async -> Self? {
+    guard !Task.isCancelled else { return nil }
+    if let result = await request(seconds, ports) { return result }
+    // A socket-level nettop dump may stall. Retry once using process counters,
+    // without attributing a local proxy's traffic to its client applications.
+    guard !ports.isEmpty, !Task.isCancelled, var summary = await request(1, []) else { return nil }
+    summary.externalOnly = true
+    return summary
+  }
+
+  private static func capture(seconds: Int, ports: Set<UInt16>) async -> Self? {
     let process = Process()
     process.executableURL = URL(fileURLWithPath: "/usr/bin/nettop")
-    // Only inspect socket endpoints in memory when a local proxy is configured.
     let mode = ports.isEmpty ? ["-P", "-t", "external", "-J", "bytes_in,bytes_out"]
                              : ["-J", "interface,bytes_in,bytes_out"]
     process.arguments = ["-n", "-x", "-d", "-L", "2", "-s", String(seconds)] + mode
     process.environment = ["LC_ALL": "C"]
+    guard let data = await read(process, timeout: Double(seconds) + 1), !Task.isCancelled else { return nil }
+    return parse(String(decoding: data, as: UTF8.self), seconds: seconds,
+                 proxyPorts: ports, isTunnel: packetTunnel)
+  }
+
+  static func read(_ process: Process, timeout: TimeInterval) async -> Data? {
     let pipe = Pipe()
+    process.standardInput = FileHandle.nullDevice
     process.standardOutput = pipe
     process.standardError = FileHandle.nullDevice
     guard !Task.isCancelled else { return nil }
     do { try process.run() } catch { return nil }
+    // Do not wait indefinitely for EOF. Only stop this sample's own child.
+    let queue = DispatchQueue.global(qos: .utility)
+    let deadline = DispatchWorkItem { if process.isRunning { process.terminate() } }
+    queue.asyncAfter(deadline: .now() + timeout, execute: deadline)
+    defer { deadline.cancel() }
     return await withTaskCancellationHandler {
       await withCheckedContinuation { continuation in
-        DispatchQueue.global(qos: .utility).async {
+        queue.async {
           let data = pipe.fileHandleForReading.readDataToEndOfFile()
           process.waitUntilExit()
-          let result = process.terminationStatus == 0
-            ? parse(String(decoding: data, as: UTF8.self), seconds: seconds, proxyPorts: ports, isTunnel: packetTunnel) : nil
-          continuation.resume(returning: result)
+          continuation.resume(returning: process.terminationStatus == 0 ? data : nil)
         }
       }
     } onCancel: {

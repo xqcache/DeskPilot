@@ -69,6 +69,34 @@ final class QuickWindowSmokeTests: XCTestCase {
   }
 
   @MainActor
+  func testLiveNetworkCardSamplesBothDirectionsAfterReopening() async throws {
+    guard ProcessInfo.processInfo.environment["DESKPILOT_WINDOW_TEST"] == "1" else {
+      throw XCTSkip("Requires an interactive Mac with nettop")
+    }
+    _ = NSApplication.shared
+    let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 325, height: 260),
+                        styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+    panel.alphaValue = 0
+    defer { panel.orderOut(nil) }
+    for metric in [Metric.download, .upload] {
+      let recent = RecentRanking<NetworkRanking>()
+      panel.contentView = NSHostingView(rootView: ProcessRanking(metric: metric, interval: 2,
+        recent: recent, recentGPU: RecentRanking()))
+      panel.orderFrontRegardless()
+      for _ in 0..<60 {
+        if recent.latest() != nil { break }
+        try await Task.sleep(for: .milliseconds(100))
+      }
+      // An idle Mac can legitimately have no rows. A nil sample means the view
+      // never received the counters. Log counts only, never process details.
+      let result = try XCTUnwrap(recent.latest())
+      print("Live network card", metric, "rows", result.download.count, result.upload.count)
+      panel.orderOut(nil)
+      panel.contentView = nil
+    }
+  }
+
+  @MainActor
   func testNetworkPickerInDashboardLayer() throws {
     guard ProcessInfo.processInfo.environment["DESKPILOT_WINDOW_TEST"] == "1" else {
       throw XCTSkip("Requires an interactive Mac with Metal")
