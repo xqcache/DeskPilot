@@ -106,9 +106,9 @@ final class PickSurface: NSView {
       path.lineWidth = 4
       path.stroke()
     }
-    let title = selection.map { $0.unpin ? "点击取消置顶" : "点击置顶" } ?? "选择要置顶的窗口"
+    let title = selection.map { $0.unpin ? L("点击取消置顶") : L("点击置顶") } ?? L("选择要置顶的窗口")
     let hint = NSAttributedString(
-      string: title + "    ·    Esc 或右键取消",
+      string: title + L("    ·    Esc 或右键取消"),
       attributes: [
         .font: NSFont.systemFont(ofSize: 14, weight: .semibold), .foregroundColor: NSColor.white,
       ])

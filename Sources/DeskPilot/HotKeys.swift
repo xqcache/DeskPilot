@@ -47,7 +47,7 @@ final class HotKeys: KeyRegistry {
   }
 
   func acquire(_ combo: Combo) -> String? {
-    guard handler != nil, combo.valid else { return "无法注册快捷键，请检查修饰键。" }
+    guard handler != nil, combo.valid else { return L("无法注册快捷键，请检查修饰键。") }
     if entries[combo] != nil { return nil }
     var ref: EventHotKeyRef?
     let key = EventHotKeyID(signature: signature, id: next)
@@ -55,7 +55,7 @@ final class HotKeys: KeyRegistry {
     let status = RegisterEventHotKey(
       combo.code, combo.modifiers, key, GetApplicationEventTarget(), UInt32(kEventHotKeyExclusive),
       &ref)
-    guard status == noErr, let ref else { return "\(combo.label) 被占用或无法注册（\(status)）。" }
+    guard status == noErr, let ref else { return L("\(combo.label) 被占用或无法注册（\(status)）。") }
     entries[combo] = (key.id, ref)
     return nil
   }

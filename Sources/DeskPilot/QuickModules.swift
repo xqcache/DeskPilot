@@ -6,12 +6,12 @@ enum QuickModule: String, CaseIterable {
 
   var title: String {
     switch self {
-    case .pin: "窗口置顶"
-    case .bluetooth: "蓝牙设备"
-    case .display: "显示器"
-    case .more: "更多控制"
-    case .mouse: "鼠标增强"
-    case .remote: "遥控器"
+    case .pin: L("窗口置顶")
+    case .bluetooth: L("蓝牙设备")
+    case .display: L("显示器")
+    case .more: L("更多控制")
+    case .mouse: L("鼠标增强")
+    case .remote: L("遥控器")
     }
   }
 
@@ -69,13 +69,13 @@ struct QuickModuleEditor: View {
   var body: some View {
     VStack(spacing: 10) {
       HStack {
-        Text("模块排序").font(.headline)
+        Text(L("模块排序")).font(.headline)
         Spacer()
-        Button("恢复默认") { draft = QuickLayout() }.buttonStyle(InlineAction())
-        Button("取消", action: cancel).buttonStyle(InlineAction())
-        Button("完成") { save(draft) }.buttonStyle(DashboardAction())
+        Button(L("恢复默认")) { draft = QuickLayout() }.buttonStyle(InlineAction())
+        Button(L("取消"), action: cancel).buttonStyle(InlineAction())
+        Button(L("完成")) { save(draft) }.buttonStyle(DashboardAction())
       }
-      Text("拖动调整顺序。「更多控制」下方的模块默认收起。")
+      Text(L("拖动调整顺序。「更多控制」下方的模块默认收起。"))
         .font(.system(size: 12)).foregroundStyle(Color.dashboardNote)
         .frame(maxWidth: .infinity, alignment: .leading)
       VStack(spacing: 4) {
@@ -125,7 +125,7 @@ struct QuickModuleEditor: View {
   private func steps(_ distance: CGFloat) -> Int { Int((distance / step).rounded()) }
 
   private func arrow(_ item: QuickModule, _ delta: Int, disabled: Bool) -> some View {
-    let label = (delta < 0 ? "上移" : "下移") + item.title
+    let label = (delta < 0 ? L("上移") : L("下移")) + item.title
     return Button {
       withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) {
         draft = draft.moving(item, by: delta)

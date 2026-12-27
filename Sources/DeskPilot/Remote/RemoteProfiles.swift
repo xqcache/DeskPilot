@@ -16,7 +16,7 @@ struct RemoteProfileChoices: View {
   }
 
   var body: some View {
-    choice(RemotePreferences.defaultName, id: nil)
+    choice(RemotePreferences.defaultName.uiText, id: nil)
     ForEach(model.remotePrefs.profiles ?? []) { item in
       choice(item.name, id: item.id)
     }
@@ -43,7 +43,7 @@ struct RemoteProfileEditor: View {
     let current = model.remotePrefs.profileName
     switch operation {
     case .create: _name = State(initialValue: "")
-    case .copy: _name = State(initialValue: String(current.prefix(37)) + " 副本")
+    case .copy: _name = State(initialValue: String(current.prefix(37)) + L(" 副本"))
     case .rename: _name = State(initialValue: current)
     }
   }
@@ -52,20 +52,20 @@ struct RemoteProfileEditor: View {
   }
   private var note: String {
     switch operation {
-    case .create: return "从默认按键开始。创建后自动切换到新配置。"
-    case .copy: return "复制「\(model.remotePrefs.profileName)」的按键和应用配置，之后可分别编辑。"
-    case .rename: return "仅修改名称，已设置的按键和应用配置保持不变。"
+    case .create: return L("从默认按键开始。创建后自动切换到新配置。")
+    case .copy: return L("复制「\(model.remotePrefs.profileName)」的按键和应用配置，之后可分别编辑。")
+    case .rename: return L("仅修改名称，已设置的按键和应用配置保持不变。")
     }
   }
   var body: some View {
     VStack(alignment: .leading, spacing: 16) {
       HStack(spacing: 12) {
         PageIcon(page: .remote, size: 36)
-        Text(operation.rawValue).font(.title3.bold())
+        Text(operation.rawValue.uiText).font(.title3.bold())
       }
       VStack(alignment: .leading, spacing: 8) {
-        Text("配置名称").fontWeight(.medium)
-        TextField("例如 影音、演示、阅读", text: $name)
+        Text(L("配置名称")).fontWeight(.medium)
+        TextField(L("例如 影音、演示、阅读"), text: $name)
           .textFieldStyle(.roundedBorder).controlSize(.large).focused($focused)
         if !name.isEmpty, let problem {
           Text(problem).foregroundStyle(.orange).font(.callout)
@@ -76,8 +76,8 @@ struct RemoteProfileEditor: View {
       }
       HStack {
         Spacer()
-        Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
-        Button(operation == .rename ? "保存" : "创建") {
+        Button(L("取消")) { dismiss() }.keyboardShortcut(.cancelAction)
+        Button(operation == .rename ? L("保存") : L("创建")) {
           guard problem == nil else { return }
           if operation == .rename {
             model.remotePrefs.renameProfile(name)

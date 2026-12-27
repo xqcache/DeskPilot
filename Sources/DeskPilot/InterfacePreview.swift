@@ -33,7 +33,7 @@ extension Pilot {
     let now = Date()
     for i in 0..<21 {
       guard let d = cal.date(byAdding: .day, value: -i, to: now) else { continue }
-      for hour in 8...21 {
+      for hour in 0...21 {
         guard let start = cal.date(bySettingHour: hour, minute: 0, second: 0, of: d), start < now
         else { continue }
         let watts = Double(18 + ((hour * 19 + i * 11) % 36) + (i % 4) * 6)
@@ -53,7 +53,7 @@ extension Pilot {
     m.prefs.pin = true
     m.prefs.side = true
     m.remotePrefs.enabled = true
-    let demo = RemoteDevice(id: UUID(), name: "小米蓝牙语音遥控器", modelNumber: "RC003")
+    let demo = RemoteDevice(id: UUID(), name: L("小米蓝牙语音遥控器"), modelNumber: "RC003")
     m.remote.active = demo
     m.remote.saved = [demo, RemoteDevice(id: UUID(), name: "Xiaomi Bluetooth Remote 2")]
     m.remote.keyStatus = "已接入"
@@ -61,8 +61,8 @@ extension Pilot {
     m.remote.status = "已连接"
     m.remote.battery = 86
     let examples = [
-      BatteryReport(device: BatteryDevice(id: "demo-remote", name: "蓝牙遥控器"), level: 86),
-      BatteryReport(device: BatteryDevice(id: "demo-mouse", name: "无线鼠标"), level: 67),
+      BatteryReport(device: BatteryDevice(id: "demo-remote", name: L("蓝牙遥控器")), level: 86),
+      BatteryReport(device: BatteryDevice(id: "demo-mouse", name: L("无线鼠标")), level: 67),
     ]
     m.statusController.batteries.example(examples)
     m.barPrefs.devices = examples.map { $0.device }
@@ -90,8 +90,8 @@ extension Pilot {
       if i < 3 { m.remote.usage.press([.louder, .back, .home]) }
     }
     m.remote.devices = [LoopDevice(id: LoopDevice.own, name: "DeskPilot Mic", device: 0)]
-    m.remotePrefs.addProfile("演示")
-    m.remotePrefs.addProfile("影音")
+    m.remotePrefs.addProfile(L("演示"))
+    m.remotePrefs.addProfile(L("影音"))
     m.remotePrefs.bindings.apps["com.apple.Safari"] = [:]
     m.prefs.exceptions = ["com.apple.Preview", "com.apple.Notes"]
     m.prefs.migrateMouse()
@@ -102,20 +102,21 @@ extension Pilot {
     ]
     m.mouseConfig.remembered["1133:45108"] = "MX Master 3S"
     m.front = TargetApp("com.apple.Safari")
+    if AppLanguage.current == .english { m.front?.name = "Safari" }
     m.screenPreflight = true
     m.access = true
     m.extensionOn = true
     m.monitors.list = [
       Monitors.Display(
-        id: 1, name: "外接显示器", maxBright: 100, maxVolume: 100, brightness: 72, volume: 36,
+        id: 1, name: L("外接显示器"), maxBright: 100, maxVolume: 100, brightness: 72, volume: 36,
         software: false), Monitors.Display(id: 2, name: "macrdp", dim: 94),
     ]
     let example = Rule.defaults()[0]
     let shell = Rule(
-      name: "打开项目目录", combo: Combo(35, Combo.ctrl | Combo.opt), kind: .shell,
-      script: "# 在访达中打开项目目录\nopen \"$HOME/Workspace/projects\"")
+      name: L("打开项目目录"), combo: Combo(35, Combo.ctrl | Combo.opt), kind: .shell,
+      script: L("# 在访达中打开项目目录\nopen \"$HOME/Workspace/projects\""))
     let script = Rule(
-      name: "播放或暂停音乐", combo: Combo(46, Combo.cmd | Combo.opt), kind: .appleScript,
+      name: L("播放或暂停音乐"), combo: Combo(46, Combo.cmd | Combo.opt), kind: .appleScript,
       script: "tell application \"Music\"\n    playpause\nend tell")
     let group = MenuEntry.defaults[2]
     let sessions = [
@@ -126,11 +127,11 @@ extension Pilot {
       EditSession(item: group),
       EditSession(
         item: MenuEntry(
-          name: "在编辑器中打开", rule: Rule(kind: .shell, script: "open -a \"Visual Studio Code\" \"$@\"")
+          name: L("在编辑器中打开"), rule: Rule(kind: .shell, script: "open -a \"Visual Studio Code\" \"$@\"")
         )),
-      EditSession(item: MenuEntry(name: "苹果脚本", rule: script)),
+      EditSession(item: MenuEntry(name: L("苹果脚本"), rule: script)),
       EditSession(
-        item: MenuEntry(name: "内置动作", rule: Rule(kind: .builtin, builtin: .pin)), finder: false),
+        item: MenuEntry(name: L("内置动作"), rule: Rule(kind: .builtin, builtin: .pin)), finder: false),
       EditSession(item: MenuEntry.defaults[0]),
       EditSession(item: .copyPath),
     ]

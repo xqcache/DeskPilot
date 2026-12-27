@@ -22,7 +22,7 @@ final class RuleEditor: ObservableObject {
   func copyRule() -> Rule {
     var copy = original
     copy.id = UUID()
-    copy.name += " 副本"
+    copy.name += L(" 副本")
     copy.combo = nil
     return copy
   }
@@ -32,9 +32,9 @@ final class RuleEditor: ObservableObject {
   func canLeave() -> Bool {
     guard dirty else { return true }
     let alert = NSAlert()
-    alert.messageText = "放弃未保存的更改？"
-    alert.addButton(withTitle: "继续编辑")
-    alert.addButton(withTitle: "放弃更改")
+    alert.messageText = L("放弃未保存的更改？")
+    alert.addButton(withTitle: L("继续编辑"))
+    alert.addButton(withTitle: L("放弃更改"))
     return alert.runModal() == .alertSecondButtonReturn
   }
 }

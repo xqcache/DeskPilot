@@ -5,26 +5,33 @@ enum Metric: String, CaseIterable, Codable, Identifiable {
   var id: Self { self }
   var title: String {
     switch self {
-    case .upload: return "上传速度"
-    case .download: return "下载速度"
-    case .memory: return "内存占用"
-    case .cpu: return "CPU 占用"
-    case .gpu: return "GPU 占用"
-    case .disk: return "系统盘剩余空间"
-    case .cpuTemp: return "CPU 温度"
-    case .gpuTemp: return "GPU 温度"
-    case .power: return "系统总功率"
-    case .cost: return "实时电费"
+    case .upload: return L("上传速度")
+    case .download: return L("下载速度")
+    case .memory: return L("内存占用")
+    case .cpu: return L("CPU 占用")
+    case .gpu: return L("GPU 占用")
+    case .disk: return L("系统盘剩余空间")
+    case .cpuTemp: return L("CPU 温度")
+    case .gpuTemp: return L("GPU 温度")
+    case .power: return L("系统总功率")
+    case .cost: return L("实时电费")
+    }
+  }
+  var processorTemperature: Metric? {
+    switch self {
+    case .cpu: return .cpuTemp
+    case .gpu: return .gpuTemp
+    default: return nil
     }
   }
   var thermal: Bool { self == .cpuTemp || self == .gpuTemp }
   var network: Bool { self == .upload || self == .download }
-  var unit: String { thermal ? "°C" : self == .power ? "W" : self == .cost ? "元/时" : "%" }
+  var unit: String { thermal ? "°C" : self == .power ? "W" : self == .cost ? L("元/时") : "%" }
   var unavailable: String {
-    if thermal { return "未获取到可靠的温度传感器读数。" }
-    if self == .power || self == .cost { return "暂时无法读取整机功率。" }
-    if self == .gpu { return "当前显卡驱动未提供利用率。" }
-    return "暂时没有可用读数。"
+    if thermal { return L("未获取到可靠的温度传感器读数。") }
+    if self == .power || self == .cost { return L("暂时无法读取整机功率。") }
+    if self == .gpu { return L("当前显卡驱动未提供利用率。") }
+    return L("暂时没有可用读数。")
   }
   static func speed(_ value: Double?, short: Bool = false) -> String {
     guard let value, value.isFinite else { return "—" }
@@ -66,12 +73,12 @@ enum Metric: String, CaseIterable, Codable, Identifiable {
     switch self {
     case .power: return ("", n == "—" ? "— W" : n)
     case .cost: return ("", n == "—" ? "¥—/h" : n)
-    case .upload: return ("上传 ", n)
-    case .download: return ("下载 ", n)
+    case .upload: return (L("上传 "), n)
+    case .download: return (L("下载 "), n)
     case .cpu, .cpuTemp: return ("CPU: ", n)
     case .gpu, .gpuTemp: return ("GPU: ", n)
     case .memory: return ("MEM: ", gb ? sample?.capacity?.amount ?? "—" : n)
-    case .disk: return ("磁盘剩余: ", n)
+    case .disk: return (L("磁盘剩余: "), n)
     }
   }
   func label(_ sample: Reading?, gb: Bool) -> String {
@@ -93,6 +100,7 @@ struct Reading: Equatable {
   var hottest: Double?
   var systemPercent: Double?
   var coreGroups: [CoreGroup] = []
+  var processorCores: Int?
   static func temperature(_ data: [Double]) -> Self? {
     let values = data.filter { (10...125).contains($0) }
     guard let max = values.max() else { return nil }
@@ -103,9 +111,9 @@ enum MetricWidth: String, CaseIterable, Codable {
   case compact, comfortable, spacious
   var title: String {
     switch self {
-    case .compact: return "紧凑"
-    case .comfortable: return "舒适"
-    case .spacious: return "宽松"
+    case .compact: return L("紧凑")
+    case .comfortable: return L("舒适")
+    case .spacious: return L("宽松")
     }
   }
 
@@ -124,9 +132,9 @@ enum BarStyle: String, Codable, CaseIterable {
   case gauges, symbols, text
   var title: String {
     switch self {
-    case .gauges: return "彩色仪表"
-    case .symbols: return "单色图标"
-    case .text: return "文字"
+    case .gauges: return L("彩色仪表")
+    case .symbols: return L("单色图标")
+    case .text: return L("文字")
     }
   }
 }
@@ -211,6 +219,8 @@ struct History {
   struct Point {
     let time: Double
     let value: Double
+    // Keep each sensor maximum in the same rolling window as its mean.
+    let hottest: Double?
   }
   var readings = [Metric: Reading]()
   var points = [Metric: [Point]]()
@@ -224,7 +234,7 @@ struct History {
     for metric in enabled {
       points[metric]?.removeAll { $0.time < time - 60 }
       if let reading = readings[metric] {
-        points[metric, default: []].append(Point(time: time, value: reading.value))
+        points[metric, default: []].append(Point(time: time, value: reading.value, hottest: reading.hottest))
       }
     }
   }
@@ -233,6 +243,7 @@ struct History {
     return data.reduce(0) { $0 + $1.value } / Double(data.count)
   }
   func peak(_ key: Metric) -> Double? { points[key]?.map(\.value).max() }
+  func hottest(_ key: Metric) -> Double? { points[key]?.compactMap(\.hottest).max() }
   static let example: Self = {
     var history = History()
     for j in 0...30 {
@@ -244,8 +255,8 @@ struct History {
       let demo: [Metric: Reading] = [
         .upload: Reading(value: j == 30 ? 860 : max(30, 540 + s * 278 + t * 200)),
         .download: Reading(value: j == 30 ? 2400 : 2080 + s * 930 - t * 700),
-        .cpu: Reading(value: j == 30 ? 33 : 23 + s * 12 + t * 6, systemPercent: 9, coreGroups: [CoreGroup(name: "性能核心", count: 12, usage: 32), CoreGroup(name: "能效核心", count: 4, usage: 34)]),
-        .gpu: Reading(value: j == 30 ? 20 : 21 - s * 12 + t * 5),
+        .cpu: Reading(value: j == 30 ? 33 : 23 + s * 12 + t * 6, systemPercent: 9, coreGroups: [CoreGroup(name: "性能核心", count: 12, usage: 32), CoreGroup(name: "能效核心", count: 4, usage: 34)], processorCores: 16),
+        .gpu: Reading(value: j == 30 ? 20 : 21 - s * 12 + t * 5, processorCores: 40),
         .memory: Reading(value: a.percent, capacity: a),
         .disk: Reading(value: disk.percent, capacity: disk),
         .power: Reading(value: 31 + 9 * s),

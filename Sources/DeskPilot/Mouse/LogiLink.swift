@@ -5,7 +5,7 @@ struct LogiSettings: Equatable {
   var name: String?
   var dpi: Int?, wheel: Int?, threshold: Int?, resolution: UInt8?, thumbInvert: Bool?
   var divertible = Set<Int>()
-  var message = "正在检测…"
+  var message = L("正在检测…")
   var available: Bool {
     dpi != nil || wheel != nil || resolution != nil || thumbInvert != nil || !divertible.isEmpty
   }
@@ -132,7 +132,7 @@ final class LogiLink {
         s.divertible.insert(key)
       }
     }
-    s.message = s.available ? "已读取设备配置" : "无法读取 HID++，可使用通用按键和滚轮。"
+    s.message = s.available ? L("已读取设备配置") : L("无法读取 HID++，可使用通用按键和滚轮。")
     return s
   }
   func read() {
@@ -171,7 +171,7 @@ final class LogiLink {
         || result.threshold != proposed.threshold || result.resolution != proposed.resolution
         || result.thumbInvert != proposed.thumbInvert
       {
-        settings.message = "部分设置未生效，已重新读取设备。"
+        settings.message = L("部分设置未生效，已重新读取设备。")
       }
       busy = false
       changed?(settings)
@@ -192,7 +192,7 @@ final class LogiLink {
         let on = target.contains(key)
         let args: [UInt8] = [0, UInt8(code), on ? 3 : 2, 0, 0]
         guard let data = await query(feature, 3, args), data.starts(with: args.prefix(3)) else {
-          settings.message = "独立按键接管未确认，请检查其他鼠标驱动。"
+          settings.message = L("独立按键接管未确认，请检查其他鼠标驱动。")
           changed?(settings)
           continue
         }

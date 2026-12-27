@@ -229,7 +229,7 @@ final class PinnedSurface: NSView {
     label.alignment = .center
     label.textColor = .labelColor
     addSubview(label)
-    let names = ["关闭原窗口", "最小化原窗口", "最大化或还原原窗口"]
+    let names = [L("关闭原窗口"), L("最小化原窗口"), L("最大化或还原原窗口")]
     for (index, name) in names.enumerated() {
       let button = PinLight()
       button.isBordered = false
@@ -246,12 +246,12 @@ final class PinnedSurface: NSView {
     pin.isBordered = false
     pin.title = ""
     pin.imagePosition = .imageOnly
-    pin.image = NSImage(systemSymbolName: "pin.fill", accessibilityDescription: "取消置顶")?
+    pin.image = NSImage(systemSymbolName: "pin.fill", accessibilityDescription: L("取消置顶"))?
       .withSymbolConfiguration(.init(pointSize: 14, weight: .semibold))
     pin.image?.isTemplate = true
     pin.contentTintColor = .systemBlue
-    pin.toolTip = "取消置顶"
-    pin.setAccessibilityLabel("取消置顶")
+    pin.toolTip = L("取消置顶")
+    pin.setAccessibilityLabel(L("取消置顶"))
     pin.target = self
     pin.action = #selector(unpin)
     addSubview(pin)
@@ -486,7 +486,7 @@ final class PinnedSurface: NSView {
   override func menu(for event: NSEvent) -> NSMenu? {
     if picture.contains(event.locationInWindow) { return nil }
     let menu = NSMenu()
-    menu.addItem(withTitle: "取消置顶", action: #selector(unpin), keyEquivalent: "").target = self
+    menu.addItem(withTitle: L("取消置顶"), action: #selector(unpin), keyEquivalent: "").target = self
     return menu
   }
 }

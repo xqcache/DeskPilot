@@ -11,7 +11,7 @@ final class StatusController: NSObject, ObservableObject {
   var pricing: EnergyTariff { prefs.pricing }
   var tracking: Bool { prefs.recording }
   func unavailable(_ key: Metric) -> String {
-    if key == .cost && !pricing.valid { return "请在「用电统计」设置电价。" }
+    if key == .cost && !pricing.valid { return L("请在「用电统计」设置电价。") }
     return key.unavailable
   }
   func loadRecordedDays() {
@@ -50,12 +50,15 @@ final class StatusController: NSObject, ObservableObject {
   private weak var model: Model?
   private var center: NotificationCenter { NSWorkspace.shared.notificationCenter }
 
-  // The dashboard borrows active readings. Only the missing gauges have a
-  // temporary history, so opening a panel never resets traffic or the energy meter.
   static let gauges: Set<Metric> = [.cpu, .gpu, .memory, .disk]
+  // Temperature is part of each processor gauge and its detail view, even
+  // without a separate menu bar item. Borrow any readings already sampled.
+  static func dashboardSupplement(for sampled: Set<Metric>) -> Set<Metric> {
+    gauges.union([.cpuTemp, .gpuTemp]).subtracting(sampled)
+  }
   private var dashboardVisible = false
   private var supplement: Set<Metric> {
-    dashboardVisible ? Self.gauges.subtracting(prefs.sampled) : []
+    dashboardVisible ? Self.dashboardSupplement(for: prefs.sampled) : []
   }
   private var needsTimer: Bool { !prefs.sampled.isEmpty || !supplement.isEmpty }
   private var dashboardRevision = 0
@@ -373,7 +376,7 @@ final class StatusController: NSObject, ObservableObject {
     func width(_ text: String) -> CGFloat { (text as NSString).size(withAttributes: attrs).width }
     let prefixes = group.map { key in
       preferences.usesIcon(key)
-        ? (key == .upload ? "↑" : "↓") : (key == .upload ? "上传" : "下载")
+        ? (key == .upload ? "↑" : "↓") : (key == .upload ? L("上传") : L("下载"))
     }
     func line(_ prefix: String, _ speed: String) -> String {
       (prefix + " " + speed).replacingOccurrences(of: " ", with: "\u{2009}")
@@ -576,7 +579,7 @@ final class StatusController: NSObject, ObservableObject {
       let report = batteries.reports.first { $0.id == device.id }
       let image = Self.batteryImage(device, level: report?.level, mode: prefs.width, style: prefs.presentation)
       Self.display(image, on: button, mode: prefs.width)
-      let label = device.name + " · " + (report?.label ?? "未连接")
+      let label = device.name + " · " + (report?.label ?? L("未连接"))
       button.toolTip = label
       button.setAccessibilityLabel(label)
     }

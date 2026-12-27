@@ -80,53 +80,53 @@ struct DefaultAppPicker: View {
             width: 42, height: 42)
         }
         VStack(alignment: .leading, spacing: 5) {
-          Text("更改默认打开方式").font(.title3.bold())
-          Text(edit.group?.rawValue ?? edit.rows.first?.detail ?? "").foregroundStyle(Color.quiet)
+          Text(L("更改默认打开方式")).font(.title3.bold())
+          Text(edit.group?.rawValue.uiText ?? edit.rows.first?.detail ?? "").foregroundStyle(Color.quiet)
             .lineLimit(2)
         }
       }
       if let group = edit.group {
         suffixSelection(group)
       } else if let row = edit.rows.first {
-        Text("此更改适用于 Mac 上的所有 \(row.suffixes.map{"."+$0}.joined(separator:"、")) 文件。")
+        Text(L("此更改适用于 Mac 上的所有 \(row.suffixes.map{"."+$0}.joined(separator:"、")) 文件。"))
           .fixedSize(horizontal: false, vertical: true)
       }
       applicationList
       HStack(spacing: 12) {
         if !batch, edit.rows.first?.custom == true {
-          Button("从列表移除") {
+          Button(L("从列表移除")) {
             remove()
             dismiss()
           }.buttonStyle(InlineAction())
-            .help("仅从列表中移除，保留当前的系统默认应用")
+            .help(L("仅从列表中移除，保留当前的系统默认应用"))
         }
         Spacer()
         if applying { ProgressView().controlSize(.small) }
-        Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
-        Button("设为默认") { apply() }.keyboardShortcut(.defaultAction).disabled(!canApply)
+        Button(L("取消")) { dismiss() }.keyboardShortcut(.cancelAction)
+        Button(L("设为默认")) { apply() }.keyboardShortcut(.defaultAction).disabled(!canApply)
       }
     }.padding(24).frame(width: 460).disabled(applying).interactiveDismissDisabled(applying)
       .alert(
-        "默认应用设置结果", isPresented: Binding(get: { report != nil }, set: { if !$0 { report = nil } }),
+        L("默认应用设置结果"), isPresented: Binding(get: { report != nil }, set: { if !$0 { report = nil } }),
         presenting: report
       ) { _ in
-        Button("好") { dismiss() }
+        Button(L("好")) { dismiss() }
       } message: { result in
-        let rest = result.failures.count > 4 ? "\n另有 \(result.failures.count-4) 类未更改。" : ""
+        let rest = result.failures.count > 4 ? L("\n另有 \(result.failures.count-4) 类未更改。") : ""
         Text(
-          (result.cancelled ? "操作已取消。" : "")
-            + "已确认 \(result.completed) 类，\(result.failures.count) 类未能确认。\n"
+          (result.cancelled ? L("操作已取消。") : "")
+            + L("已确认 \(result.completed) 类，\(result.failures.count) 类未能确认。\n")
             + result.failures.prefix(4).joined(separator: "\n") + rest)
       }
   }
 
   @ViewBuilder private func suffixSelection(_ group: ExtensionGroup) -> some View {
     HStack {
-      Text("已选 \(selectedIDs.count) 类\(group.rawValue)文件").font(.system(size: 13, weight: .medium))
+      Text(L("已选 \(selectedIDs.count) 类\(group.rawValue.uiText)文件")).font(.system(size: 13, weight: .medium))
       Spacer()
-      Button("全选") { selectedIDs = Set(edit.rows.map(\.id)) }.foregroundStyle(Color.textInk)
+      Button(L("全选")) { selectedIDs = Set(edit.rows.map(\.id)) }.foregroundStyle(Color.textInk)
       Text("·").foregroundStyle(Color.quiet)
-      Button("清空") { selectedIDs.removeAll() }.foregroundStyle(Color.textInk)
+      Button(L("清空")) { selectedIDs.removeAll() }.foregroundStyle(Color.textInk)
     }.buttonStyle(.plain).tint(Color.action).padding(.bottom, -5)
     ScrollView {
       LazyVGrid(
@@ -152,9 +152,9 @@ struct DefaultAppPicker: View {
         }
       }
     HStack {
-      Text("选择应用").font(.system(size: 13, weight: .medium))
+      Text(L("选择应用")).font(.system(size: 13, weight: .medium))
       Spacer()
-      Button("从访达选择…") { chooseApplication() }.buttonStyle(.plain).foregroundStyle(Color.textInk)
+      Button(L("从访达选择…")) { chooseApplication() }.buttonStyle(.plain).foregroundStyle(Color.textInk)
     }.padding(.bottom, -5)
   }
 
@@ -165,7 +165,7 @@ struct DefaultAppPicker: View {
       ScrollView {
         VStack(spacing: 2) {
           if choices.isEmpty {
-            Text(count == 0 ? "请先选择文件类型。" : "没有推荐的应用，请从访达选择。")
+            Text(count == 0 ? L("请先选择文件类型。") : L("没有推荐的应用，请从访达选择。"))
               .foregroundStyle(Color.quiet).padding(.vertical, 16)
           }
           ForEach(choices) { option in
@@ -177,9 +177,9 @@ struct DefaultAppPicker: View {
                 ApplicationIcon(url: option.url)
                 Text(FileAssociation.name(option.url)).lineLimit(1).truncationMode(.middle)
                 if !batch, DefaultAppClient.same(option.url, edit.rows.first?.application) {
-                  Text("当前默认").font(.caption).foregroundStyle(Color.quiet)
+                  Text(L("当前默认")).font(.caption).foregroundStyle(Color.quiet)
                 } else if batch && option.count < count {
-                  Text("系统推荐 \(option.count)/\(count) 类").font(.caption).foregroundStyle(
+                  Text(L("系统推荐 \(option.count)/\(count) 类")).font(.caption).foregroundStyle(
                     Color.quiet)
                 }
                 Spacer()
@@ -196,7 +196,7 @@ struct DefaultAppPicker: View {
               selected ? .isSelected : [])
           }
           if !batch {
-            Button("从访达选择其他应用…", systemImage: "folder") { chooseApplication() }.buttonStyle(.plain)
+            Button(L("从访达选择其他应用…"), systemImage: "folder") { chooseApplication() }.buttonStyle(.plain)
               .foregroundStyle(Color.textInk).frame(maxWidth: .infinity, alignment: .leading)
               .padding(12)
           }
@@ -213,7 +213,7 @@ struct DefaultAppPicker: View {
     let panel = NSOpenPanel()
     panel.allowedContentTypes = [.applicationBundle]
     panel.directoryURL = URL(fileURLWithPath: "/Applications", isDirectory: true)
-    panel.prompt = "选择"
+    panel.prompt = L("选择")
     guard panel.runModal() == .OK, let url = panel.url else { return }
     manual = url
     selection = url

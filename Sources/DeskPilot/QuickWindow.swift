@@ -270,7 +270,8 @@ private struct DashboardCard: ViewModifier {
   @Environment(\.colorScheme) private var scheme
   func body(content: Content) -> some View {
     let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
-    content.padding(14).background((scheme == .dark ? Color.black : Color.white).opacity(0.10), in: shape)
+    let fill = scheme == .dark ? Color.black.opacity(0.10) : Color.white.opacity(0.34)
+    content.padding(14).background(fill, in: shape)
       .overlay(shape.strokeBorder(.primary.opacity(0.15)))
   }
 }
@@ -366,16 +367,17 @@ struct DashboardLamp: AnimatableModifier {
   @ViewBuilder func body(content: Content) -> some View {
     let t = min(1, max(0, progress))
     let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
+    let material: Material = scheme == .dark ? .regular : .thin
     let tint = scheme == .dark
       ? Color(red: 0.045, green: 0.093, blue: 0.19).opacity(0.25)
-      : Color.white.opacity(0.22)
+      : Color.white.opacity(0.56)
     let border = shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.42), .white.opacity(0.12),
       .white.opacity(0.23)], startPoint: .topLeading, endPoint: .bottomTrailing)).allowsHitTesting(false)
     if let library = Self.library {
       // Keep the material and border in SwiftUI's render pass so their
       // bottom edges move together. The shader samples only the foreground.
       let glass = min(1, max(0, (t - 0.93) / 0.07))
-      let base = scheme == .dark ? Color(white: 0.21) : Color(white: 0.92)
+      let base = scheme == .dark ? Color(white: 0.21) : Color(white: 0.96)
       let shader = library.dashboardLamp(.boundingRect, .float(Float(t)),
         .float(Float(detail ? origin.y : origin.x)), .float(detail ? 1 : 0))
       content
@@ -386,12 +388,12 @@ struct DashboardLamp: AnimatableModifier {
         // first closing frame can briefly show only the AppKit backdrop.
         .layerEffect(shader, maxSampleOffset: CGSize(width: 400, height: 900))
         .clipShape(shape)
-        .background(shape.fill(.regularMaterial).overlay(shape.fill(tint)).opacity(glass))
+        .background(shape.fill(material).overlay(shape.fill(tint)).opacity(glass))
         .overlay(border.opacity(glass))
         .opacity(min(1, t * 8))
     } else {
       content.clipShape(shape).background(tint, in: shape)
-        .background(.regularMaterial, in: shape).overlay(border)
+        .background(material, in: shape).overlay(border)
         .modifier(DashboardUnfold(progress: t, origin: origin, detail: detail))
         .opacity(t)
     }

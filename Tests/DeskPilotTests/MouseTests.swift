@@ -260,6 +260,53 @@ extension MouseTests {
       XCTAssertFalse(off.handle(.scrollWheel, ev))
     }
   }
+  func testMouseAppMenuIncludesDeskPilotWithoutChangingFrontApp() async {
+    await MainActor.run {
+      let model = Model(smoke: true, previewDirectory: FileManager.default.temporaryDirectory
+        .appendingPathComponent(UUID().uuidString))
+      let id = "local.xqliang.DeskPilot"
+      let finder = TargetApp("com.apple.finder")
+      model.apps = [finder]
+      model.front = finder
+      let list = model.appsIncludingSelf(currentID: id)
+      XCTAssertEqual(list.filter { $0.id == id }.map(\.pid), [getpid()])
+      XCTAssertEqual(model.apps, [finder])
+      XCTAssertEqual(model.target, finder)
+      model.apps = list
+      XCTAssertEqual(model.appsIncludingSelf(currentID: id), list)
+    }
+  }
+
+  func testDeskPilotWindowUsesOwnScrollRulesAndIgnoresGeneratedEvents() async throws {
+    try await MainActor.run {
+      let target = MouseTarget(pid: getpid(), number: 42, app: "local.xqliang.DeskPilot")
+      var prefs = MouseRuntime(mouse: true)
+      prefs.config.profiles["|"] = MouseProfile(smooth: false, reverse: false)
+      let key = MouseScope(app: target.app).id
+      prefs.config.profiles[key] = MouseProfile(reverse: true)
+      let wheel = Wheel(preview: prefs)
+      defer { wheel.stop() }
+      let event = try XCTUnwrap(
+        CGEvent(
+          scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: 1, wheel2: 0, wheel3: 0))
+      event.flags = []
+      XCTAssertFalse(wheel.handle(.scrollWheel, event) { _ in target })
+      XCTAssertEqual(event.getIntegerValueField(.scrollWheelEventDeltaAxis1), -1)
+      XCTAssertEqual(wheel.devices.latestApp, target.app)
+
+      prefs.config.profiles[key] = MouseProfile(smooth: true)
+      let smooth = Wheel(preview: prefs)
+      defer { smooth.stop() }
+      XCTAssertTrue(smooth.handle(.scrollWheel, event) { _ in target })
+      let frame = try XCTUnwrap(smooth.nextScrollEvent(dtMs: 10) { _ in target })
+      XCTAssertFalse(smooth.handle(.scrollWheel, frame) { _ in
+        XCTFail("Generated scroll events must bypass target lookup")
+        return target
+      })
+      XCTAssertNil(smooth.nextScrollEvent(dtMs: 10) { _ in MouseTarget(number: 43) })
+    }
+  }
+
   // Start far outside any display to distinguish the wheel's original
   // coordinates from the live Quartz location. Never post to the desktop.
   private func startScroll(_ wheel: Wheel) throws -> CGPoint {

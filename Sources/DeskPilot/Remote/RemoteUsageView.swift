@@ -8,11 +8,11 @@ struct RemoteUsageView: View {
       let current = usage.totals(period, at: context.date)
       let peak = max(1, current.presses.values.max() ?? 0)
       VStack(alignment: .leading, spacing: 14) {
-        if usage.storageIssue { Text("本机统计数据库读写失败，新记录可能无法保存。").foregroundStyle(.orange) }
+        if usage.storageIssue { Text(L("本机统计数据库读写失败，新记录可能无法保存。")).foregroundStyle(.orange) }
         HStack {
-          Label("语音使用", systemImage: "waveform").font(.sectionTitle)
+          Label(L("语音使用"), systemImage: "waveform").font(.sectionTitle)
           Spacer()
-          Text("按实际传输的音频时长计算").foregroundStyle(Color.quiet).font(.callout)
+          Text(L("按实际传输的音频时长计算")).foregroundStyle(Color.quiet).font(.callout)
         }
         HStack(spacing: 10) {
           ForEach(UsagePeriod.allCases, id: \.self) { item in
@@ -23,13 +23,13 @@ struct RemoteUsageView: View {
             } label: {
               VStack(alignment: .leading, spacing: 7) {
                 HStack {
-                  Text(item.rawValue).fontWeight(.medium)
+                  Text(item.rawValue.uiText).fontWeight(.medium)
                   Spacer()
                   if selected { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor) }
                 }.foregroundStyle(selected ? Color.textInk : Color.quiet)
                 Text(totals.duration).font(.system(size: 20, weight: .semibold)).lineLimit(1)
                   .minimumScaleFactor(0.7)
-                Text("使用 \(totals.sessions) 次").foregroundStyle(Color.quiet).font(.callout)
+                Text(L("使用 \(totals.sessions) 次")).foregroundStyle(Color.quiet).font(.callout)
               }.monospacedDigit().padding(14).frame(maxWidth: .infinity, alignment: .leading)
                 .background(
                   selected ? Color.accentColor.opacity(0.09) : Color.soft,
@@ -42,9 +42,9 @@ struct RemoteUsageView: View {
           }
         }
         HStack {
-          Text(period.rawValue + "按键统计").font(.sectionTitle)
+          Text(period.rawValue.uiText + L("按键统计")).font(.sectionTitle)
           Spacer()
-          Text("共 \(current.count) 次").font(.callout).foregroundStyle(Color.quiet)
+          Text(L("共 \(current.count) 次")).font(.callout).foregroundStyle(Color.quiet)
         }
         Box {
           LazyVGrid(
@@ -58,7 +58,7 @@ struct RemoteUsageView: View {
                 : [.louder, .quieter].contains(key) ? .teal : key == .power ? .red : .blue
               HStack(spacing: 10) {
                 Badge(symbol: key.symbol, color: color, size: 24)
-                Text(key.rawValue).lineLimit(1).frame(width: 68, alignment: .leading)
+                Text(key.rawValue.uiText).lineLimit(1).frame(width: 95, alignment: .leading)
                 GeometryReader { geo in
                   Capsule().fill(Color.secondary.opacity(0.13)).overlay(alignment: .leading) {
                     Capsule().fill(color).frame(
@@ -70,7 +70,7 @@ struct RemoteUsageView: View {
             }
           }.padding(.vertical, 7)
         }
-        Text("点选时间范围查看按键次数。本周从周一开始，长按连发只算一次。统计仅保存在本机，不保存语音和文字。")
+        Text(L("点选时间范围查看按键次数。本周从周一开始，长按连发只算一次。统计仅保存在本机，不保存语音和文字。"))
           .font(.callout).foregroundStyle(Color.quiet).fixedSize(horizontal: false, vertical: true)
       }
     }

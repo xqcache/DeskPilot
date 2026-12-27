@@ -12,7 +12,7 @@ extension MouseSettings {
       HStack {
         MouseScopePicker(model: model, devices: devices, scope: $scope, appPicker: false)
         Spacer()
-        AppPicker(model: model, title: "添加应用") { app in
+        AppPicker(model: model, title: L("添加应用"), runningApps: model.appsIncludingSelf()) { app in
           scope.app = app.id
           search = ""
           model.mouseEdit(scope) { _ in }
@@ -20,7 +20,7 @@ extension MouseSettings {
       }
       HStack(alignment: .top, spacing: 16) {
         Box(inset: 11) {
-          TextField("搜索应用", text: $search).textFieldStyle(.roundedBorder).padding(.vertical, 12)
+          TextField(L("搜索应用"), text: $search).textFieldStyle(.roundedBorder).padding(.vertical, 12)
           ScrollView {
             VStack(spacing: 5) {
               ForEach(list, id: \.self) { id in
@@ -33,7 +33,7 @@ extension MouseSettings {
                     } else {
                       AppGlyph(id: id, size: 27)
                     }
-                    Text(id.isEmpty ? "所有应用" : TargetApp(id).name).lineLimit(1).truncationMode(
+                    Text(id.isEmpty ? L("所有应用") : TargetApp(id).name).lineLimit(1).truncationMode(
                       .middle)
                     Spacer(minLength: 0)
                     if id == scope.app {
@@ -48,7 +48,7 @@ extension MouseSettings {
             }
           }.frame(height: 333)
           Hairline()
-          Button("移除此配置", systemImage: "minus.circle") {
+          Button(L("移除此配置"), systemImage: "minus.circle") {
             model.mouseConfig.profiles[scope.id] = nil
             scope.app = ""
           }.frame(height: 50).disabled(scope.app.isEmpty || config.profiles[scope.id] == nil)
@@ -57,21 +57,21 @@ extension MouseSettings {
           HStack {
             if !scope.app.isEmpty { AppGlyph(id: scope.app, size: 40) }
             VStack(alignment: .leading, spacing: 5) {
-              Text(scope.app.isEmpty ? "所有应用" : TargetApp(scope.app).name).font(.headline)
+              Text(scope.app.isEmpty ? L("所有应用") : TargetApp(scope.app).name).font(.headline)
                 .lineLimit(1)
-              Text("未修改的项目沿用上级配置").font(.caption).foregroundStyle(Color.quiet)
+              Text(L("未修改的项目沿用上级配置")).font(.caption).foregroundStyle(Color.quiet)
             }
             Spacer()
-            Button("全部恢复") { edit { $0 = MouseProfile() } }.foregroundStyle(Color.textInk)
+            Button(L("全部恢复")) { edit { $0 = MouseProfile() } }.foregroundStyle(Color.textInk)
           }.frame(height: 78)
           Hairline()
-          Toggle("只看已修改", isOn: $modified).toggleStyle(.checkbox).frame(height: 45)
-          appRow("平滑滚动", "water.waves", current.smooth! ? "开启" : "关闭", custom.smooth != nil) {
+          Toggle(L("只看已修改"), isOn: $modified).toggleStyle(.checkbox).frame(height: 45)
+          appRow(L("平滑滚动"), "water.waves", current.smooth! ? L("开启") : L("关闭"), custom.smooth != nil) {
             tab = 1
           }
           appRow(
-            "滚动来缩放", "plus.magnifyingglass",
-            model.prefs.zoom ? current.zoomMode!.rawValue : "全局已关闭", custom.zoomMode != nil
+            L("滚动来缩放"), "plus.magnifyingglass",
+            model.prefs.zoom ? current.zoomMode!.rawValue.uiText : L("全局已关闭"), custom.zoomMode != nil
           ) {
             if scope.app.isEmpty || !model.prefs.zoom { tab = 2 } else { zoomDialog = true }
           }
@@ -86,11 +86,11 @@ extension MouseSettings {
             }
           }
           appRow(
-            "鼠标手势", "hand.draw", current.gestures! ? "开启" : "关闭",
+            L("鼠标手势"), "hand.draw", current.gestures! ? L("开启") : L("关闭"),
             custom.gestures != nil || custom.actions.keys.contains { $0.hasPrefix("g") }
           ) { tab = 4 }
           if modified && custom == MouseProfile() {
-            Text("暂无单独设置").padding(.vertical, 28).foregroundStyle(Color.quiet)
+            Text(L("暂无单独设置")).padding(.vertical, 28).foregroundStyle(Color.quiet)
           }
         }
       }
@@ -106,7 +106,7 @@ extension MouseSettings {
           Image(systemName: icon).frame(width: 24).foregroundStyle(Color.action)
           Text(name)
           Spacer()
-          Text(changed ? "自定义" : "继承").font(.caption).foregroundStyle(
+          Text(changed ? L("自定义") : L("继承")).font(.caption).foregroundStyle(
             changed ? Color.textInk : Color.quiet)
           Text(value).lineLimit(1)
           Image(systemName: "chevron.right").font(.caption)
@@ -116,13 +116,13 @@ extension MouseSettings {
   }
   var advanced: some View {
     VStack(alignment: .leading, spacing: 14) {
-      Text("指针与安全").font(.sectionTitle)
+      Text(L("指针与安全")).font(.sectionTitle)
       Box {
-        Setting("滚轮和按键目标") { Text("指针所在的窗口").foregroundStyle(Color.quiet) }
+        Setting(L("滚轮和按键目标")) { Text(L("指针所在的窗口")).foregroundStyle(Color.quiet) }
         Hairline()
-        Setting("保护左键和右键") { Toggle("主键保护", isOn: $model.mouseConfig.protect) }
+        Setting(L("保护左键和右键")) { Toggle(L("主键保护"), isOn: $model.mouseConfig.protect) }
         Hairline()
-        Setting("紧急暂停快捷键") {
+        Setting(L("紧急暂停快捷键")) {
           Button {
             recorder = true
           } label: {
@@ -130,23 +130,23 @@ extension MouseSettings {
           }
         }
       }
-      Text("修改主键后需在 15 秒内确认，超时自动恢复。").font(.callout).foregroundStyle(Color.quiet)
-      Text("按键时序").font(.sectionTitle)
+      Text(L("修改主键后需在 15 秒内确认，超时自动恢复。")).font(.callout).foregroundStyle(Color.quiet)
+      Text(L("按键时序")).font(.sectionTitle)
       Box {
-        timing("双击间隔", $model.mouseConfig.doubleMS, 100...600)
+        timing(L("双击间隔"), $model.mouseConfig.doubleMS, 100...600)
         Hairline()
-        timing("长按判定", $model.mouseConfig.holdMS, 250...1200)
+        timing(L("长按判定"), $model.mouseConfig.holdMS, 250...1200)
         Hairline()
-        timing("连发延迟", $model.mouseConfig.delayMS, 200...1200)
+        timing(L("连发延迟"), $model.mouseConfig.delayMS, 200...1200)
         Hairline()
-        timing("连发间隔", $model.mouseConfig.intervalMS, 40...500)
+        timing(L("连发间隔"), $model.mouseConfig.intervalMS, 40...500)
       }
-      Text("连发与长按互斥。鼠标驱动已接管的按键可能无法识别，可切换为系统默认后重试。").font(.callout).foregroundStyle(Color.quiet)
-      Button("还原鼠标增强配置…") { reset = true }.buttonStyle(Pill())
+      Text(L("连发与长按互斥。鼠标驱动已接管的按键可能无法识别，可切换为系统默认后重试。")).font(.callout).foregroundStyle(Color.quiet)
+      Button(L("还原鼠标增强配置…")) { reset = true }.buttonStyle(Pill())
     }
   }
   func timing(_ name: String, _ value: Binding<Int>, _ range: ClosedRange<Int>) -> some View {
-    Setting(name) { Stepper("\(value.wrappedValue) 毫秒", value: value, in: range, step: 10) }
+    Setting(name) { Stepper(L("\(value.wrappedValue) 毫秒"), value: value, in: range, step: 10) }
   }
 }
 struct MouseZoomChoice: View {
@@ -156,20 +156,20 @@ struct MouseZoomChoice: View {
   @State var choice = 0
   var body: some View {
     VStack(alignment: .leading, spacing: 19) {
-      Label("滚动来缩放", systemImage: "plus.magnifyingglass").font(.title2.bold())
+      Label(L("滚动来缩放"), systemImage: "plus.magnifyingglass").font(.title2.bold())
       Text(TargetApp(scope.app).name).foregroundStyle(Color.quiet)
       Box {
-        Picker("此应用", selection: $choice) {
-          Text("继承上级配置").tag(0)
-          Text("仅在此应用中关闭").tag(1)
-          Text("自定义缩放方式…").tag(2)
+        Picker(L("此应用"), selection: $choice) {
+          Text(L("继承上级配置")).tag(0)
+          Text(L("仅在此应用中关闭")).tag(1)
+          Text(L("自定义缩放方式…")).tag(2)
         }.labelsHidden().pickerStyle(.radioGroup).padding(.vertical, 22)
       }
-      Text("关闭时，将触发键和滚轮交给此应用处理。").foregroundStyle(Color.quiet)
+      Text(L("关闭时，将触发键和滚轮交给此应用处理。")).foregroundStyle(Color.quiet)
       HStack {
         Spacer()
-        Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
-        Button(choice == 2 ? "继续" : "保存") {
+        Button(L("取消")) { dismiss() }.keyboardShortcut(.cancelAction)
+        Button(choice == 2 ? L("继续") : L("保存")) {
           if choice == 2 {
             model.mouseTab = 2
           } else {
@@ -196,28 +196,28 @@ struct MouseStats: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 16) {
       HStack {
-        Picker("时段", selection: $period) {
-          ForEach(UsagePeriod.allCases, id: \.self) { p in Text(p.rawValue).tag(p) }
+        Picker(L("时段"), selection: $period) {
+          ForEach(UsagePeriod.allCases, id: \.self) { p in Text(p.rawValue.uiText).tag(p) }
         }.labelsHidden().pickerStyle(.segmented).frame(width: 238)
         MouseScopePicker(model: model, devices: devices, scope: $scope, appPicker: false)
         Spacer()
-        Text("记录使用统计")
-        Toggle("记录使用统计", isOn: $model.mouseConfig.record)
+        Text(L("记录使用统计"))
+        Toggle(L("记录使用统计"), isOn: $model.mouseConfig.record)
       }
       TimelineView(.periodic(from: .now, by: 3)) { context in
         let totals = usage.totals(period, model: scope.model, at: context.date)
         report(totals)
       }.id(refresh)
-      if usage.error { Text("统计数据库读写失败。").foregroundStyle(.orange) }
+      if usage.error { Text(L("统计数据库读写失败。")).foregroundStyle(.orange) }
       HStack {
-        Label("仅本机保存每日计数和应用标识，不记录输入内容。", systemImage: "lock")
+        Label(L("仅本机保存每日计数和应用标识，不记录输入内容。"), systemImage: "lock")
         Spacer()
-        Button("清空记录") { clear = true }.foregroundStyle(Color.textInk)
+        Button(L("清空记录")) { clear = true }.foregroundStyle(Color.textInk)
       }.font(.callout).foregroundStyle(Color.quiet)
     }.onAppear { if !model.smoke { usage.load() } }
-      .alert("清空所有鼠标使用统计？", isPresented: $clear) {
-        Button("取消", role: .cancel) {}
-        Button("清空", role: .destructive) {
+      .alert(L("清空所有鼠标使用统计？"), isPresented: $clear) {
+        Button(L("取消"), role: .cancel) {}
+        Button(L("清空"), role: .destructive) {
           usage.clear()
           refresh += 1
         }
@@ -230,7 +230,7 @@ struct MouseStats: View {
           Box(inset: 13) {
             VStack(alignment: .leading, spacing: 8) {
               Label {
-                Text(["按键次数", "滚动格数", "缩放次数", "手势次数"][i])
+                Text([L("按键次数"), L("滚动格数"), L("缩放次数"), L("手势次数")][i])
               } icon: {
                 Image(systemName: ["cursorarrow.click.2", "water.waves", "plus.magnifyingglass", "hand.draw"][i])
                   .foregroundStyle([Color.action, .purple, .teal, .orange][i])
@@ -243,7 +243,7 @@ struct MouseStats: View {
       }
       HStack(alignment: .top, spacing: 15) {
         Box {
-          Text("按键分布").font(.sectionTitle).padding(.vertical, 18)
+          Text(L("按键分布")).font(.sectionTitle).padding(.vertical, 18)
           HStack {
             if scope.model == "1133:45108"
               || scope.model.isEmpty && devices.connected.count == 1
@@ -270,22 +270,22 @@ struct MouseStats: View {
                 ProgressView(
                   value: Double(t.buttons[k, default: 0]), total: Double(max(1, t.count)))
               }
-              if t.count == 0 { Text("暂无按键记录").foregroundStyle(Color.quiet) }
+              if t.count == 0 { Text(L("暂无按键记录")).foregroundStyle(Color.quiet) }
             }
           }.frame(minHeight: 204).padding(.bottom, 14)
         }
         Box {
-          Text("按应用统计").font(.sectionTitle).padding(.vertical, 18)
+          Text(L("按应用统计")).font(.sectionTitle).padding(.vertical, 18)
           VStack(spacing: 11) {
             ForEach(t.apps.keys.sorted { t.apps[$0]! > t.apps[$1]! }, id: \.self) { id in
               HStack {
                 AppGlyph(id: id, size: 25)
-                Text(id.isEmpty ? "其他应用" : TargetApp(id).name).lineLimit(1)
+                Text(id.isEmpty ? L("其他应用") : TargetApp(id).name).lineLimit(1)
                 Spacer()
                 Text(t.apps[id, default: 0].formatted())
               }
             }
-            if t.apps.isEmpty { Text("暂无应用记录").foregroundStyle(Color.quiet) }
+            if t.apps.isEmpty { Text(L("暂无应用记录")).foregroundStyle(Color.quiet) }
           }.frame(minHeight: 204).padding(.bottom, 14)
         }.frame(width: 276)
       }

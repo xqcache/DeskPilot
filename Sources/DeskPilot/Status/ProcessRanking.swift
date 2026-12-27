@@ -51,30 +51,6 @@ struct RankedProcess: Identifiable, Sendable {
   }
 }
 
-// NSSegmentedControl cannot be sampled by the dashboard's Metal layer effect.
-// Keep both the labels and selection in SwiftUI's drawing pass.
-struct NetworkDirectionPicker: View {
-  let active: Metric
-  let select: (Metric) -> Void
-
-  var body: some View {
-    HStack(spacing: 2) {
-      ForEach([Metric.download, .upload], id: \.self) { key in
-        let selected = active == key
-        Button { select(key) } label: {
-          Text(key == .download ? "下载" : "上传")
-            .font(.system(size: 11, weight: selected ? .semibold : .regular))
-            .foregroundStyle(selected ? Color.primary : Color.dashboardNote)
-            .frame(width: 53, height: 19)
-            .background(Color.primary.opacity(selected ? 0.14 : 0), in: Capsule())
-            .contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
-      }
-    }.padding(2).background(Color.primary.opacity(0.07), in: Capsule())
-      .accessibilityElement(children: .contain).accessibilityLabel("排行方向")
-  }
-}
-
 struct ProcessRanking: View {
   let metric: Metric
   let interval: Int
@@ -99,10 +75,10 @@ struct ProcessRanking: View {
   }
 
   private var hint: String {
-    if network?.externalOnly == true { return "连接明细暂不可用，仅统计外网连接。本机代理的流量显示在代理进程下。" }
-    if metric.network { return "统计应用直连、隧道和发往本机系统代理的流量。代理转发单独显示，不与应用相加。" }
-    if metric == .gpu { return "按驱动上报的各进程 GPU 运行时间估算。任务可并行，进程占比之和可能与总使用率不同。" }
-    return cpu ? "进程占用按单核 100% 计算" : "常驻内存"
+    if network?.externalOnly == true { return L("连接明细暂不可用，仅统计外网连接。本机代理的流量显示在代理进程下。") }
+    if metric.network { return L("统计应用直连、隧道和发往本机系统代理的流量。代理转发单独显示，不与应用相加。") }
+    if metric == .gpu { return L("按驱动上报的各进程 GPU 运行时间估算。任务可并行，进程占比之和可能与总使用率不同。") }
+    return cpu ? L("进程占用按单核 100% 计算") : L("常驻内存")
   }
 
   private var forwarding: Double {
@@ -111,11 +87,11 @@ struct ProcessRanking: View {
   }
 
   private var emptyText: String {
-    if metric == .gpu { return unavailable ? "当前驱动未提供进程 GPU 数据" : "暂无活跃的 GPU 进程" }
-    if unavailable { return "暂时无法读取进程网速" }
-    if forwarding > 0 { return "仅检测到代理转发，暂未识别来源应用" }
-    if metric.network { return active == .upload ? "暂无上传流量" : "暂无下载流量" }
-    return "暂无进程数据"
+    if metric == .gpu { return unavailable ? L("当前驱动未提供进程 GPU 数据") : L("暂无活跃的 GPU 进程") }
+    if unavailable { return L("暂时无法读取进程网速") }
+    if forwarding > 0 { return L("仅检测到代理转发，暂未识别来源应用") }
+    if metric.network { return active == .upload ? L("暂无上传流量") : L("暂无下载流量") }
+    return L("暂无进程数据")
   }
 
   @State private var expanded = false
@@ -131,13 +107,13 @@ struct ProcessRanking: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 9) {
       HStack {
-        Text(metric.network ? "进程网速" : metric == .memory ? "常驻内存" : "高占用进程").fontWeight(.semibold)
+        Text(metric.network ? L("进程网速") : metric == .memory ? L("常驻内存") : L("高占用进程")).fontWeight(.semibold)
         if metric.network {
-          NetworkDirectionPicker(active: active) { direction = $0 }
+          DashboardMetricPicker(options: [.download, .upload], active: active) { direction = $0 }
         }
         Spacer()
         if let rows, rows.count > 5 {
-          Button(expanded ? "收起" : "全部 \(rows.count) 项") { expanded.toggle() }
+          Button(expanded ? L("收起") : L("全部 \(rows.count) 项")) { expanded.toggle() }
             .buttonStyle(DashboardAction()).font(.caption)
         }
       }.frame(minHeight: 23)
@@ -180,11 +156,11 @@ struct ProcessRanking: View {
       }
       }.frame(maxWidth: .infinity, minHeight: 151, alignment: .top)
       if network?.externalOnly == true {
-        Text("仅统计外网连接，代理流量计入代理进程").font(.caption).foregroundStyle(Color.dashboardNote)
+        Text(L("仅统计外网连接，代理流量计入代理进程")).font(.caption).foregroundStyle(Color.dashboardNote)
       } else if let network, network.forwardedDown > 0 || network.forwardedUp > 0 {
         Divider()
         HStack {
-          Text("代理转发（单列）")
+          Text(L("代理转发（单列）"))
           Spacer()
           Text(Metric.speed(forwarding)).monospacedDigit()
         }.font(.caption).foregroundStyle(Color.dashboardNote)

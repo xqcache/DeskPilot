@@ -24,8 +24,8 @@ struct RemoteDevice: Identifiable, Codable, Equatable {
   }
   var display: String {
     switch model {
-    case "RC003": return "小米蓝牙遥控器 2 Pro"
-    case "RC001": return "小米蓝牙遥控器 2"
+    case "RC003": return L("小米蓝牙遥控器 2 Pro")
+    case "RC001": return L("小米蓝牙遥控器 2")
     default: return name
     }
   }

@@ -1,0 +1,3 @@
+"NSBluetoothAlwaysUsageDescription" = "Read battery levels from connected Bluetooth devices or receive button presses and audio while you hold the voice button on your selected Xiaomi remote.";
+"NSAppleEventsUsageDescription" = "Open Finder or Terminal windows and run AppleScript actions you assign to shortcuts and Finder menus.";
+"CFBundleDisplayName" = "DeskPilot";

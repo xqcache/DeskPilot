@@ -18,7 +18,7 @@ final class Store: ObservableObject {
     self.keys = keys
     do { rules = try Configuration.load(file).rules } catch {
       readOnly = true
-      message = "配置读取失败，已保留原文件。\(error.localizedDescription)"
+      message = L("配置读取失败，已保留原文件。\(error.localizedDescription)")
     }
     keys.pressed = { [weak self] key in
       guard let self, !self.paused, !self.recording,
@@ -52,7 +52,7 @@ final class Store: ObservableObject {
       if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
       message = ""
       UserDefaults.standard.set(true, forKey: "didConfigureLogin")
-    } catch { message = "登录项设置失败：\(error.localizedDescription)" }
+    } catch { message = L("登录项设置失败：\(error.localizedDescription)") }
     login = SMAppService.mainApp.status
   }
   func refreshLogin() { login = SMAppService.mainApp.status }
@@ -65,7 +65,7 @@ final class Store: ObservableObject {
     var issues: [UUID: String] = [:]
     for rule in rules where rule.enabled {
       guard let combo = rule.combo, used.insert(combo).inserted else {
-        issues[rule.id] = "快捷键为空或重复"
+        issues[rule.id] = L("快捷键为空或重复")
         continue
       }
       if let problem = keys.acquire(combo) { issues[rule.id] = problem }
@@ -74,12 +74,12 @@ final class Store: ObservableObject {
     errors = issues
   }
   static func validate(_ rule: Rule, among existing: [Rule]) -> String? {
-    if rule.name.trimmed.isEmpty { return "请输入名称。" }
-    guard let combo = rule.combo, combo.valid else { return "请录制带有 ⌘、⌥ 或 ⌃ 的组合键。" }
+    if rule.name.trimmed.isEmpty { return L("请输入名称。") }
+    guard let combo = rule.combo, combo.valid else { return L("请录制带有 ⌘、⌥ 或 ⌃ 的组合键。") }
     if let conflict = existing.first(where: {
       $0.id != rule.id && $0.combo == combo && $0.enabled && rule.enabled
     }) {
-      return "此组合键已分配给“\(conflict.name)”。"
+      return L("此组合键已分配给“\(conflict.name)”。")
     }
     return rule.problem
   }
@@ -100,7 +100,7 @@ final class Store: ObservableObject {
   func replace(_ items: [Rule]) -> String? { commit(items) }
   private func commit(_ updated: [Rule]) -> String? {
     defer { reconcile() }
-    guard !readOnly else { return "配置只读，无法保存。" }
+    guard !readOnly else { return L("配置只读，无法保存。") }
     do {
       try Configuration(rules: updated).save(file)
       rules = updated

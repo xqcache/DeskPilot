@@ -58,15 +58,15 @@ struct MenuIconPicker: View {
     HStack(spacing: 10) {
       MenuItemIcon(item: draft, editing: true)
       if draft.hasBuiltInIcon {
-        Button(draft.ext == nil ? "内置图标" : "按文件类型") { selection = nil }
+        Button(draft.ext == nil ? L("内置图标") : L("按文件类型")) { selection = nil }
           .buttonStyle(Pill(primary: selection == nil, small: true))
-          .help(draft.ext == nil ? "恢复随外观切换的内置图标" : "根据文件类型和当前外观自动选择内置图标")
+          .help(draft.ext == nil ? L("恢复随外观切换的内置图标") : L("根据文件类型和当前外观自动选择内置图标"))
       } else if draft.canFollowApp {
-        Button("跟随应用") { selection = nil }
+        Button(L("跟随应用")) { selection = nil }
           .buttonStyle(Pill(primary: selection == nil, small: true))
-          .help("使用下方所选应用的图标，切换应用时自动更新")
+          .help(L("使用下方所选应用的图标，切换应用时自动更新"))
       }
-      Button("系统图标", systemImage: "square.grid.2x2") { symbols = true }
+      Button(L("系统图标"), systemImage: "square.grid.2x2") { symbols = true }
         .buttonStyle(Pill(primary: systemSelected, small: true))
         .popover(isPresented: $symbols) {
           MenuSymbols(selected: draft.icon) { symbol in
@@ -74,25 +74,25 @@ struct MenuIconPicker: View {
             symbols = false
           }
         }
-      Button("自定义图片…", systemImage: "photo") { choosePicture() }
+      Button(L("自定义图片…"), systemImage: "photo") { choosePicture() }
         .buttonStyle(Pill(primary: pictureSelected, small: true))
       Spacer(minLength: 0)
       if !draft.hasBuiltInIcon {
-        Button("恢复默认") { selection = nil }.buttonStyle(InlineAction())
+        Button(L("恢复默认")) { selection = nil }.buttonStyle(InlineAction())
           .font(.system(size: 13))
           .disabled(selection == nil)
       }
     }.controlSize(.regular)
-      .alert("无法读取图标", isPresented: $invalidImage) {
-        Button("好", role: .cancel) {}
+      .alert(L("无法读取图标"), isPresented: $invalidImage) {
+        Button(L("好"), role: .cancel) {}
       } message: {
-        Text("请重新选择有效的图片，例如 PNG、JPEG 或 ICNS。")
+        Text(L("请重新选择有效的图片，例如 PNG、JPEG 或 ICNS。"))
       }
   }
   private func choosePicture() {
     let panel = NSOpenPanel()
-    panel.title = "选择菜单图标"
-    panel.prompt = "使用图片"
+    panel.title = L("选择菜单图标")
+    panel.prompt = L("使用图片")
     panel.allowedContentTypes = [.image]
     panel.allowsMultipleSelection = false
     guard panel.runModal() == .OK, let url = panel.url else { return }
@@ -107,9 +107,9 @@ struct MenuIconPicker: View {
 struct SymbolBackgroundPicker: View {
   @Binding var selection: SymbolBackground?
   private static let presets: [(name: String, rgb: UInt32)] = [
-    ("蓝色", 0x2865E8), ("靛蓝", 0x5856D6), ("紫色", 0x9936CC), ("玫红", 0xDA255C),
-    ("橙色", 0xFF9500), ("黄色", 0xFFCC00), ("绿色", 0x34C759), ("青色", 0x0D9488),
-    ("石墨灰", 0x535965),
+    (L("蓝色"), 0x2865E8), (L("靛蓝"), 0x5856D6), (L("紫色"), 0x9936CC), (L("玫红"), 0xDA255C),
+    (L("橙色"), 0xFF9500), (L("黄色"), 0xFFCC00), (L("绿色"), 0x34C759), (L("青色"), 0x0D9488),
+    (L("石墨灰"), 0x535965),
   ]
   private var color: Binding<Color> {
     Binding(
@@ -120,7 +120,7 @@ struct SymbolBackgroundPicker: View {
   }
   var body: some View {
     HStack(spacing: 5) {
-      Button("无背景") { selection = nil }
+      Button(L("无背景")) { selection = nil }
         .buttonStyle(Pill(primary: selection == nil, small: true))
       ForEach(Self.presets, id: \.rgb) { preset in
         let fill = SymbolBackground(preset.rgb)
@@ -141,10 +141,10 @@ struct SymbolBackgroundPicker: View {
       }
       Spacer(minLength: 0)
       HStack(spacing: 2) {
-        Text("自定义").font(.system(size: 13)).fixedSize()
-        ColorPicker("自定义图标背景色", selection: color, supportsOpacity: false)
+        Text(L("自定义")).font(.system(size: 13)).fixedSize()
+        ColorPicker(L("自定义图标背景色"), selection: color, supportsOpacity: false)
           .labelsHidden().fixedSize().clipShape(RoundedRectangle(cornerRadius: 5).inset(by: 3))
-          .help("选择自定义背景色")
+          .help(L("选择自定义背景色"))
       }
     }.controlSize(.regular)
   }
@@ -181,8 +181,8 @@ struct MenuSymbols: View {
   var body: some View {
     let choices = results
     VStack(alignment: .leading, spacing: 12) {
-      Text("选择系统图标").font(.sectionTitle)
-      TextField("搜索或输入完整的 SF Symbols 名称", text: $query)
+      Text(L("选择系统图标")).font(.sectionTitle)
+      TextField(L("搜索或输入完整的 SF Symbols 名称"), text: $query)
         .textFieldStyle(.roundedBorder).controlSize(.regular)
         .onSubmit {
           if let only = choices.first, choices.count == 1 || only == query.trimmed.lowercased() {
@@ -207,7 +207,7 @@ struct MenuSymbols: View {
             }
         }
       }.frame(height: 228, alignment: .top)
-        .overlay { if choices.isEmpty { Text("未找到图标").foregroundStyle(Color.quiet) } }
+        .overlay { if choices.isEmpty { Text(L("未找到图标")).foregroundStyle(Color.quiet) } }
       Text(hovering ?? selected).font(.system(size: 12)).foregroundStyle(Color.quiet).lineLimit(1)
     }.frame(width: 323).padding(16)
   }

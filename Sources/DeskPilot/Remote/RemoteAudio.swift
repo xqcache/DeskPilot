@@ -127,7 +127,7 @@ final class VoiceOutput {
   private var target: AudioDeviceID = 0
   private var unit: AudioUnit?
   func start(_ endpoint: LoopDevice) throws {
-    guard let output = engine.outputNode.audioUnit else { throw Issue("音频输出不可用。") }
+    guard let output = engine.outputNode.audioUnit else { throw Issue(L("音频输出不可用。")) }
     unit = output
     target = endpoint.device
     var device = target
@@ -136,13 +136,13 @@ final class VoiceOutput {
         output, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &device, 4)
         == noErr,
       isBound
-    else { throw Issue("无法打开所选虚拟麦克风。") }
+    else { throw Issue(L("无法打开所选虚拟麦克风。")) }
     engine.attach(player)
     engine.connect(player, to: engine.mainMixerNode, format: format)
     try engine.start()
     guard isBound else {
       stop()
-      throw Issue("麦克风连接已更改。")
+      throw Issue(L("麦克风连接已更改。"))
     }
     player.play()
   }

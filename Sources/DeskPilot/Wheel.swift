@@ -308,7 +308,9 @@ final class Wheel {
     }
     return p.profile.freeze == true
   }
-  func handle(_ type: CGEventType, _ e: CGEvent) -> Bool {
+  func handle(
+    _ type: CGEventType, _ e: CGEvent, targetAt: (CGPoint) -> MouseTarget = { MouseTarget.at($0) }
+  ) -> Bool {
     guard e.getIntegerValueField(.eventSourceUserData) != marker else { return false }
     if type == .keyDown {
       guard prefs.mouse else { return false }
@@ -369,12 +371,12 @@ final class Wheel {
     let lock = held.values.first {
       $0.scope.model == model && $0.id == trigger($0.profile.trigger!)
     }
-    let target = lock?.target ?? MouseTarget.at(e.location)
+    let target = lock?.target ?? targetAt(e.location)
     let scope = MouseScope(model: model, app: target.app)
     let profile = config.resolved(scope)
     let prefs = ScrollSettings(profile)
     let wantsZoom = self.prefs.zoom && (lock != nil || prefs.trigger.matches(e.flags))
-    if target.pid == getpid() || (continuous && !(wantsZoom && prefs.continuous)) {
+    if continuous && !(wantsZoom && prefs.continuous) {
       if timer != nil { reset() }
       return false
     }

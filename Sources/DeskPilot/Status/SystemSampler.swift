@@ -112,16 +112,16 @@ final class SystemSampler {
       let free = info.volumeAvailableCapacity, let total = info.volumeTotalCapacity, total > 0,
       free >= 0, free <= total
     else { return nil }
-    return Capacity(bytes: Double(free), total: Double(total), name: info.volumeName ?? "系统盘")
+    return Capacity(bytes: Double(free), total: Double(total), name: info.volumeName ?? L("系统盘"))
   }
-  private func gpu() -> Double? {
+  private func gpu() -> Reading? {
     var iter: io_iterator_t = 0
     guard
       IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOAccelerator"), &iter)
         == KERN_SUCCESS
     else { return nil }
     defer { IOObjectRelease(iter) }
-    var values = [Double]()
+    var busiest: Reading?
     while true {
       let entry = IOIteratorNext(iter)
       if entry == 0 { break }
@@ -133,9 +133,13 @@ final class SystemSampler {
         let number = (stats["Device Utilization %"] ?? stats["GPU Utilization %"]) as? NSNumber,
         (0...100).contains(number.doubleValue)
       else { continue }
-      values.append(number.doubleValue)
+      // Match the core count to the accelerator contributing the displayed usage.
+      if let busiest, busiest.value >= number.doubleValue { continue }
+      let cores = IORegistryEntryCreateCFProperty(
+        entry, "gpu-core-count" as CFString, nil, 0)?.takeRetainedValue() as? NSNumber
+      busiest = Reading(value: number.doubleValue, processorCores: cores.flatMap { $0.intValue > 0 ? $0.intValue : nil })
     }
-    return values.max()
+    return busiest
   }
   func sample(_ enabled: Set<Metric>, at time: Double) -> [Metric: Reading] {
     var readings = [Metric: Reading]()
@@ -147,7 +151,7 @@ final class SystemSampler {
       coreGroups = CoreGroups()
       previousCPU = nil
     }
-    if enabled.contains(.gpu), let value = gpu() { readings[.gpu] = Reading(value: value) }
+    if enabled.contains(.gpu) { readings[.gpu] = gpu() }
     if enabled.contains(.disk), let capacity = disk() {
       readings[.disk] = Reading(value: capacity.percent, capacity: capacity)
     }

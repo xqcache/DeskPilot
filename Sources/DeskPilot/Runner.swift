@@ -77,7 +77,7 @@ private final class Preview: @unchecked Sendable {
     }
   }
   var text: String {
-    String(decoding: data, as: UTF8.self).trimmed + (truncated ? "\n… 输出已截断" : "")
+    String(decoding: data, as: UTF8.self).trimmed + (truncated ? L("\n… 输出已截断") : "")
   }
 }
 
@@ -132,7 +132,7 @@ final class Job: @unchecked Sendable {
         process.waitUntilExit()
         group.wait()
         let status = process.terminationStatus
-        let headline = cancelled ? "已停止" : "退出码 \(status)"
+        let headline = cancelled ? L("已停止") : L("退出码 \(status)")
         result = (
           !cancelled && status == 0,
           [headline, stdout.text, stderr.text].filter { !$0.isEmpty }.joined(separator: "\n")
@@ -159,14 +159,14 @@ final class Runner: ObservableObject {
     failure = ""
     if test {
       testID = rule.id
-      output = "正在运行…"
+      output = L("正在运行…")
     }
     let finish: (Bool, String) -> Void = { [weak self] ok, text in
       guard let self else { return }
       self.jobs.removeValue(forKey: rule.id)
       if test && self.testID == rule.id { self.output = text }
-      if !ok && !test && text != "已停止" {
-        self.failure = "\(rule.name) 执行失败。请在设置中测试并检查自动化权限。"
+      if !ok && !test && text != L("已停止") {
+        self.failure = L("\(rule.name) 执行失败。请在设置中测试并检查自动化权限。")
       }
     }
     if let problem = rule.problem {
@@ -175,23 +175,23 @@ final class Runner: ObservableObject {
     }
     if rule.kind == .builtin {
       let error = internalAction?(rule.builtin ?? .pin)
-      finish(error == nil, error ?? "已执行")
+      finish(error == nil, error ?? L("已执行"))
       return
     }
     if rule.kind == .app {
       guard let url = rule.appURL else {
-        finish(false, "找不到应用，请重新选择。")
+        finish(false, L("找不到应用，请重新选择。"))
         return
       }
       let running = NSRunningApplication.runningApplications(withBundleIdentifier: rule.appID).first
       if rule.behavior == .toggle, let running, running.isActive {
         let ok = running.hide()
-        finish(ok, ok ? "已隐藏" : "无法隐藏应用")
+        finish(ok, ok ? L("已隐藏") : L("无法隐藏应用"))
         return
       }
       if rule.behavior != .newWindow {
         NSWorkspace.shared.openApplication(at: url, configuration: .init()) { app, error in
-          DispatchQueue.main.async { finish(app != nil, error?.localizedDescription ?? "已打开应用") }
+          DispatchQueue.main.async { finish(app != nil, error?.localizedDescription ?? L("已打开应用")) }
         }
         return
       }
@@ -201,7 +201,7 @@ final class Runner: ObservableObject {
           [FileManager.default.homeDirectoryForCurrentUser], withApplicationAt: url,
           configuration: .init()
         ) { app, error in
-          DispatchQueue.main.async { finish(app != nil, error?.localizedDescription ?? "已请求新终端窗口") }
+          DispatchQueue.main.async { finish(app != nil, error?.localizedDescription ?? L("已请求新终端窗口")) }
         }
         return
       }

@@ -59,7 +59,7 @@ final class Mirror: NSObject, SCStreamOutput, SCStreamDelegate, NSWindowDelegate
     panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
     panel.title =
       source.title?.trimmed.isEmpty == false
-      ? source.title! : source.owningApplication?.applicationName ?? "置顶"
+      ? source.title! : source.owningApplication?.applicationName ?? L("置顶")
     panel.minSize =
       PinFrame.outer(
         CGRect(x: 0, y: 0, width: min(144, frame.width), height: min(90, frame.height))
@@ -118,7 +118,7 @@ final class Mirror: NSObject, SCStreamOutput, SCStreamDelegate, NSWindowDelegate
     if !firstFrame {
       let timeout = DispatchWorkItem { [weak self] in
         guard let self, !self.firstFrame, self.stream != nil else { return }
-        self.issue?("没有收到窗口画面，已取消置顶。")
+        self.issue?(L("没有收到窗口画面，已取消置顶。"))
         self.end()
       }
       self.timeout = timeout
@@ -192,7 +192,7 @@ final class Mirror: NSObject, SCStreamOutput, SCStreamDelegate, NSWindowDelegate
       }
       panel.orderFrontRegardless()
       parked = position.park()
-      if !parked && !AXIsProcessTrusted() { issue?("开启辅助功能后可同步移动和调整原窗口大小。") }
+      if !parked && !AXIsProcessTrusted() { issue?(L("开启辅助功能后可同步移动和调整原窗口大小。")) }
       updatePassThrough()
       watching = Timer.scheduledTimer(withTimeInterval: parked && !phone ? 0.25 : 0.08, repeats: true) {
         [weak self] _ in
@@ -548,7 +548,7 @@ final class Mirror: NSObject, SCStreamOutput, SCStreamDelegate, NSWindowDelegate
     }
     guard let result = position.follow(target, edge: edge, verified: verified) else {
       finishResize(current)
-      if verified != nil { issue?("原窗口不支持调整大小。") }
+      if verified != nil { issue?(L("原窗口不支持调整大小。")) }
       return
     }
     settleResize(result, attempt: 0)
@@ -608,7 +608,7 @@ final class Mirror: NSObject, SCStreamOutput, SCStreamDelegate, NSWindowDelegate
       let window = try position.sourceWindow()
       let target = PinGeometry.appKit(pictureFrame, top: PinGeometry.top)
       if kind == .zoomButton {
-        guard position.supportsResizing(window) else { throw Issue("原窗口不支持调整大小。") }
+        guard position.supportsResizing(window) else { throw Issue(L("原窗口不支持调整大小。")) }
         guard var visible = panel.screen?.visibleFrame else { return }
         // Reserve room for the hover controls so Restore remains reachable.
         visible.size.height -= PinFrame.end
@@ -639,7 +639,7 @@ final class Mirror: NSObject, SCStreamOutput, SCStreamDelegate, NSWindowDelegate
         return
       }
       let alert = NSAlert()
-      alert.messageText = "无法操作原窗口"
+      alert.messageText = L("无法操作原窗口")
       alert.informativeText = error.localizedDescription
       alert.runModal()
     }
@@ -696,7 +696,7 @@ final class Pins: ObservableObject {
     refreshID += 1
     captureDenied = true
     windows = []
-    issue = "系统未允许捕捉窗口。请检查屏幕录制权限，若已开启请退出并重新打开 DeskPilot。"
+    issue = L("系统未允许捕捉窗口。请检查屏幕录制权限，若已开启请退出并重新打开 DeskPilot。")
   }
   func captureSucceeded() {
     captureDenied = false
@@ -711,7 +711,7 @@ final class Pins: ObservableObject {
       return
     }
     guard CGPreflightScreenCaptureAccess() else {
-      issue = "请在权限管理中允许录屏。"
+      issue = L("请在权限管理中允许录屏。")
       return
     }
     let token = epoch
@@ -726,7 +726,7 @@ final class Pins: ObservableObject {
               && $0.windowLayer == 0 && $0.frame.width > 40 && $0.frame.height > 40
           })
         else {
-          issue = "所选窗口已关闭或无法置顶，请重新点选。"
+          issue = L("所选窗口已关闭或无法置顶，请重新点选。")
           return
         }
         issue = ""
@@ -767,7 +767,7 @@ final class Pins: ObservableObject {
         {
           toggle(w, prefs)
         } else {
-          issue = "当前应用没有可置顶的窗口。"
+          issue = L("当前应用没有可置顶的窗口。")
         }
       } catch { if token == epoch { captureFailed(error) } }
     }
@@ -776,7 +776,7 @@ final class Pins: ObservableObject {
     refreshID += 1
     let request = refreshID
     guard CGPreflightScreenCaptureAccess() else {
-      issue = "请在权限管理中允许录屏。"
+      issue = L("请在权限管理中允许录屏。")
       windows = []
       return
     }

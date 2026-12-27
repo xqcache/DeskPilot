@@ -50,7 +50,7 @@ final class RemoteControl: ObservableObject {
   private var now: Double { ProcessInfo.processInfo.systemUptime * 1000 }
   init() {
     voice.onSourceTimeout = { [weak self] in
-      self?.error = "未能切换到目标输入法，请确认输入法已启用后再试。"
+      self?.error = L("未能切换到目标输入法，请确认输入法已启用后再试。")
       self?.finish(abort: true)
     }
     link.status = { [weak self] in self?.status = $0 }
@@ -97,7 +97,7 @@ final class RemoteControl: ObservableObject {
     }
     guard p.valid else {
       stop()
-      error = "遥控器配置无效，请检查映射和脚本文件。"
+      error = L("遥控器配置无效，请检查映射和脚本文件。")
       return
     }
     error = ""
@@ -234,7 +234,7 @@ final class RemoteControl: ObservableObject {
       if allowed {
         let content = UNMutableNotificationContent()
         content.title = active.display
-        content.body = "电量剩余 \(battery)%，请及时充电或更换电池。"
+        content.body = L("电量剩余 \(battery)%，请及时充电或更换电池。")
         center.add(
           UNNotificationRequest(
             identifier: "DeskPilot.Remote.LowBattery", content: content, trigger: nil))
@@ -305,11 +305,11 @@ final class RemoteControl: ObservableObject {
     decoded = false
     devices = LoopDevice.list()
     guard LoopDevice.selected(options.microphone, in: devices) != nil else {
-      error = "未找到虚拟麦克风，请在高级设置中管理驱动。"
+      error = L("未找到虚拟麦克风，请在高级设置中管理驱动。")
       return
     }
     guard fromPeripheral || link.write(Data([12, 0])) else {
-      error = "无法打开遥控器麦克风。"
+      error = L("无法打开遥控器麦克风。")
       return
     }
     requested = true
@@ -321,7 +321,7 @@ final class RemoteControl: ObservableObject {
     let task = DispatchWorkItem { [weak self] in
       guard let self, self.requested else { return }
       if self.now - self.lastAudio > 1650 {
-        self.error = "遥控器语音超时，请松开后重试。"
+        self.error = L("遥控器语音超时，请松开后重试。")
         self.finish(abort: true)
       } else {
         self.armTimeout()
@@ -357,7 +357,7 @@ final class RemoteControl: ObservableObject {
       }
       guard !speaking else { return }
       guard link.decoder.begin(data) else {
-        error = "不支持当前语音编码。"
+        error = L("不支持当前语音编码。")
         finish(abort: true)
         return
       }
@@ -385,7 +385,7 @@ final class RemoteControl: ObservableObject {
     if voice.play(samples) {
       delivered += Int64(samples.count)
     } else {
-      error = "音频输出中断，请检查虚拟麦克风。"
+      error = L("音频输出中断，请检查虚拟麦克风。")
       finish(abort: true)
     }
   }

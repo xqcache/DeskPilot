@@ -23,12 +23,12 @@ struct MouseEditor: View {
   }
   var label: String {
     switch choice {
-    case .back, .forward: return "导航"
+    case .back, .forward: return L("导航")
     case .disabled, .native: return choice.title
     case .run(.rule(let r)): return r.kind.title
-    case .run(.key): return "模拟按键"
-    case .run(.system): return "系统控制"
-    default: return "选择动作"
+    case .run(.key): return L("模拟按键")
+    case .run(.system): return L("系统控制")
+    default: return L("选择动作")
     }
   }
   func set(_ a: MouseAction?) {
@@ -39,16 +39,16 @@ struct MouseEditor: View {
   }
   var menu: some View {
     Menu {
-      Button("继承上级") { set(nil) }
-      if index == 0 && edit.direction == nil { Button("系统默认") { set(.native) } }
-      Button(index == 0 ? "禁用" : "未设置") { set(index == 0 ? .disabled : .run(.none)) }
+      Button(L("继承上级")) { set(nil) }
+      if index == 0 && edit.direction == nil { Button(L("系统默认")) { set(.native) } }
+      Button(index == 0 ? L("禁用") : L("未设置")) { set(index == 0 ? .disabled : .run(.none)) }
       Divider()
-      Button("智能后退") { set(.back) }
-      Button("智能前进") { set(.forward) }
-      Button("录制按键…") { recording = true }
-      Menu("系统控制") {
+      Button(L("智能后退")) { set(.back) }
+      Button(L("智能前进")) { set(.forward) }
+      Button(L("录制按键…")) { recording = true }
+      Menu(L("系统控制")) {
         ForEach(SystemAction.allCases, id: \.self) { s in
-          Button(s.rawValue) { set(.run(.system(s))) }
+          Button(s.rawValue.uiText) { set(.run(.system(s))) }
         }
       }
       ForEach(Kind.allCases, id: \.self) { kind in
@@ -69,37 +69,37 @@ struct MouseEditor: View {
       HStack(spacing: 14) {
         Badge(symbol: edit.direction == nil ? "computermouse" : "hand.draw", color: .blue, size: 41)
         Caption(
-          title: edit.direction.map { "手势 · " + MouseKey.directions[$0] } ?? "编辑"
+          title: edit.direction.map { L("手势 · ") + MouseKey.directions[$0] } ?? L("编辑")
             + MouseKey.name(key),
           note: (edit.scope.model.isEmpty
-            ? "所有鼠标"
+            ? L("所有鼠标")
             : model.wheel.devices.connected.first { $0.id == edit.scope.model }?.name
               ?? edit.scope.model) + "  ·  "
-            + (edit.scope.app.isEmpty ? "所有应用" : TargetApp(edit.scope.app).name))
+            + (edit.scope.app.isEmpty ? L("所有应用") : TargetApp(edit.scope.app).name))
       }
       if edit.direction == nil && key < 1010 {
-        Picker("按法", selection: $index) {
-          Text("单击").tag(0)
-          Text("双击").tag(1)
-          Text("长按").tag(2)
+        Picker(L("按法"), selection: $index) {
+          Text(L("单击")).tag(0)
+          Text(L("双击")).tag(1)
+          Text(L("长按")).tag(2)
         }.pickerStyle(.segmented).labelsHidden()
       }
       Box {
         if edit.direction == nil {
-          Setting("修饰键") {
+          Setting(L("修饰键")) {
             Choice(
-              "修饰键", $mods,
+              L("修饰键"), $mods,
               [
                 0, Combo.cmd, Combo.ctrl, Combo.shift, Combo.opt, Combo.cmd | Combo.shift,
                 Combo.ctrl | Combo.opt,
               ], width: 176
-            ) { m in m == 0 ? "无" : String(Combo(0, m).label.dropLast()) }
+            ) { m in m == 0 ? L("无") : String(Combo(0, m).label.dropLast()) }
           }
           Hairline()
         }
-        Setting("动作类型") { menu }
+        Setting(L("动作类型")) { menu }
         Hairline()
-        Setting("执行动作") {
+        Setting(L("执行动作")) {
           if case .run(.rule(let r)) = choice {
             Button(r.name + "  ›") { rule = r }.buttonStyle(InlineAction())
           } else if case .run(.key(let c)) = choice {
@@ -114,15 +114,15 @@ struct MouseEditor: View {
         }
       }
       if choice == .back || choice == .forward {
-        Label("VS Code 使用 ⌃− / ⌃⇧−，其他应用使用 ⌘[ / ⌘]。", systemImage: "info.circle").font(.callout)
+        Label(L("VS Code 使用 ⌃− / ⌃⇧−，其他应用使用 ⌘[ / ⌘]。"), systemImage: "info.circle").font(.callout)
       }
-      if key < 2 { Text("保存后请在 15 秒内确认。超时自动恢复。").foregroundStyle(.orange) }
+      if key < 2 { Text(L("保存后请在 15 秒内确认。超时自动恢复。")).foregroundStyle(.orange) }
       if edit.direction == nil && key >= 2 && key < 1010 && index == 0 {
         let plan = profile.plan(key, mods: mods)
         Box {
-          Setting("按住时持续连发") {
+          Setting(L("按住时持续连发")) {
             Toggle(
-              "连发",
+              L("连发"),
               isOn: Binding(
                 get: { plan.repeating }, set: { draft.repeats[MouseKey.slot(key, 0, mods)] = $0 })
             ).toggleStyle(PilotSwitch()).disabled(
@@ -132,10 +132,10 @@ struct MouseEditor: View {
       }
       Hairline()
       HStack {
-        Button("恢复继承") { set(nil) }.buttonStyle(InlineAction())
+        Button(L("恢复继承")) { set(nil) }.buttonStyle(InlineAction())
         Spacer()
-        Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
-        Button("保存") {
+        Button(L("取消")) { dismiss() }.keyboardShortcut(.cancelAction)
+        Button(L("保存")) {
           if key < 2 {
             model.stageMouse(edit.scope, draft)
           } else {
@@ -166,10 +166,10 @@ extension Model {
     test.mouseConfig?.profiles[scope.id] = value
     wheel.apply(test.mouseRuntime)
     let alert = NSAlert()
-    alert.messageText = "保留主键更改？"
-    alert.informativeText = "15 秒后自动恢复。按 Esc 可立即撤销。"
-    alert.addButton(withTitle: "保留")
-    alert.addButton(withTitle: "撤销").keyEquivalent = "\u{1b}"
+    alert.messageText = L("保留主键更改？")
+    alert.informativeText = L("15 秒后自动恢复。按 Esc 可立即撤销。")
+    alert.addButton(withTitle: L("保留"))
+    alert.addButton(withTitle: L("撤销")).keyEquivalent = "\u{1b}"
     let timer = Timer(timeInterval: 15, repeats: false) { _ in NSApp.abortModal() }
     RunLoop.main.add(timer, forMode: .modalPanel)
     DispatchQueue.main.async { [weak self] in

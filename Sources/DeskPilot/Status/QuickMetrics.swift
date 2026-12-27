@@ -20,7 +20,7 @@ struct QuickMetrics: View {
   private var readings: [Metric: Reading] { feed.dashboardHistory.readings }
   private let gauges = DashboardSelection.gauges
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  private let names = ["CPU", "GPU", "内存", "磁盘"]
+  private let names = ["CPU", "GPU", L("内存"), L("磁盘")]
   private func select(_ key: Metric) {
     guard StatusController.gauges.contains(key) || prefs.enabled.contains(key) || (prefs.recording && (key == .cost || key == .power))
     else {
@@ -32,15 +32,15 @@ struct QuickMetrics: View {
   }
 
   private func subtitle(_ key: Metric) -> String {
-    if readings[key] == nil { return feed.dashboardHistory.pending || key == .cpu ? "采样中" : "暂无读数" }
+    if readings[key] == nil { return feed.dashboardHistory.pending || key == .cpu ? L("采样中") : L("暂无读数") }
     if key == .disk {
-      guard let hottest = feed.drives.hottest else { return "剩余" }
-      return (feed.drives.devices.filter(\.visible).count > 1 ? "最高" : "") + hottest.degrees
+      guard let hottest = feed.drives.hottest else { return L("剩余") }
+      return (feed.drives.devices.filter(\.visible).count > 1 ? L("最高", compact: true) : "") + hottest.degrees
     }
-    if key == .memory { return readings[key]?.capacity?.amount ?? "已用" }
+    if key == .memory { return readings[key]?.capacity?.amount ?? L("已用") }
     let thermal: Metric = key == .cpu ? .cpuTemp : .gpuTemp
     if let sample = readings[thermal] { return thermal.value(sample.value) }
-    return "使用率"
+    return L("使用率")
   }
 
   private func gauge(_ index: Int) -> some View {
@@ -90,7 +90,7 @@ struct QuickMetrics: View {
         if key != .cost { Image(systemName: key.symbol).foregroundStyle(key.tint) }
         if key == .cost && feed.tracking {
           let day = feed.energy.days[Calendar.current.startOfDay(for: Date())]
-          Text("今日 " + EnergyDay.money(day?.charge))
+          Text(L("今日 ") + EnergyDay.money(day?.charge))
         } else {
           Text(key.value(readings[key]?.value))
         }
@@ -157,24 +157,24 @@ struct QuickBatteries: View {
     VStack(spacing: 8) {
       HStack {
         Image(systemName: "wave.3.right").foregroundStyle(.cyan)
-        Text("蓝牙设备").fontWeight(.semibold)
+        Text(L("蓝牙设备", compact: true)).fontWeight(.semibold)
         Spacer()
         if !devices.isEmpty && !choosing {
           let connected = devices.filter { device in monitor.reports.contains { $0.id == device.id } }
           Button { expanded.toggle() } label: {
             HStack {
-              Text("已连接 \(connected.count) 台")
+              Text(L("已连接 \(connected.count) 台"))
               Image(systemName: expanded ? "chevron.down" : "chevron.right").font(.caption)
             }.foregroundStyle(Color.dashboardNote)
           }.buttonStyle(.plain)
         }
-        Button(choosing ? "完成" : "选择设备") {
+        Button(choosing ? L("完成") : L("选择设备")) {
           choosing.toggle()
           expanded = true
         }.buttonStyle(DashboardAction())
       }.frame(height: 24).contextMenu {
-        Button("刷新电量") { monitor.refresh() }
-        Button("管理设备", action: configure)
+        Button(L("刷新电量")) { monitor.refresh() }
+        Button(L("管理设备"), action: configure)
       }
       if choosing {
         BatteryPanelChooser(model: model, monitor: monitor)
@@ -185,7 +185,7 @@ struct QuickBatteries: View {
             Image(systemName: device.symbol).frame(width: 25, height: 25).background(.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 8))
             Text(device.name).lineLimit(1)
             Spacer()
-            Text(report?.label ?? "未连接").monospacedDigit().foregroundStyle(Color.dashboardNote)
+            Text(report?.label ?? L("未连接")).monospacedDigit().foregroundStyle(Color.dashboardNote)
             if let level = report?.level {
               HStack(spacing: 1) {
                 RoundedRectangle(cornerRadius: 3).strokeBorder(.secondary)
@@ -232,17 +232,17 @@ private struct BatteryPanelChooser: View {
               Text(device.id.suffix(6)).font(.caption.monospaced())
             }
             Spacer()
-            Text(report?.label ?? "未连接").monospacedDigit()
+            Text(report?.label ?? L("未连接")).monospacedDigit()
             Image(systemName: selected ? "checkmark.circle.fill" : "circle")
           }.frame(height: 28).contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityLabel(device.name).accessibilityValue(selected ? "已显示" : "未显示")
+        }.buttonStyle(.plain).accessibilityLabel(device.name).accessibilityValue(selected ? L("已显示") : L("未显示"))
       }
       HStack {
-        Text(choices.isEmpty ? (monitor.loading ? "正在查找设备…" : "未发现上报电量的设备") : "仅选择快捷面板显示的设备")
+        Text(choices.isEmpty ? (monitor.loading ? L("正在查找设备…") : L("未发现上报电量的设备")) : L("仅选择快捷面板显示的设备"))
           .foregroundStyle(Color.dashboardNote).font(.caption)
         Spacer()
-        Button("刷新") { monitor.refresh() }.disabled(monitor.loading)
-        Button("管理设备") { model.show(.status) }
+        Button(L("刷新")) { monitor.refresh() }.disabled(monitor.loading)
+        Button(L("管理设备")) { model.show(.status) }
       }.buttonStyle(InlineAction())
     }
     .onAppear { if !model.smoke { monitor.browse(true) } }

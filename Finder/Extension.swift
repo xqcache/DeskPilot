@@ -60,7 +60,7 @@ import FinderSync
     if lock.wait(timeout: .now() + 0.25) == .success, let reply = box.response {
       guard reply.failure == nil else {
         cached.removeValue(forKey: scene)
-        return unavailable("无法读取菜单配置")
+        return unavailable(L("无法读取菜单配置"))
       }
       cached[scene] = (Date(), reply.choices)
       items = reply.choices
@@ -68,7 +68,7 @@ import FinderSync
       // Only menu presentation is cached. Actions always revalidate the live config.
       items = last.items
     } else {
-      return unavailable("菜单服务未响应，请重试")
+      return unavailable(L("菜单服务未响应，请重试"))
     }
     actions.removeAll(keepingCapacity: true)
     return items.isEmpty ? nil : build(items, req)

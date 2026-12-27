@@ -1,102 +1,113 @@
 # DeskPilot
 
-**DeskPilot 是一款原生 macOS 菜单栏工具。** 点击菜单栏的 **D**，就能点选窗口置顶、拖动滑块调亮度，或查看哪些进程正在使用 CPU、GPU 和网络。常用模块可以拖到首屏。
+**English** · [简体中文](README.zh-CN.md)
 
-[![macOS 构建与测试](https://github.com/xqcache/DeskPilot/actions/workflows/macos.yml/badge.svg)](https://github.com/xqcache/DeskPilot/actions/workflows/macos.yml) · [MIT 许可证](LICENSE) · [查看完整界面图册](Media/Native-0.6.7/README.md)
+**DeskPilot is a native macOS menu bar utility.** Click the **D** to pin a window, adjust a display, check Bluetooth batteries, or find the processes using your CPU, GPU, memory and network. Drag the controls you use most to the top of the panel.
 
-**[下载最新版本](https://github.com/xqcache/DeskPilot/releases/latest)** · macOS 14+ · Apple 芯片 / Intel
+[![macOS build and tests](https://github.com/xqcache/DeskPilot/actions/workflows/macos.yml/badge.svg)](https://github.com/xqcache/DeskPilot/actions/workflows/macos.yml) · [MIT license](LICENSE) · [Screenshot gallery](Media/Native-0.7.0/en/README.md)
+
+**[Download the latest release](https://github.com/xqcache/DeskPilot/releases/latest)** · macOS 14+ · Apple silicon and Intel
 
 <p align="center">
-  <a href="Media/Native-0.6.7/Quick-overview-dark.webp"><img src="Media/Native-0.6.7/Quick-overview-dark.webp" width="753" alt="DeskPilot 菜单栏快捷面板和处理器详情"></a>
+  <a href="Media/Native-0.7.0/en/menu-bar-and-cpu-details-dark.webp"><img src="Media/Native-0.7.0/en/menu-bar-and-cpu-details-dark.webp" width="753" alt="DeskPilot quick panel and CPU details"></a>
 </p>
 
-## 主要功能
+## Features
 
-| 功能 | 说明 |
+| Module | What you can do |
 | --- | --- |
-| 鼠标增强 | 按鼠标及应用配置按键映射、八方向手势、平滑滚动、滚轮缩放、蓝牙电量 |
-| 访达增强 | 右键复制文件或文件夹路径，新建 TXT / Markdown / DOCX，在终端或 VS Code 打开目录，自定义菜单，批量设置默认应用 |
-| 全局快捷键 | 启动应用、模拟按键、执行 Shell 命令与 AppleScript |
-| 快捷面板 | 顶部常驻四个仪表和八个快捷开关，下方模块可拖动排序。蓝牙电量可独立显示在面板或菜单栏 |
-| 菜单栏监控 | 最近 60 秒趋势、CPU / GPU / 内存和网速进程排行、系统功率、内外置硬盘温度与健康状态 |
-| 用电统计 | 本地记录用电趋势，支持统一电价和峰谷电价，估算用电费用 |
-| 窗口置顶 | 实时窗口镜像、横竖屏切换、大小和位置调整、默认不透明、可调透明度及鼠标穿透 |
-| 显示器控制 | 软件调光，兼容支持 DDC/CI 的显示器硬件亮度与音量控制 |
-| 小米蓝牙遥控器 | RC001 / RC003 按键映射、自动重连、虚拟麦克风与按住说话 |
+| Mouse | Set up buttons, eight-direction gestures, smooth scrolling and scroll-to-zoom per mouse model and app. Check Bluetooth mouse batteries. |
+| Finder | Copy paths, create files, open folders in Terminal or VS Code, group custom actions and change default apps by file extension. |
+| Shortcuts | Launch apps, run shell commands or AppleScript, and trigger built-in actions from global shortcuts. |
+| Quick Panel | Rearrange modules below four gauges and eight toggles. Choose which Bluetooth devices appear in the panel and menu bar. |
+| Menu Bar | View 60-second trends, process rankings, system power, drive temperatures and SMART health. |
+| Energy | Track usage locally and estimate costs with a flat rate or peak and off-peak pricing. |
+| Window Pinning | Keep a live mirror above other windows, move and resize it, adjust opacity or let clicks pass through. Supports orientation changes in iPhone Mirroring. |
+| Displays | Use software dimming or adjust hardware brightness and volume on compatible DDC/CI displays. |
+| Xiaomi Remote | Map RC001 and RC003 buttons, reconnect automatically and use the remote as a push-to-talk microphone. |
 
-默认使用 [Magic Lamp 神奇效果](FEATURES.md)。主卡片从菜单栏图标向下展开，详情卡片从对应仪表向左展开。关闭时两张卡片同时沿原路径收回。
+The [Magic Lamp animation](FEATURES.md) expands the main card from the menu bar and slides details out from the selected gauge. Both cards return along their original paths when dismissed.
 
-## 界面预览
+## Screenshots
 
-| 拖动模块，调整首屏 | GPU 高占用进程 | 内置和外置硬盘 |
+| Reorder modules | GPU usage by process | Internal and external drives |
 | --- | --- | --- |
-| [![模块排序](Media/Native-0.6.7/thumbs/Quick-order-dark.webp)](Media/Native-0.6.7/Quick-order-dark.webp) | [![GPU 使用率与进程排行](Media/Native-0.6.7/thumbs/Quick-gpu.webp)](Media/Native-0.6.7/Quick-gpu.webp) | [![硬盘温度和健康状态](Media/Native-0.6.7/thumbs/Quick-disk-dark.webp)](Media/Native-0.6.7/Quick-disk-dark.webp) |
+| [![Reorder modules](Media/Native-0.7.0/en/thumbs/reorder-modules-dark.webp)](Media/Native-0.7.0/en/reorder-modules-dark.webp) | [![GPU cores, temperature and processes](Media/Native-0.7.0/en/thumbs/gpu-cores-and-processes.webp)](Media/Native-0.7.0/en/gpu-cores-and-processes.webp) | [![Drive temperature and health](Media/Native-0.7.0/en/thumbs/storage-and-drives-dark.webp)](Media/Native-0.7.0/en/storage-and-drives-dark.webp) |
 
-| 鼠标手势 | 访达增强 |
+| Mouse gestures | Finder context menus |
 | --- | --- |
-| [![鼠标手势](Media/Native-0.6.7/thumbs/鼠标手势-dark.webp)](Media/Native-0.6.7/鼠标手势-dark.webp) | [![访达增强](Media/Native-0.6.7/thumbs/访达增强.webp)](Media/Native-0.6.7/访达增强.webp) |
+| [![Gestures](Media/Native-0.7.0/en/thumbs/gestures-dark.webp)](Media/Native-0.7.0/en/gestures-dark.webp) | [![Finder](Media/Native-0.7.0/en/thumbs/finder.webp)](Media/Native-0.7.0/en/finder.webp) |
 
-| 用电统计 | 遥控器与语音输入 |
+| Energy usage | Voice input |
 | --- | --- |
-| [![用电统计](Media/Native-0.6.7/thumbs/用电统计.webp)](Media/Native-0.6.7/用电统计.webp) | [![遥控器语音输入](Media/Native-0.6.7/thumbs/Remote-2-dark.webp)](Media/Native-0.6.7/Remote-2-dark.webp) |
+| [![Energy history](Media/Native-0.7.0/en/thumbs/energy-history.webp)](Media/Native-0.7.0/en/energy-history.webp) | [![Remote dictation](Media/Native-0.7.0/en/thumbs/voice-input-dark.webp)](Media/Native-0.7.0/en/voice-input-dark.webp) |
 
-[浏览完整原生界面图册（浅色 / 深色）](Media/Native-0.6.7/README.md)。截图使用演示数据。
+[Browse all 55 screens in light and dark mode](Media/Native-0.7.0/en/README.md). Screenshots use demo data.
 
-## 安装与使用
+## Change the language
 
-1. 在 [GitHub Releases](https://github.com/xqcache/DeskPilot/releases/latest) 下载通用 DMG，将 DeskPilot 拖入「应用程序」。
-2. 启动后，在权限管理页面按需授予辅助功能、输入监控、蓝牙或屏幕录制权限；启用访达功能时需要开启访达扩展。
-3. 点击菜单栏的 **D** 打开快捷面板，选择并启用所需功能。默认快捷键为 ⌃⌥⌘T（终端）和 ⌃⌘E（访达）。
-4. 鼠标手势使用中键或侧键触发，移动后松开执行，Esc 取消；默认紧急暂停快捷键为 ⌃⌥⌘Esc。
+Go to **General → Language** and choose **System Default**, **简体中文** or **English**. By default, DeskPilot uses the first Chinese or English entry in the macOS preferred languages list. Chinese uses Simplified Chinese. If neither is listed, DeskPilot uses English.
 
-GitHub Actions 构建的软件使用临时签名，未经 Apple 公证，macOS 可能阻止打开。建议核验 Release 附带的 SHA-256 校验文件。
+Settings and the quick panel follow your selection. Reopen the Finder context menu to see updated built-in labels. Custom names, scripts and paths stay as you entered them. macOS may still display system dialogs, file types and app names in its own language.
 
-### 在访达中创建文件
+[![General settings and language picker](Media/Native-0.7.0/en/thumbs/language-and-appearance.webp)](Media/Native-0.7.0/en/language-and-appearance.webp)
 
-在「访达增强 → 右键菜单 → 创建文件」下点「添加文件类型」，可从 TXT、Markdown、DOCX、JSON、HTML、Swift、Python 和 Shell 中选择。「创建文件」分组默认使用单色文件夹加号，随访达的外观和选中状态变色。子菜单按格式显示适配浅色和深色外观的彩色图标。自选的系统图标和图片会保留，点「按文件类型」可恢复内置图标。
+## Get started
 
-### 在访达中复制路径
+1. Download the universal DMG from [GitHub Releases](https://github.com/xqcache/DeskPilot/releases/latest). Drag DeskPilot to Applications.
+2. Launch DeskPilot and open **Permissions**. Grant only the access needed for the features you use. Enable the Finder extension for context menus.
+3. Click the **D** in the menu bar to open the quick panel. The default shortcuts are ⌃⌥⌘T for Terminal and ⌃⌘E for Finder.
+4. In **Mouse**, choose a mouse model and an app. You can pick DeskPilot itself from **Running Apps**. Settings you leave unchanged inherit their parent values.
+5. Hold the middle or side button and move to perform a gesture. Release to run it or press Esc to cancel. The default emergency pause shortcut is ⌃⌥⌘Esc.
 
-右键点按文件或文件夹，选择「复制路径」，即可粘贴完整路径。默认的彩色剪贴板图标会随浅色和深色外观切换。若已自定义图标，可在编辑菜单项时点「内置图标」恢复。多选时每行一条。只有完整路径中含空格时才加英文双引号，例如 <code>"/Users/demo/My Files/说明.md"</code>。默认在文件、文件夹和多选菜单中显示，可在「访达增强」中调整显示位置、改名或关闭。删除后可通过「添加菜单项 → 动作类型 → 复制路径」重新添加。
+GitHub Actions builds are ad hoc signed and have not been notarized by Apple. macOS may prevent them from opening. Check the SHA-256 checksum published with each release.
 
-### 自定义快捷面板
+### Create files in Finder
 
-在「通用 → 外观」选择「浅色」或「深色」，设置窗口、快捷面板和指标详情会同步切换。选择「跟随系统」时，三者随 macOS 外观变化。面板上的「深色模式」仅临时切换本次面板外观，下次打开仍使用「通用」中的设置。
+Under **Finder → Context Menu → Create File**, choose **Add File Type**. The available formats are TXT, Markdown, DOCX, JSON, HTML, Swift, Python and Shell. The folder icon adapts to Finder’s appearance and selection, and each format has a color icon. Choose **By File Type** to restore an icon you customized.
 
-在「快捷面板 → 模块排序」拖动模块或点击上下箭头，点「完成」保存。默认将「窗口置顶」放在快捷开关下方，可直接点「点选窗口」。拖动「更多控制」分界线可调整常驻范围，分界线下方的模块默认收起。顶部监控和快捷开关保持原位。
+### Copy paths in Finder
 
-置顶窗口的红色和黄色按钮分别请求原应用关闭和最小化窗口。只想取消置顶时，点击大头针即可。
+Right-click one or more items and choose **Copy Path**. Each full path goes on its own line. Paths with spaces are quoted, for example `"/Users/demo/My Files/Guide.md"`. You can rename the action, change where it appears or disable it. To add it back, choose **Add Menu Item → Action Type → Copy Path**.
 
-在「快捷面板 → 蓝牙设备 → 选择设备」勾选要查看电量的设备。新设备默认只在快捷面板显示。在「菜单栏增强 → 蓝牙设备电量」可分别勾选「菜单栏」和「快捷面板」，原有设备保留之前的显示位置。
+### Customize the quick panel
 
-### 查看资源占用
+**Follow App** uses the foreground app from before you opened the panel. If DeskPilot settings are in front or you open the panel from settings, it targets DeskPilot. Click the app name to lock the target to another running app.
 
-在「快捷面板 → 磁盘 → 选择硬盘」勾选内置或外置硬盘，可查看温度、容量和 SMART 健康状态。磁盘仪表显示所选硬盘中的最高温度。在「菜单栏增强 → 硬盘温度」可为每块盘单独开启菜单栏显示。默认不选中硬盘，选中后每 30 秒刷新，系统睡眠期间暂停。
+**General → Appearance** controls the settings window, quick panel and details. The **Dark Mode** toggle in the panel affects only the current session.
 
-读取温度和 SMART 健康状态需要本机已安装 smartmontools（可用 `brew install smartmontools` 安装）。部分 USB 硬盘盒无法透传 SMART 数据，无温度读数时显示「—」。
+Choose **Reorder** to drag modules or move them with the arrows. Drag the **More Controls** divider to decide which modules start collapsed. Click **Done** to save. The gauges and top switches stay in place.
 
-点击 GPU 仪表可在趋势图下方查看高占用进程，默认显示前 5 项，最多展开 10 项。仅在 GPU 详情打开时采样，按显卡驱动上报的进程累计运行时间增量估算占用。部分驱动或进程不提供数据，并行任务的时间可能重叠，因此排行百分比之和可能与整机使用率不同。切回详情时可复用最近 5 秒内的结果，关闭面板后清空。
+Choose **Pick Window**, then click the window you want to pin. The red and yellow buttons close and minimize the original window. Click the pin to unpin without closing.
 
-点击菜单栏网速可查看下载和上传进程排行，仅在详情打开时采样。首次采样约需一秒，同一次打开快捷面板期间切回网速详情时可先显示最近 5 秒内的结果，面板关闭后清空。代理和 VPN 转发流量单列，排行可能与网卡总速率不同。若本机代理的连接明细超时，面板会改用外网进程汇总并标注统计范围，此时本机代理流量显示在代理进程下。
+In **Bluetooth → Select Devices**, select devices that report battery levels. New devices appear only in the panel by default. Use **Menu Bar → Bluetooth Batteries** to choose where each one appears.
 
-### 遥控器语音输入
+### Identify resource usage
 
-在系统蓝牙设置中配对遥控器，再到 DeskPilot 的遥控器设备管理中连接。选择虚拟麦克风，让微信输入法等兼容应用使用同一设备及按住说话快捷键（默认 fn）。DeskPilot 在本机解码并传递音频，不保存录音；语音转文字由所选输入法负责。
+Click the CPU or GPU gauge to see current, average and peak temperatures and core counts. Switch between usage and temperature while keeping the process list visible. The current temperature averages available sensors. The 60-second maximum is the hottest individual reading. With multiple GPUs, the core count comes from the busiest GPU when available.
 
-如没有可用的虚拟麦克风，可选装 DMG 内 `Optional/DeskPilotMic.pkg`，安装需管理员授权并重启，卸载使用同目录的 `Uninstall-DeskPilotMic.pkg`。驱动安装包未公证。其他遥控器型号及固件的兼容性需要实际验证。
+GPU process estimates use driver-reported GPU time. The list shows five processes and expands to ten. Parallel workloads can make the sum differ from total GPU utilization.
 
-## 从源码构建
+Open **Disk → Select Drives** to see temperature, space and SMART health. The disk gauge shows the hottest selected drive. Use **Menu Bar → Drive Temperature** for individual menu bar items. Drives refresh every 30 seconds while the Mac is awake. Install smartmontools with `brew install smartmontools` for temperature and health. Some USB bridges do not pass these readings through.
 
-需要 macOS 14+、Swift 5.10+、macOS SDK、CMake 3.24+ 和 Ninja。
+Click network speed to see which processes are uploading or downloading. Proxy and VPN forwarding are shown separately when identifiable. If connection details time out, the panel switches to external traffic totals and local proxy traffic may appear under the proxy process. GPU and network rankings sample only while their details are open. Recent results can be reused for five seconds within a panel session and are cleared when it closes.
 
-首次构建 Release 需要 Xcode 的 Metal 工具链，可用 `xcodebuild -downloadComponent MetalToolchain` 安装。构建脚本会在 `build/metal/` 缓存菜单栏神奇效果的着色器。工具链不可用时，只有源码、部署目标和缓存校验都匹配才会复用。没有可用的着色器时，Release 会停止打包，Debug 可用简化动画。
+### Dictate with a Xiaomi remote
+
+Pair the remote in macOS Bluetooth settings, then connect it under **Remote → Devices**. In **Voice Input**, choose a virtual microphone and a push-to-talk key (fn by default). Select the same microphone and key in a compatible input method such as WeType. DeskPilot decodes and routes audio locally without saving recordings. The selected input method handles transcription.
+
+If needed, install `Optional/DeskPilotMic.pkg` from the DMG. Installation requires administrator approval and a restart. The uninstaller is `Optional/Uninstall-DeskPilotMic.pkg`. These packages are not notarized. Other remote models and firmware versions may behave differently.
+
+## Build from source
+
+Requires macOS 14+, Swift 5.10+, the macOS SDK, CMake 3.24+ and Ninja. For the first Release build, install Xcode’s Metal toolchain with `xcodebuild -downloadComponent MetalToolchain`. The build can reuse the verified shader cache in `build/metal/` if the source and deployment target match. Release packaging stops if the shader is unavailable.
 
 ```sh
 git clone https://github.com/xqcache/DeskPilot.git
 cd DeskPilot
 brew install cmake ninja
 
-# 首次本机构建配置签名，已有签名配置请跳过
+# First local build only. Skip if signing is already configured.
 ./configure-signing.sh
 
 cmake --preset release
@@ -105,10 +116,10 @@ cmake --build --preset release --target check
 cmake --build --preset release --target dmg
 ```
 
-打包结果位于 `build/release/`。亦可使用 `debug` 预设或 `./build.sh` 单独构建应用。本机签名身份仅用于开发，请勿提交或共享私钥、P12 备份等信息。
+Build products are in `build/release/`. Use the `debug` preset for development or `./build.sh` to build just the app. Keep local signing keys and P12 backups private.
 
-## 隐私与许可
+## Privacy and licensing
 
-用电、鼠标及遥控器统计默认关闭，启用后仅在本机保存。窗口置顶使用实时镜像，不录制视频。请仅执行可信脚本、恢复可信备份。
+Energy, mouse and remote usage history are opt-in and stored locally. Window Pinning displays live content without recording video. Run scripts and restore backups only from sources you trust.
 
-DeskPilot 自有代码采用 [MIT 许可证](LICENSE)。第三方改编代码及参考项目的许可与说明见 [项目致谢](Resources/Notices/Sources.txt)、[MonitorControl 许可](Resources/Notices/MonitorControl.txt) 和 [ScrollToZoom 许可](Resources/Notices/ScrollToZoom.txt)。第三方图标及商标归各自权利人所有。
+DeskPilot’s original code is released under the [MIT license](LICENSE). See the [acknowledgments](Resources/Notices/Sources.txt), [MonitorControl license](Resources/Notices/MonitorControl.txt) and [ScrollToZoom license](Resources/Notices/ScrollToZoom.txt) for third-party material. Icons and trademarks belong to their respective owners.

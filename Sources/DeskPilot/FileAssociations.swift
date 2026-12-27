@@ -67,8 +67,8 @@ struct FileAssociation: Identifiable {
   let custom: Bool
   var id: String { type.identifier }
   var title: String { suffixes.map { "." + $0 }.joined(separator: "  ") }
-  var detail: String { type.isDynamic ? "自定义文件类型" : type.localizedDescription ?? type.identifier }
-  var appName: String { application.map(Self.name) ?? "未设置" }
+  var detail: String { type.isDynamic ? L("自定义文件类型") : type.localizedDescription ?? type.identifier }
+  var appName: String { application.map(Self.name) ?? L("未设置") }
 
   static func name(_ app: URL) -> String {
     FileManager.default.displayName(atPath: app.path)
@@ -99,7 +99,7 @@ struct FileAssociation: Identifiable {
     }) {
       let suffix = String(part.dropFirst(part.hasPrefix(".") ? 1 : 0))
       guard let kind = type(for: suffix) else {
-        throw Issue("“\(part)”不是有效的文件后缀。请只填写最后一个点后的部分。")
+        throw Issue(L("“\(part)”不是有效的文件后缀。请只填写最后一个点后的部分。"))
       }
       if seen.insert(kind.identifier).inserted { result.append(suffix) }
     }
@@ -184,12 +184,12 @@ struct DefaultAppClient {
   private func apply(_ application: URL, to row: FileAssociation) async throws {
     let before = current(row.type)
     if Self.same(before, application) { return }
-    guard Self.same(before, row.application) else { throw Issue("系统默认应用已变化，请关闭窗口并重新选择。") }
+    guard Self.same(before, row.application) else { throw Issue(L("系统默认应用已变化，请关闭窗口并重新选择。")) }
     try await set(application, row.type)
     for _ in 0..<5 {
       if Self.same(current(row.type), application) { return }
       try await Task.sleep(for: .milliseconds(100))
     }
-    throw Issue("系统尚未确认更改。请检查系统提示或刷新列表后重试。")
+    throw Issue(L("系统尚未确认更改。请检查系统提示或刷新列表后重试。"))
   }
 }

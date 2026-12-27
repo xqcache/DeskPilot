@@ -24,23 +24,23 @@ struct EnergySettings: View {
   private var live: some View {
     let watts = feed.history.readings[.power]?.value
     let price = tariff.rate(at: Date())
-    let rate = price.map { String(format: "%.4g 元/度", $0) } ?? "未设置"
-    let current = tariff.split ? (tariff.isValley(Date()) ? "谷时电价" : "峰时电价") : "统一电价"
+    let rate = price.map { String(format: L("%.4g 元/度"), $0) } ?? L("未设置")
+    let current = tariff.split ? (tariff.isValley(Date()) ? L("谷时电价") : L("峰时电价")) : L("统一电价")
     return Box {
       HStack(spacing: 12) {
-        value("系统总功率", Metric.power.value(watts), "bolt.fill", .orange)
+        value(L("系统总功率"), Metric.power.value(watts), "bolt.fill", .orange)
         value(
-          "实时电费", Metric.cost.value(watts.flatMap { tariff.hourly(watts: $0, at: Date()) }),
+          L("实时电费"), Metric.cost.value(watts.flatMap { tariff.hourly(watts: $0, at: Date()) }),
           "yensign.circle.fill", .green)
         value(current, rate, "clock.fill", .indigo)
-        Button("设置电价") { editing = true }.buttonStyle(Pill(small: true))
+        Button(L("设置电价")) { editing = true }.buttonStyle(Pill(small: true))
       }.frame(height: 79)
       Hairline()
       HStack {
-        Caption(title: "记录用电与电费", note: "仅在开启后按采样记录，关闭后保留已有统计。")
+        Caption(title: L("记录用电与电费"), note: L("仅在开启后按采样记录，关闭后保留已有统计。"))
         Spacer()
         Toggle(
-          "记录用电与电费",
+          L("记录用电与电费"),
           isOn: Binding(get: { prefs.recording }, set: { model.barPrefs.recordEnergy = $0 })
         )
         .toggleStyle(PilotSwitch())
@@ -52,9 +52,9 @@ struct EnergySettings: View {
     let total = current.total
     return VStack(alignment: .leading, spacing: 13) {
       HStack {
-        Text("费用概览").font(.sectionTitle)
+        Text(L("费用概览")).font(.sectionTitle)
         Spacer()
-        Text("本周从周一开始").font(.callout).foregroundStyle(Color.quiet)
+        Text(L("本周从周一开始")).font(.callout).foregroundStyle(Color.quiet)
       }
       HStack(spacing: 10) {
         ForEach(EnergyPeriod.allCases, id: \.self) { p in
@@ -65,7 +65,7 @@ struct EnergySettings: View {
           } label: {
             VStack(alignment: .leading, spacing: 7) {
               HStack {
-                Text(p.rawValue).foregroundStyle(selected ? Color.textInk : .quiet)
+                Text(p.rawValue.uiText).foregroundStyle(selected ? Color.textInk : .quiet)
                 Spacer()
                 if selected {
                   Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.action)
@@ -73,7 +73,7 @@ struct EnergySettings: View {
               }
               Text(EnergyDay.money(data.total.charge)).font(.system(size: 20, weight: .semibold))
                 .lineLimit(1).minimumScaleFactor(0.7)
-              Text(data.count == 0 ? "尚无记录" : data.total.usage).font(.callout).foregroundStyle(
+              Text(data.count == 0 ? L("尚无记录") : data.total.usage).font(.callout).foregroundStyle(
                 Color.quiet)
             }.monospacedDigit().padding(14).frame(maxWidth: .infinity, alignment: .leading)
               .background(
@@ -87,33 +87,33 @@ struct EnergySettings: View {
       }
       Box {
         HStack(spacing: 12) {
-          value("日均电费", EnergyDay.money(current.daily), "calendar", .blue)
-          value("平均功率", Metric.power.value(total.meanWatts), "waveform.path.ecg", .teal)
+          value(L("日均电费"), EnergyDay.money(current.daily), "calendar", .blue)
+          value(L("平均功率"), Metric.power.value(total.meanWatts), "waveform.path.ecg", .teal)
           value(
-            "峰值功率", Metric.power.value(total.seconds > 0 ? total.peakWatts : nil), "bolt.fill",
+            L("峰值功率"), Metric.power.value(total.seconds > 0 ? total.peakWatts : nil), "bolt.fill",
             .orange)
-          value("记录时长", duration(total.seconds), "timer", .indigo)
+          value(L("记录时长"), duration(total.seconds), "timer", .indigo)
         }.frame(height: 77)
       }
-      Text("\(period.rawValue)记录 \(current.count) 天，计价 \(current.pricedDays) 天。日均电费只计算有计价记录的日期。")
+      Text(L("\(period.rawValue.uiText)记录 \(current.count) 天，计价 \(current.pricedDays) 天。日均电费只计算有计价记录的日期。"))
         .font(.callout).foregroundStyle(Color.quiet)
-      if total.partial { Text("部分时段没有电价，费用仅包含已计价时段。").foregroundStyle(.orange).font(.callout) }
+      if total.partial { Text(L("部分时段没有电价，费用仅包含已计价时段。")).foregroundStyle(.orange).font(.callout) }
     }
   }
   private func duration(_ seconds: Double) -> String {
     if seconds == 0 { return "—" }
-    if seconds < 60 { return "\(Int(seconds)) 秒" }
-    if seconds < 3600 { return "\(Int(seconds/60)) 分钟" }
-    return String(format: "%.1f 小时", seconds / 3600)
+    if seconds < 60 { return L("\(Int(seconds)) 秒") }
+    if seconds < 3600 { return L("\(Int(seconds/60)) 分钟") }
+    return String(format: L("%.1f 小时"), seconds / 3600)
   }
   private var daily: some View {
     let dates = days.keys.sorted(by: >)
     let maximum = max(days.values.map(\.kWh).max() ?? 0, 0.000001)
     return VStack(alignment: .leading, spacing: 10) {
-      Text("每日明细").font(.sectionTitle)
+      Text(L("每日明细")).font(.sectionTitle)
       if dates.isEmpty {
         Box {
-          Text(prefs.recording ? "等待有效的功率采样…" : "开启「记录用电与电费」后，这里会显示每日用电量和费用。")
+          Text(prefs.recording ? L("等待有效的功率采样…") : L("开启「记录用电与电费」后，这里会显示每日用电量和费用。"))
             .foregroundStyle(Color.quiet).frame(maxWidth: .infinity, minHeight: 68)
         }
       } else {
@@ -143,14 +143,14 @@ struct EnergySettings: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 17) {
       live
-      if feed.storageIssue { Text("本机统计数据库读写失败，请检查可用磁盘空间和目录权限。").foregroundStyle(.orange) }
+      if feed.storageIssue { Text(L("本机统计数据库读写失败，请检查可用磁盘空间和目录权限。")).foregroundStyle(.orange) }
       if prefs.sampled.contains(.power) && !feed.history.pending
         && feed.history.readings[.power] == nil
       {
-        Text(Metric.power.unavailable + " 暂停累计，直到恢复有效读数。").foregroundStyle(.orange)
+        Text(Metric.power.unavailable + L(" 暂停累计，直到恢复有效读数。")).foregroundStyle(.orange)
       }
       if !tariff.valid {
-        Text("还未填写电价。开启统计后可先记录用电量，设置单价后开始计费。").foregroundStyle(Color.quiet).font(.callout)
+        Text(L("还未填写电价。开启统计后可先记录用电量，设置单价后开始计费。")).foregroundStyle(Color.quiet).font(.callout)
       }
       TimelineView(.everyMinute) { context in
         VStack(alignment: .leading, spacing: 14) {
@@ -159,7 +159,7 @@ struct EnergySettings: View {
         }
       }
       daily
-      Text("按 Mac 整机功率估算，不含外接显示器等独立供电设备。休眠和无读数时不累计。历史数据只保存在本机。")
+      Text(L("按 Mac 整机功率估算，不含外接显示器等独立供电设备。休眠和无读数时不累计。历史数据只保存在本机。"))
         .font(.callout).foregroundStyle(Color.quiet).fixedSize(horizontal: false, vertical: true)
     }.padding(.top, 14)
       .onAppear { if !model.smoke { feed.loadRecordedDays() } }
@@ -210,44 +210,44 @@ struct EnergyRateEditor: View {
     HStack {
       Text(title)
       Spacer()
-      TextField("填写单价", text: text).multilineTextAlignment(.trailing).frame(width: 110)
-      Text("元/度").foregroundStyle(Color.quiet)
+      TextField(L("填写单价"), text: text).multilineTextAlignment(.trailing).frame(width: 110)
+      Text(L("元/度")).foregroundStyle(Color.quiet)
     }.frame(height: 48)
   }
   var body: some View {
     VStack(alignment: .leading, spacing: 16) {
-      Text("设置电价").font(.title3.bold())
-      Picker("计费方式", selection: $split) {
-        Text("统一电价").tag(false)
-        Text("峰谷电价").tag(true)
+      Text(L("设置电价")).font(.title3.bold())
+      Picker(L("计费方式"), selection: $split) {
+        Text(L("统一电价")).tag(false)
+        Text(L("峰谷电价")).tag(true)
       }.labelsHidden().pickerStyle(.segmented)
       Box {
         if split {
-          rate("峰时单价", $peak)
+          rate(L("峰时单价"), $peak)
           Hairline()
-          rate("谷时单价", $valley)
+          rate(L("谷时单价"), $valley)
           Hairline()
           HStack {
-            Text("谷时区间")
+            Text(L("谷时区间"))
             Spacer()
-            DatePicker("谷时开始", selection: $start, displayedComponents: .hourAndMinute)
+            DatePicker(L("谷时开始"), selection: $start, displayedComponents: .hourAndMinute)
               .labelsHidden()
-            Text("至")
-            DatePicker("谷时结束", selection: $end, displayedComponents: .hourAndMinute).labelsHidden()
+            Text(L("至"))
+            DatePicker(L("谷时结束"), selection: $end, displayedComponents: .hourAndMinute).labelsHidden()
           }.frame(height: 54)
         } else {
-          rate("每度电价", $flat)
+          rate(L("每度电价"), $flat)
         }
       }
       if split {
-        Text(result.start == result.end ? "起止时间不能相同。" : "按本地时间每天重复，谷时可跨午夜，其余时间使用峰时单价。")
+        Text(result.start == result.end ? L("起止时间不能相同。") : L("按本地时间每天重复，谷时可跨午夜，其余时间使用峰时单价。"))
           .foregroundStyle(result.start == result.end ? Color.orange : Color.quiet).font(.callout)
       }
-      Text("保存后对新采样生效，已记录的费用保持不变。").foregroundStyle(Color.quiet).font(.callout)
+      Text(L("保存后对新采样生效，已记录的费用保持不变。")).foregroundStyle(Color.quiet).font(.callout)
       HStack {
         Spacer()
-        Button("取消") { dismiss() }.buttonStyle(Pill()).keyboardShortcut(.cancelAction)
-        Button("保存") {
+        Button(L("取消")) { dismiss() }.buttonStyle(Pill()).keyboardShortcut(.cancelAction)
+        Button(L("保存")) {
           save(result)
           dismiss()
         }.buttonStyle(Pill(primary: true)).disabled(!result.valid)

@@ -8,13 +8,13 @@ struct InputRecorder: View {
   var body: some View {
     VStack(spacing: 17) {
       Image(systemName: "keyboard").font(.largeTitle)
-      Text("请按下单键或组合键").font(.title3)
+      Text(L("请按下单键或组合键")).font(.title3)
       HStack {
-        Button("使用 Esc 键") {
+        Button(L("使用 Esc 键")) {
           save(Combo(53, 0))
           dismiss()
         }
-        Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
+        Button(L("取消")) { dismiss() }.keyboardShortcut(.cancelAction)
       }
     }.padding(44).onAppear {
       recording = true

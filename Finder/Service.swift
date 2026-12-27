@@ -34,6 +34,7 @@ import Security
     return true
   }
   func request(_ data: Data, reply: @escaping (Data) -> Void) {
+    AppLanguage.refresh()
     let finish: (Response) -> Void = { reply((try? JSONEncoder().encode($0)) ?? Data()) }
     var discovery = false
     var warmup = false
@@ -58,7 +59,7 @@ import Security
         func choices(_ parent: UUID?) -> [Choice] {
           tree.children(parent, scene).map {
             Choice(
-              id: $0.id, name: $0.name, icon: $0.icon, children: $0.group ? choices($0.id) : [],
+              id: $0.id, name: $0.displayName, icon: $0.icon, children: $0.group ? choices($0.id) : [],
               iconPNG: $0.iconPNG, iconBackground: $0.customIcon?.background, fileType: $0.fileIcon?.rawValue)
           }
         }
@@ -67,7 +68,7 @@ import Security
         return
       }
       guard let item = tree.visible(scene).first(where: { $0.id == id }) else {
-        throw Issue("该菜单已停用。")
+        throw Issue(L("该菜单已停用。"))
       }
       try item.validate(tree.entries)
       let targets = try MenuEntry.targets(req.paths, dirs: item.directories || item.ext != nil)
@@ -83,7 +84,7 @@ import Security
       }
       var rule = item.rule
       if rule.kind == .app {
-        guard let url = rule.appURL else { throw Issue("找不到应用。") }
+        guard let url = rule.appURL else { throw Issue(L("找不到应用。")) }
         NSWorkspace.shared.open(targets, withApplicationAt: url, configuration: .init()) {
           _, error in finish(Response(failure: error?.localizedDescription))
         }

@@ -13,8 +13,13 @@ struct MouseTarget: Equatable {
   }
   // Target identity is captured on down. Perform AX work outside the tap.
   @MainActor func focus() async -> Bool {
-    guard pid > 1, pid != getpid(), number > 0,
-      let running = NSRunningApplication(processIdentifier: pid), running.bundleIdentifier == app
+    guard pid > 1, number > 0 else { return false }
+    if pid == getpid() {
+      // Avoid a synchronous accessibility request to our own main thread.
+      return app == Bundle.main.bundleIdentifier && NSApp.isActive
+        && NSApp.keyWindow?.windowNumber == Int(number)
+    }
+    guard let running = NSRunningApplication(processIdentifier: pid), running.bundleIdentifier == app
     else { return false }
     let placement = WindowTarget(id: number, pid: pid)
     guard let window = try? placement.sourceWindow() else { return false }
@@ -58,7 +63,7 @@ struct DirectionPad: View {
         }.buttonStyle(.plain).offset(x: sin(angle) * 100, y: -cos(angle) * 100).help(
           MouseKey.directions[i])
       }
-      Text(selected.map { profile.actions["g\($0)"]?.title ?? "未设置" } ?? "移动鼠标")
+      Text(selected.map { profile.actions["g\($0)"]?.title ?? L("未设置") } ?? L("移动鼠标"))
         .font(.headline).lineLimit(2).multilineTextAlignment(.center).frame(width: 94)
     }.frame(width: 258, height: 258)
   }
@@ -84,7 +89,7 @@ final class GestureHUD {
     w.contentView = NSHostingView(
       rootView: VStack(spacing: 10) {
         DirectionPad(profile: p, selected: selected, choose: { _ in })
-        Text("松开执行   ·   Esc 取消").font(.callout)
+        Text(L("松开执行   ·   Esc 取消")).font(.callout)
       }.frame(width: 298, height: 324).background(
         .regularMaterial, in: RoundedRectangle(cornerRadius: 32)
       ).environment(\.colorScheme, .dark))

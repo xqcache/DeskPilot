@@ -39,11 +39,11 @@ struct Editor: View {
   @State private var active = false
   @State private var scenario = SceneKind.background
   private var title: String {
-    if actionSave != nil { return actionPage.rawValue + "动作" }
+    if actionSave != nil { return L("\(actionPage.rawValue.uiText)动作") }
     let newItem = item.name.trimmed.isEmpty
-    if item.group { return newItem ? "新建菜单分组" : "编辑菜单分组" }
-    if finder { return newItem ? "添加菜单项" : "编辑菜单项" }
-    return newItem ? "新增快捷键" : "编辑快捷键"
+    if item.group { return newItem ? L("新建菜单分组") : L("编辑菜单分组") }
+    if finder { return newItem ? L("添加菜单项") : L("编辑菜单项") }
+    return newItem ? L("新增快捷键") : L("编辑快捷键")
   }
   private var desiredHeight: CGFloat {
     if item.group { return 350 }
@@ -63,8 +63,8 @@ struct Editor: View {
         Text(title).font(.system(size: 18, weight: .semibold))
         Spacer()
         if actionSave == nil {
-          Text("启用").font(.system(size: 13)).foregroundStyle(Color.quiet)
-          Toggle("启用", isOn: $editor.draft.enabled).toggleStyle(PilotSwitch(small: true))
+          Text(L("启用")).font(.system(size: 13)).foregroundStyle(Color.quiet)
+          Toggle(L("启用"), isOn: $editor.draft.enabled).toggleStyle(PilotSwitch(small: true))
         }
       }.frame(height: 72).padding(.horizontal, 30)
       Hairline()
@@ -73,7 +73,7 @@ struct Editor: View {
           if finder {
             menuForm
           } else if actionSave != nil {
-            row("名称") { TextField("动作名称", text: $editor.draft.name) }
+            row(L("名称")) { TextField(L("动作名称"), text: displayedName) }
           } else {
             general
           }
@@ -97,29 +97,29 @@ struct Editor: View {
       }
       HStack {
         if finder && !item.group {
-          Choice("测试场景", $scenario, SceneKind.allCases, width: 118) { $0.rawValue }
-          Button("预览参数") {
+          Choice(L("测试场景"), $scenario, SceneKind.allCases, width: 118) { $0.rawValue.uiText }
+          Button(L("预览参数")) {
             var copy = item
             copy.rule = editor.draft
             warning =
               (item.scenes.contains(scenario)
-                ? "仅预览，不执行动作。\n" + copy.describe(scenario) : "此场景未勾选。")
+                ? L("仅预览，不执行动作。\n") + copy.describe(scenario) : L("此场景未勾选。"))
           }
         }
         if !finder {
           if runner.jobs[editor.draft.id] != nil {
-            Button("停止") { runner.stop(editor.draft.id) }
+            Button(L("停止")) { runner.stop(editor.draft.id) }
           } else {
-            Button("测试运行", systemImage: "play") { runner.perform(editor.draft, test: true) }
+            Button(L("测试运行"), systemImage: "play") { runner.perform(editor.draft, test: true) }
               .disabled(store.recording)
           }
         }
         Spacer()
-        Button("取消") {
+        Button(L("取消")) {
           stopRecording()
           dismiss()
         }.keyboardShortcut(.cancelAction)
-        Button("保存") { save() }.buttonStyle(Pill(primary: true)).keyboardShortcut(.defaultAction)
+        Button(L("保存")) { save() }.buttonStyle(Pill(primary: true)).keyboardShortcut(.defaultAction)
           .disabled(
             store.recording || !active)
       }.buttonStyle(Pill()).padding(.horizontal, 30).frame(height: 68)
@@ -161,7 +161,7 @@ struct Editor: View {
           editor.draft.kind = k
         } else {
           item.ext = "txt"
-          if editor.draft.name.isEmpty { editor.draft.name = "创建 TXT" }
+          if editor.draft.name.isEmpty { editor.draft.name = MenuEntry.title("txt") }
         }
       })
   }
@@ -180,11 +180,20 @@ struct Editor: View {
     draft.rule = editor.draft
     return draft
   }
+  // Show a localized default without writing its translated form back to disk.
+  private var displayedName: Binding<String> {
+    Binding(get: {
+      guard finder else { return editor.draft.displayName }
+      var entry = menuDraft
+      entry.name = editor.draft.name
+      return entry.displayName
+    }, set: { editor.draft.name = $0 })
+  }
   @ViewBuilder var menuForm: some View {
-    row("名称") { TextField("菜单名称", text: $editor.draft.name) }
-    row("菜单图标") { MenuIconPicker(selection: $item.customIcon, draft: menuDraft) }
+    row(L("名称")) { TextField(L("菜单名称"), text: displayedName) }
+    row(L("菜单图标")) { MenuIconPicker(selection: $item.customIcon, draft: menuDraft) }
     if menuDraft.usesSystemIcon {
-      row("图标背景") {
+      row(L("图标背景")) {
         SymbolBackgroundPicker(
           selection: Binding(
             get: { item.customIcon?.background },
@@ -195,18 +204,18 @@ struct Editor: View {
       }
     }
     if !item.group {
-      row("所属菜单") {
+      row(L("所属菜单")) {
         let groups = model.tree.entries.filter(\.group)
-        Choice("所属菜单", $item.parent, [nil] + groups.map { Optional($0.id) }, width: nil) { id in
-          groups.first(where: { $0.id == id })?.name ?? "一级菜单"
+        Choice(L("所属菜单"), $item.parent, [nil] + groups.map { Optional($0.id) }, width: nil) { id in
+          groups.first(where: { $0.id == id })?.displayName ?? L("一级菜单")
         }
       }
     }
-    row("显示位置") {
+    row(L("显示位置")) {
       HStack {
         ForEach(SceneKind.allCases, id: \.self) { k in
           Toggle(
-            k.rawValue,
+            k.rawValue.uiText,
             isOn: Binding(
               get: { item.scenes.contains(k) },
               set: { on in if on { item.scenes.insert(k) } else { item.scenes.remove(k) } })
@@ -215,44 +224,44 @@ struct Editor: View {
       }.controlSize(.regular)
     }
     if item.group {
-      Text("保存后可在分组下添加菜单项或文件类型。").font(.callout).foregroundStyle(Color.quiet).padding(.leading, 114)
+      Text(L("保存后可在分组下添加菜单项或文件类型。")).font(.callout).foregroundStyle(Color.quiet).padding(.leading, 114)
     } else {
-      row("动作类型") {
-        Picker("动作类型", selection: actionType) {
+      row(L("动作类型")) {
+        Picker(L("动作类型"), selection: actionType) {
           ForEach(Kind.allCases.filter { $0 != .builtin }, id: \.self) {
             Text($0.title).tag($0.rawValue)
           }
-          Text("创建文件").tag("file")
-          Text("复制路径").tag(FinderAction.copyPath.rawValue)
+          Text(L("创建文件")).tag("file")
+          Text(L("复制路径")).tag(FinderAction.copyPath.rawValue)
         }.pickerStyle(.segmented).labelsHidden()
       }
       if item.action == .copyPath {
-        Text("复制完整路径。含空格的路径加双引号，多选时每行一条。")
+        Text(L("复制完整路径。含空格的路径加双引号，多选时每行一条。"))
           .font(.callout).foregroundStyle(Color.quiet).padding(.leading, 114)
       } else if let ext = item.ext {
-        row("文件类型") {
+        row(L("文件类型")) {
           FileFormatPicker(selection: fileFormat)
         }
-        row("默认文件名") {
+        row(L("默认文件名")) {
           HStack {
-            TextField("文件名", text: $item.base)
+            TextField(L("文件名"), text: $item.base)
             Text("." + ext).foregroundStyle(Color.quiet)
           }
         }
         Text(
           model.access
-            ? "同名时自动编号。创建单个文件后选中文件名，保留扩展名。"
-            : "同名时自动编号。开启「辅助功能」后可自动进入重命名。"
+            ? L("同名时自动编号。创建单个文件后选中文件名，保留扩展名。")
+            : L("同名时自动编号。开启「辅助功能」后可自动进入重命名。")
         ).font(.callout).foregroundStyle(Color.quiet).padding(.leading, 114)
       } else {
-        row("传入路径") {
-          Picker("传入路径", selection: $item.directories) {
-            Text("所选项目本身").tag(false)
-            Text("文件所在目录").tag(true)
+        row(L("传入路径")) {
+          Picker(L("传入路径"), selection: $item.directories) {
+            Text(L("所选项目本身")).tag(false)
+            Text(L("文件所在目录")).tag(true)
           }.labelsHidden().pickerStyle(.segmented).frame(width: 290)
         }
         if editor.draft.kind == .shell {
-          Toggle("工作目录跟随右键位置", isOn: $item.follow).toggleStyle(.checkbox).controlSize(.regular)
+          Toggle(L("工作目录跟随右键位置"), isOn: $item.follow).toggleStyle(.checkbox).controlSize(.regular)
         }
       }
     }
@@ -262,7 +271,7 @@ struct Editor: View {
     editor.draft.name = editor.draft.name.trimmed
     if let actionSave {
       guard !editor.draft.name.isEmpty else {
-        warning = "请输入动作名称。"
+        warning = L("请输入动作名称。")
         return
       }
       if let problem = editor.draft.problem {
@@ -312,27 +321,27 @@ struct Editor: View {
     }.frame(minHeight: 34)
   }
   @ViewBuilder var general: some View {
-    row("名称") { TextField("例如，打开终端", text: $editor.draft.name) }
-    row("组合键") {
+    row(L("名称")) { TextField(L("例如，打开终端"), text: displayedName) }
+    row(L("组合键")) {
       HStack {
         if store.recording {
-          Text("按下组合键…").foregroundStyle(Color.textInk)
+          Text(L("按下组合键…")).foregroundStyle(Color.textInk)
         } else if let combo = editor.draft.combo {
           KeyCaps(combo: combo)
         } else {
-          Text("尚未录制").foregroundStyle(Color.quiet)
+          Text(L("尚未录制")).foregroundStyle(Color.quiet)
         }
         Spacer()
         Button(
-          store.recording ? "Esc 取消" : editor.draft.combo == nil ? "录制快捷键" : "重新录制",
+          store.recording ? L("Esc 取消") : editor.draft.combo == nil ? L("录制快捷键") : L("重新录制"),
           systemImage: "keyboard"
         ) {
           if store.recording { stopRecording() } else { record() }
         }
       }
     }
-    row("动作类型") {
-      Picker("动作类型", selection: $editor.draft.kind) {
+    row(L("动作类型")) {
+      Picker(L("动作类型"), selection: $editor.draft.kind) {
         ForEach(Kind.allCases, id: \.self) { Text($0.title).tag($0) }
       }.labelsHidden().pickerStyle(.segmented)
     }
@@ -340,15 +349,15 @@ struct Editor: View {
   @ViewBuilder var actions: some View {
     switch editor.draft.kind {
     case .builtin:
-      row("内部动作") {
+      row(L("内部动作")) {
         Choice(
-          "内部动作",
+          L("内部动作"),
           Binding(get: { editor.draft.builtin ?? .pin }, set: { editor.draft.builtin = $0 }),
           Builtin.allCases, width: nil
-        ) { $0.rawValue }
+        ) { $0.rawValue.uiText }
       }
     case .app:
-      row("应用") {
+      row(L("应用")) {
         HStack {
           if let url = editor.draft.appURL {
             RuleImage(rule: editor.draft, size: 37)
@@ -356,21 +365,21 @@ struct Editor: View {
               .middle
             ).help(url.path)
           } else {
-            Text("未选择").foregroundStyle(Color.quiet)
+            Text(L("未选择")).foregroundStyle(Color.quiet)
           }
           Spacer()
-          Button("选择应用…") { chooseApp() }
+          Button(L("选择应用…")) { chooseApp() }
         }
       }
       if !finder {
-        row("已在运行时") {
-          Choice("已在运行时", $editor.draft.behavior, Behavior.allCases, width: nil) { $0.title }
+        row(L("已在运行时")) {
+          Choice(L("已在运行时"), $editor.draft.behavior, Behavior.allCases, width: nil) { $0.title }
         }
         if editor.draft.needsCustom {
-          Text("新建窗口的 AppleScript").font(.callout)
+          Text(L("新建窗口的 AppleScript")).font(.callout)
           code($editor.draft.customWindow, apple: true, height: 132)
         } else if editor.draft.behavior == .newWindow {
-          Text("每次按下快捷键都会打开新的应用窗口。").font(.callout).foregroundStyle(Color.quiet).padding(
+          Text(L("每次按下快捷键都会打开新的应用窗口。")).font(.callout).foregroundStyle(Color.quiet).padding(
             .leading, 114)
         }
       }
@@ -380,13 +389,13 @@ struct Editor: View {
   @ViewBuilder var scriptOptions: some View {
     let apple = editor.draft.kind == .appleScript
     HStack {
-      Picker("脚本来源", selection: $editor.draft.fromFile) {
-        Text("直接输入").tag(false)
-        Text("选择脚本文件").tag(true)
+      Picker(L("脚本来源"), selection: $editor.draft.fromFile) {
+        Text(L("直接输入")).tag(false)
+        Text(L("选择脚本文件")).tag(true)
       }.labelsHidden().pickerStyle(.segmented).frame(width: 240)
       Spacer()
       if finder {
-        Text(apple ? "用 on run argv 接收路径" : "用 \"$@\" 读取全部路径，\"$1\" 读取首项").foregroundStyle(
+        Text(apple ? L("用 on run argv 接收路径") : L("用 \"$@\" 读取全部路径，\"$1\" 读取首项")).foregroundStyle(
           Color.quiet
         ).font(.callout)
       } else {
@@ -394,37 +403,37 @@ struct Editor: View {
       }
     }
     if editor.draft.fromFile {
-      row("脚本文件") {
+      row(L("脚本文件")) {
         HStack {
-          TextField("脚本路径", text: $editor.draft.file)
-          Button("浏览…") { chooseFile(false) }
+          TextField(L("脚本路径"), text: $editor.draft.file)
+          Button(L("浏览…")) { chooseFile(false) }
         }
       }
     } else {
       code($editor.draft.script, apple: apple, height: apple ? 130 : finder ? 78 : 100)
     }
     if !apple {
-      row("运行方式") {
-        Picker("运行方式", selection: $editor.draft.terminal) {
-          Text("后台执行").tag(false)
-          Text("新终端窗口").tag(true)
+      row(L("运行方式")) {
+        Picker(L("运行方式"), selection: $editor.draft.terminal) {
+          Text(L("后台执行")).tag(false)
+          Text(L("新终端窗口")).tag(true)
         }.labelsHidden().pickerStyle(.segmented).frame(width: 240)
       }
-      row("解释器") {
+      row(L("解释器")) {
         HStack(spacing: 24) {
-          Choice("解释器", $editor.draft.shell, ["/bin/zsh", "/bin/bash", "/bin/sh"], width: 182) {
+          Choice(L("解释器"), $editor.draft.shell, ["/bin/zsh", "/bin/bash", "/bin/sh"], width: 182) {
             $0
           }
           Toggle(
-            editor.draft.shell == "/bin/zsh" ? "加载 ~/.zshrc" : "加载登录配置", isOn: $editor.draft.startup
+            editor.draft.shell == "/bin/zsh" ? L("加载 ~/.zshrc") : L("加载登录配置"), isOn: $editor.draft.startup
           ).controlSize(.regular).toggleStyle(.checkbox)
         }
       }
       if !finder || !item.follow {
-        row("工作目录") {
+        row(L("工作目录")) {
           HStack {
             TextField("~", text: $editor.draft.directory)
-            Button("浏览…") { chooseFile(true) }
+            Button(L("浏览…")) { chooseFile(true) }
           }
         }
       }
@@ -444,7 +453,7 @@ struct Editor: View {
     guard panel.runModal() == .OK, let url = panel.url, let id = Bundle(url: url)?.bundleIdentifier
     else { return }
     if editor.draft.name.isEmpty {
-      editor.draft.name = "打开" + FileManager.default.displayName(atPath: url.path)
+      editor.draft.name = L("打开\(FileManager.default.displayName(atPath: url.path))")
     }
     if id != editor.draft.appID { editor.draft.customWindow = "" }
     editor.draft.appID = id
@@ -478,7 +487,7 @@ struct Editor: View {
         editor.draft.combo = combo
         stopRecording()
       } else {
-        warning = "请同时按住 ⌘、⌥ 或 ⌃。"
+        warning = L("请同时按住 ⌘、⌥ 或 ⌃。")
       }
       return nil
     }

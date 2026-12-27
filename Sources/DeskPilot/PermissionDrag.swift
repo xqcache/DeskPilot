@@ -68,7 +68,7 @@ private struct DragTile: View {
       ).frame(width: 64, height: 64)
       VStack(alignment: .leading, spacing: 7) {
         if floating { Text(app.url.lastPathComponent).font(.sectionTitle) }
-        Label("按住拖动", systemImage: "hand.draw").font(.system(size: 13, weight: .medium))
+        Label(L("按住拖动"), systemImage: "hand.draw").font(.system(size: 13, weight: .medium))
           .foregroundStyle(Color.textInk)
       }
     }
@@ -81,10 +81,10 @@ private struct DragTile: View {
     }
     .overlay { DragSurface(app: app, finishDrag: finishDrag) }
     .onHover { hover = $0 }
-    .help("按住图标或名称，将应用拖到系统设置的权限列表或文件选取窗口")
+    .help(L("按住图标或名称，将应用拖到系统设置的权限列表或文件选取窗口"))
     .accessibilityElement(children: .combine)
-    .accessibilityLabel("拖动 DeskPilot 应用")
-    .accessibilityAction(named: "在访达中显示") { app.reveal() }
+    .accessibilityLabel(L("拖动 DeskPilot 应用"))
+    .accessibilityAction(named: L("在访达中显示")) { app.reveal() }
   }
 }
 
@@ -99,20 +99,20 @@ struct PermissionCard: View {
       HStack(spacing: 23) {
         DragTile(app: app, finishDrag: dismissPanel).help(app.shortPath)
         VStack(alignment: .leading, spacing: 8) {
-          Text("先在系统设置中解锁，再拖入应用").font(.sectionTitle)
-          Text("将左侧图标拖到权限列表，或拖入「＋」打开的选取窗口。").foregroundStyle(Color.quiet)
-          Text("浮窗只在手动打开时显示，拖放结束后自动收起。").foregroundStyle(Color.quiet)
+          Text(L("先在系统设置中解锁，再拖入应用")).font(.sectionTitle)
+          Text(L("将左侧图标拖到权限列表，或拖入「＋」打开的选取窗口。")).foregroundStyle(Color.quiet)
+          Text(L("浮窗只在手动打开时显示，拖放结束后自动收起。")).foregroundStyle(Color.quiet)
           HStack(spacing: 10) {
-            Button("悬浮显示", systemImage: "macwindow.on.rectangle", action: float)
-            Button("在访达中显示") {
+            Button(L("悬浮显示"), systemImage: "macwindow.on.rectangle", action: float)
+            Button(L("在访达中显示")) {
               dismissPanel()
               app.reveal()
             }.help(app.shortPath)
-            Button(copied ? "已复制" : "复制路径") {
+            Button(copied ? L("已复制") : L("复制路径")) {
               let board = NSPasteboard.general
               board.clearContents()
               copied = board.setString(app.url.path, forType: .string)
-            }.help(app.shortPath + " · 在选取窗口按 ⇧⌘G 粘贴路径")
+            }.help(app.shortPath + L(" · 在选取窗口按 ⇧⌘G 粘贴路径"))
           }.buttonStyle(Pill(small: true)).padding(.top, 6)
         }.font(.system(size: 13)).fixedSize(horizontal: false, vertical: true)
       }.padding(.vertical, 17)
@@ -131,8 +131,8 @@ private struct FloatingTile: View {
   var body: some View {
     VStack(spacing: 16) {
       DragTile(app: app, finishDrag: dismissPanel, floating: true)
-      Text("拖到权限列表，松手后浮窗自动收起").font(.callout).foregroundStyle(.secondary)
-      Button("在访达中显示") {
+      Text(L("拖到权限列表，松手后浮窗自动收起")).font(.callout).foregroundStyle(.secondary)
+      Button(L("在访达中显示")) {
         dismissPanel()
         app.reveal()
       }.buttonStyle(InlineAction())
@@ -154,7 +154,7 @@ final class PermissionPanel {
     let frame = (NSApp.keyWindow?.screen ?? NSScreen.main)?.visibleFrame
     let window = panel ?? makePanel(app)
     panel = window
-    window.title = "拖动 DeskPilot"
+    window.title = L("拖动 DeskPilot")
     if !window.isVisible, let frame {
       window.setFrameTopLeftPoint(
         NSPoint(x: frame.maxX - window.frame.width - 20, y: frame.maxY - 32))

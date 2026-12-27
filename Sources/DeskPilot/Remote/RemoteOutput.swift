@@ -120,7 +120,7 @@ final class VoiceSession {
   func begin(_ p: RemotePreferences, monitor: Bool) throws {
     cancel()
     guard let device = LoopDevice.selected(p.microphone, in: LoopDevice.list()) else {
-      throw Issue("请选择可用的虚拟麦克风。")
+      throw Issue(L("请选择可用的虚拟麦克风。"))
     }
     let output = VoiceOutput()
     try output.start(device)
@@ -129,19 +129,19 @@ final class VoiceSession {
     if p.typing && !monitor {
       guard AXIsProcessTrusted() else {
         cancel()
-        throw Issue("模拟语音快捷键需要辅助功能权限。")
+        throw Issue(L("模拟语音快捷键需要辅助功能权限。"))
       }
       if p.switchIME {
         guard let target = VoiceSource.preferred(p.inputSource, in: VoiceSource.list()) else {
           cancel()
-          throw Issue("请在系统设置中启用目标输入法，或关闭自动切换。")
+          throw Issue(L("请在系统设置中启用目标输入法，或关闭自动切换。"))
         }
         selected = target.id
         let old = TISCopyCurrentKeyboardInputSource().takeRetainedValue()
         if VoiceSource.value(old, kTISPropertyInputSourceID) != target.id {
           guard TISSelectInputSource(target.source) == noErr else {
             cancel()
-            throw Issue("无法切换输入法。")
+            throw Issue(L("无法切换输入法。"))
           }
           previous = old
         }

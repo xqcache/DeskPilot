@@ -86,7 +86,7 @@ private struct GenericHandset: View {
       .overlay(Circle().stroke(.white.opacity(0.2), lineWidth: 0.8))
       .shadow(color: .black.opacity(0.45), radius: 1, y: 1)
       .scaleEffect(held.contains(button) ? 0.88 : hover == button ? 1.11 : 1)
-    }.buttonStyle(.plain).help(button.rawValue).accessibilityLabel(button.rawValue)
+    }.buttonStyle(.plain).help(button.rawValue.uiText).accessibilityLabel(button.rawValue.uiText)
       .onHover { hover = $0 ? button : nil }.position(x: x, y: y)
   }
   var body: some View {
@@ -209,7 +209,7 @@ private struct RC003Handset: View {
     }.frame(width: 244 * 0.39, height: 390)
       .accessibilityRepresentation {
         ForEach(RemoteKey.allCases) { key in
-          Button(key.rawValue) { pick(key) }.accessibilityAddTraits(
+          Button(key.rawValue.uiText) { pick(key) }.accessibilityAddTraits(
             selected == key ? .isSelected : [])
         }
       }
@@ -229,7 +229,7 @@ struct RemoteAppRow: View {
         } else {
           AppGlyph(id: id, size: 31)
         }
-        Text(id.isEmpty ? "所有应用" : TargetApp(id).name).lineLimit(1)
+        Text(id.isEmpty ? L("所有应用") : TargetApp(id).name).lineLimit(1)
         Spacer()
         if id == selection { Image(systemName: "checkmark").foregroundStyle(Color.action) }
       }
@@ -277,33 +277,33 @@ struct RemoteMapping: View {
           operation = .create
         } label: {
           Image(systemName: "plus").frame(width: 18, height: 18)
-        }.help("新建配置").accessibilityLabel("新建配置")
+        }.help(L("新建配置")).accessibilityLabel(L("新建配置"))
         scopeMenu
         Spacer()
         Menu {
-          Button(app.isEmpty ? "恢复通用按键" : "恢复此应用的按键") {
+          Button(app.isEmpty ? L("恢复通用按键") : L("恢复此应用的按键")) {
             if app.isEmpty {
               model.remotePrefs.bindings.global = [:]
             } else {
               model.remotePrefs.bindings.apps[app] = [:]
             }
           }
-          Button("重置这套配置…", role: .destructive) { reset = true }
+          Button(L("重置这套配置…"), role: .destructive) { reset = true }
         } label: {
           Image(systemName: "ellipsis")
         }.fixedSize()
-        Picker("显示方式", selection: $list) {
-          Text("遥控器").tag(false)
-          Text("列表").tag(true)
+        Picker(L("显示方式"), selection: $list) {
+          Text(L("遥控器")).tag(false)
+          Text(L("列表")).tag(true)
         }.pickerStyle(.segmented).labelsHidden().frame(width: 165).onChange(of: list) { _, _ in
           profiles = false
         }
       }
       if profiles {
         HStack {
-          Text("应用配置").font(.sectionTitle)
+          Text(L("应用配置")).font(.sectionTitle)
           Spacer()
-          Button("返回按键映射") { profiles = false }.buttonStyle(InlineAction())
+          Button(L("返回按键映射")) { profiles = false }.buttonStyle(InlineAction())
         }
         appPane
       } else if list {
@@ -317,21 +317,21 @@ struct RemoteMapping: View {
         PlanEditor(model: model, button: key, app: app, plan: plan(key), gesture: gesture)
       }
       .sheet(item: $operation) { action in RemoteProfileEditor(model: model, operation: action) }
-      .alert("删除「\(p.profileName)」？", isPresented: $deleting) {
-        Button("取消", role: .cancel) {}
-        Button("删除", role: .destructive) { model.remotePrefs.deleteProfile() }
+      .alert(L("删除「\(p.profileName)」？"), isPresented: $deleting) {
+        Button(L("取消"), role: .cancel) {}
+        Button(L("删除"), role: .destructive) { model.remotePrefs.deleteProfile() }
       } message: {
-        Text("这套配置的按键和应用设置将被删除，并切回「全局默认」。")
+        Text(L("这套配置的按键和应用设置将被删除，并切回「全局默认」。"))
       }
-      .alert("重置「\(p.profileName)」？", isPresented: $reset) {
-        Button("取消", role: .cancel) {}
-        Button("重置", role: .destructive) {
+      .alert(L("重置「\(p.profileName)」？"), isPresented: $reset) {
+        Button(L("取消"), role: .cancel) {}
+        Button(L("重置"), role: .destructive) {
           model.remotePrefs.bindings = RemoteBindings()
           app = ""
           remote.fixedApp = ""
         }
       } message: {
-        Text("清除这套配置的所有自定义按键和应用设置，其他配置不受影响。")
+        Text(L("清除这套配置的所有自定义按键和应用设置，其他配置不受影响。"))
       }
       .onChange(of: p.selectedProfileID) { _, _ in
         app = ""
@@ -351,12 +351,12 @@ struct RemoteMapping: View {
     Menu {
       RemoteProfileChoices(model: model)
       Divider()
-      Button("新建配置…", systemImage: "plus") { operation = .create }
-      Button("复制当前配置…", systemImage: "doc.on.doc") { operation = .copy }
+      Button(L("新建配置…"), systemImage: "plus") { operation = .create }
+      Button(L("复制当前配置…"), systemImage: "doc.on.doc") { operation = .copy }
       if p.selectedProfileID != nil {
-        Button("重命名…", systemImage: "pencil") { operation = .rename }
+        Button(L("重命名…"), systemImage: "pencil") { operation = .rename }
         Divider()
-        Button("删除配置…", systemImage: "trash", role: .destructive) { deleting = true }
+        Button(L("删除配置…"), systemImage: "trash", role: .destructive) { deleting = true }
       }
     } label: {
       HStack(spacing: 8) {
@@ -368,7 +368,7 @@ struct RemoteMapping: View {
         .font(.system(size: 13, weight: .medium)).foregroundStyle(Color.textInk)
         .background(Color.soft, in: RoundedRectangle(cornerRadius: 8))
     }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
-      .accessibilityLabel("按键配置").accessibilityValue(p.profileName).help(p.profileName)
+      .accessibilityLabel(L("按键配置")).accessibilityValue(p.profileName).help(p.profileName)
   }
 
   private var scopeMenu: some View {
@@ -377,7 +377,7 @@ struct RemoteMapping: View {
         app = ""
         profiles = false
       } label: {
-        Label("所有应用", systemImage: app.isEmpty ? "checkmark" : "globe")
+        Label(L("所有应用"), systemImage: app.isEmpty ? "checkmark" : "globe")
       }
       ForEach(p.bindings.apps.keys.sorted(), id: \.self) { id in
         Button {
@@ -388,28 +388,28 @@ struct RemoteMapping: View {
         }
       }
       Divider()
-      Menu("添加应用") { addAppItems }
-      Button(profiles ? "返回按键映射" : "管理应用配置…", systemImage: "slider.horizontal.3") {
+      Menu(L("添加应用")) { addAppItems }
+      Button(profiles ? L("返回按键映射") : L("管理应用配置…"), systemImage: "slider.horizontal.3") {
         profiles.toggle()
       }
     } label: {
-      Label(app.isEmpty ? "所有应用" : TargetApp(app).name, systemImage: app.isEmpty ? "globe" : "app")
+      Label(app.isEmpty ? L("所有应用") : TargetApp(app).name, systemImage: app.isEmpty ? "globe" : "app")
         .lineLimit(1).truncationMode(.middle)
-    }.frame(width: 152).help("选择或管理这套配置的应用例外")
+    }.frame(width: 152).help(L("选择或管理这套配置的应用例外"))
   }
 
   @ViewBuilder private var addAppItems: some View {
-    Menu("运行中的应用程序") {
+    Menu(L("运行中的应用程序")) {
       ForEach(model.apps, id: \.pid) { a in Button(a.name) { add(a) } }
     }
-    Button("从访达选择…") { model.choose { add($0) } }
+    Button(L("从访达选择…")) { model.choose { add($0) } }
   }
 
   private var appPane: some View {
     HStack(alignment: .top, spacing: 16) {
       Box(inset: 13) {
         HStack {
-          Text("应用配置").font(.sectionTitle)
+          Text(L("应用配置")).font(.sectionTitle)
           Spacer()
           Menu {
             addAppItems
@@ -422,7 +422,7 @@ struct RemoteMapping: View {
           RemoteAppRow(id: id, selection: $app)
         }
         if !app.isEmpty {
-          Button("移除此配置", role: .destructive) {
+          Button(L("移除此配置"), role: .destructive) {
             model.remotePrefs.bindings.apps[app] = nil
             if remote.fixedApp == app { remote.fixedApp = "" }
             app = ""
@@ -430,7 +430,7 @@ struct RemoteMapping: View {
         }
       }.frame(width: 230)
       Box {
-        Text("未修改的按键沿用全局配置").font(.callout).foregroundStyle(Color.quiet).padding(.vertical, 17)
+        Text(L("未修改的按键沿用全局配置")).font(.callout).foregroundStyle(Color.quiet).padding(.vertical, 17)
         ForEach(RemoteKey.allCases) { k in
           Hairline()
           Button {
@@ -438,13 +438,13 @@ struct RemoteMapping: View {
           } label: {
             HStack {
               Image(systemName: k.symbol).frame(width: 25).foregroundStyle(Color.indigo)
-              Text(k.rawValue)
+              Text(k.rawValue.uiText)
               Spacer()
               Text(
                 !app.isEmpty && p.bindings.apps[app]?[k.rawValue] == nil
-                  ? "继承全局"
+                  ? L("继承全局")
                   : plan(k).disabled
-                    ? "已禁用" : plan(k).tap == .none ? plan(k).hold.title : plan(k).tap.title
+                    ? L("已禁用") : plan(k).tap == .none ? plan(k).hold.title : plan(k).tap.title
               ).foregroundStyle(Color.quiet).lineLimit(1)
               Image(systemName: "chevron.right").font(.caption)
             }.frame(height: 47).contentShape(Rectangle())
@@ -457,7 +457,7 @@ struct RemoteMapping: View {
     Box {
       Grid(horizontalSpacing: 7, verticalSpacing: 0) {
         GridRow {
-          ForEach(["按键", "单击", "双击", "长按", "连发"], id: \.self) { s in
+          ForEach([L("按键"), L("单击"), L("双击"), L("长按"), L("连发")], id: \.self) { s in
             Text(s).frame(maxWidth: .infinity).foregroundStyle(Color.quiet)
           }
         }.frame(height: 46)
@@ -467,14 +467,14 @@ struct RemoteMapping: View {
             Button {
               edit(key)
             } label: {
-              Label(key.rawValue, systemImage: key.symbol)
+              Label(key.rawValue.uiText, systemImage: key.symbol)
             }.buttonStyle(.plain)
             ForEach(0..<3, id: \.self) { i in
               let a = [plan(key).tap, plan(key).twice, plan(key).hold][i]
               Button(a == .none ? "—" : a.title) { edit(key, i) }.buttonStyle(.plain).lineLimit(1)
                 .foregroundStyle(a == .none ? Color.quiet : .textInk)
             }
-            Toggle("连发", isOn: repeatBinding(key)).toggleStyle(PilotSwitch(small: true)).disabled(
+            Toggle(L("连发"), isOn: repeatBinding(key)).toggleStyle(PilotSwitch(small: true)).disabled(
               !plan(key).tap.repeatable)
           }.frame(height: 48)
         }
@@ -498,7 +498,7 @@ struct RemoteMapping: View {
         Handset(device: remote.illustratedDevice, selected: selected, held: remote.held) {
           selected = $0
         }
-        Text(remote.illustratedDevice?.display ?? "小米蓝牙遥控器 2 / 2 Pro").font(.callout)
+        Text(remote.illustratedDevice?.display ?? L("小米蓝牙遥控器 2 / 2 Pro")).font(.callout)
           .foregroundStyle(
             Color.quiet)
       }.frame(width: 265, height: 459).background {
@@ -517,9 +517,9 @@ struct RemoteMapping: View {
         Box {
           HStack {
             Badge(symbol: selected.symbol, color: .blue, size: 35)
-            Text(selected.rawValue).font(.title3.bold())
+            Text(selected.rawValue.uiText).font(.title3.bold())
             Spacer()
-            Button(app.isEmpty ? "恢复默认" : "继承全局") {
+            Button(app.isEmpty ? L("恢复默认") : L("继承全局")) {
               model.remotePrefs.change(selected, app: app, plan: nil)
             }.buttonStyle(InlineAction())
           }.frame(height: 81)
@@ -530,12 +530,12 @@ struct RemoteMapping: View {
               edit(selected, i)
             } label: {
               HStack {
-                Text(["单击", "双击", "长按"][i])
+                Text([L("单击"), L("双击"), L("长按")][i])
                 Spacer()
                 if case .key(let c) = a {
                   KeyCaps(combo: c)
                 } else {
-                  Text(i == 2 && current.repeatTap ? "跟随连发" : a.title).foregroundStyle(Color.quiet)
+                  Text(i == 2 && current.repeatTap ? L("跟随连发") : a.title).foregroundStyle(Color.quiet)
                     .lineLimit(1)
                 }
                 Image(systemName: "chevron.right").font(.caption).foregroundStyle(Color.quiet)
@@ -543,22 +543,22 @@ struct RemoteMapping: View {
             }.buttonStyle(.plain)
           }
           Hairline()
-          Setting("持续连发", 60) {
+          Setting(L("持续连发"), 60) {
             if current.repeatTap {
-              Text("每 \(p.intervalMS) 毫秒").font(.callout).foregroundStyle(Color.quiet)
+              Text(L("每 \(p.intervalMS) 毫秒")).font(.callout).foregroundStyle(Color.quiet)
             }
-            Toggle("连发", isOn: repeatBinding(selected)).disabled(!current.tap.repeatable)
+            Toggle(L("连发"), isOn: repeatBinding(selected)).disabled(!current.tap.repeatable)
           }
         }
         Box {
-          Setting("按键测试", 50) {
-            Toggle("按键测试", isOn: $remote.testKeys).disabled(!remote.canTestKeys)
+          Setting(L("按键测试"), 50) {
+            Toggle(L("按键测试"), isOn: $remote.testKeys).disabled(!remote.canTestKeys)
           }
           Text(
             remote.keysReady && !remote.canTestKeys && !model.smoke
-              ? "无法拦截系统按键，请检查辅助功能权限。" : "测试时只显示按键反馈，不执行操作或计入统计。"
+              ? L("无法拦截系统按键，请检查辅助功能权限。") : L("测试时只显示按键反馈，不执行操作或计入统计。")
           ).font(.callout).foregroundStyle(Color.quiet)
-          Text(remote.last.map { "刚刚按下   " + $0.rawValue } ?? remote.keyStatus).font(.callout)
+          Text(remote.last.map { L("刚刚按下   ") + $0.rawValue.uiText } ?? remote.keyStatus.uiText).font(.callout)
             .foregroundStyle(Color.textInk).padding(.vertical, 13)
         }
       }
@@ -594,10 +594,10 @@ struct PlanEditor: View {
   }
   private var actionType: (name: String, symbol: String) {
     switch choice {
-    case .none: return ("选择动作", "plus")
-    case .dictate: return ("按住说话", "mic.fill")
-    case .key: return ("模拟按键", "keyboard")
-    case .system: return ("系统控制", "switch.2")
+    case .none: return (L("选择动作"), "plus")
+    case .dictate: return (L("按住说话"), "mic.fill")
+    case .key: return (L("模拟按键"), "keyboard")
+    case .system: return (L("系统控制"), "switch.2")
     case .rule(let r): return (r.kind.title, r.kind.icon)
     }
   }
@@ -607,9 +607,9 @@ struct PlanEditor: View {
         assign(.system(s))
       } label: {
         if choice == .system(s) {
-          Label(s.rawValue, systemImage: "checkmark")
+          Label(s.rawValue.uiText, systemImage: "checkmark")
         } else {
-          Text(s.rawValue)
+          Text(s.rawValue.uiText)
         }
       }
     }
@@ -619,10 +619,10 @@ struct PlanEditor: View {
   }
   private var typePicker: some View {
     Menu {
-      Button("模拟按键", systemImage: "keyboard") { recording = true }
-      Menu("系统控制", systemImage: "switch.2") { systemOptions }
+      Button(L("模拟按键"), systemImage: "keyboard") { recording = true }
+      Menu(L("系统控制"), systemImage: "switch.2") { systemOptions }
       if button == .voice && gesture == 2 {
-        Button("按住说话", systemImage: "mic.fill") { assign(.dictate) }
+        Button(L("按住说话"), systemImage: "mic.fill") { assign(.dictate) }
       }
       Divider()
       ForEach(Kind.allCases, id: \.self) { kind in
@@ -630,7 +630,7 @@ struct PlanEditor: View {
           if case .rule(let r) = choice, r.kind == kind {
             rule = r
           } else {
-            rule = Rule(name: button.rawValue + " · " + kind.title, kind: kind)
+            rule = Rule(name: button.rawValue.uiText + " · " + kind.title, kind: kind)
           }
         }
       }
@@ -645,25 +645,25 @@ struct PlanEditor: View {
   @ViewBuilder private var actionDetails: some View {
     switch choice {
     case .key(let combo):
-      Text("键盘按键")
+      Text(L("键盘按键"))
       Spacer()
       KeyCaps(combo: combo)
-      Button("重新录制") { recording = true }.foregroundStyle(Color.textInk).font(.callout)
+      Button(L("重新录制")) { recording = true }.foregroundStyle(Color.textInk).font(.callout)
     case .system(let s):
-      Text("执行动作")
+      Text(L("执行动作"))
       Spacer()
       Menu {
         systemOptions
       } label: {
         HStack(spacing: 8) {
           if s == .clearInput { Image(systemName: "eraser.fill") }
-          Text(s.rawValue).fontWeight(.semibold)
+          Text(s.rawValue.uiText).fontWeight(.semibold)
           arrow
         }.foregroundStyle(Color.textInk).frame(height: 38).contentShape(
           Rectangle())
       }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
     case .rule(let r):
-      Text("执行动作")
+      Text(L("执行动作"))
       Spacer()
       Button {
         rule = r
@@ -677,31 +677,31 @@ struct PlanEditor: View {
     }
   }
   private var hint: String? {
-    if choice == .system(.clearInput) { return "清空当前输入框的全部文字，跳过密码框和只读内容。" }
-    if choice == .dictate { return "按住语音键说话，松开后结束输入。" }
-    if gesture == 2 && plan.repeatTap { return "按住时正在连发单击动作。设置长按动作将关闭连发。" }
+    if choice == .system(.clearInput) { return L("清空当前输入框的全部文字，跳过密码框和只读内容。") }
+    if choice == .dictate { return L("按住语音键说话，松开后结束输入。") }
+    if gesture == 2 && plan.repeatTap { return L("按住时正在连发单击动作。设置长按动作将关闭连发。") }
     if gesture == 0 && choice.repeatable {
-      let delay = plan.twice == .none ? "" : "松开后等待 \(model.remotePrefs.doubleMS) 毫秒以识别双击。"
-      return delay + "开启连发会替代长按动作。"
+      let delay = plan.twice == .none ? "" : L("松开后等待 \(model.remotePrefs.doubleMS) 毫秒以识别双击。")
+      return delay + L("开启连发会替代长按动作。")
     }
-    if choice == .none { return "选择动作类型，为这个手势设置操作。" }
+    if choice == .none { return L("选择动作类型，为这个手势设置操作。") }
     return nil
   }
   private var header: some View {
     HStack(spacing: 13) {
       Badge(symbol: button.symbol, color: .blue, size: 42)
       VStack(alignment: .leading, spacing: 4) {
-        Text(button.rawValue + "键").font(.system(size: 19, weight: .bold))
-        Text(model.remotePrefs.profileName + "  ·  " + (app.isEmpty ? "所有应用" : TargetApp(app).name))
+        Text(button.rawValue.uiText + L("键")).font(.system(size: 19, weight: .bold))
+        Text(model.remotePrefs.profileName + "  ·  " + (app.isEmpty ? L("所有应用") : TargetApp(app).name))
           .lineLimit(1).font(.system(size: 12.5, weight: .medium)).foregroundStyle(Color.quiet)
       }
       Spacer()
       Menu {
-        Button(app.isEmpty ? "恢复默认" : "继承全局") {
+        Button(app.isEmpty ? L("恢复默认") : L("继承全局")) {
           plan = app.isEmpty ? button.defaults : model.remotePrefs.mapping(button, app: "")
           inheriting = true
         }
-        Button("禁用按键", role: .destructive) {
+        Button(L("禁用按键"), role: .destructive) {
           inheriting = false
           plan = KeyPlan()
         }
@@ -711,7 +711,7 @@ struct PlanEditor: View {
         )
         .overlay(Circle().stroke(Color.strokeLine))
       }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-        .accessibilityLabel("更多按键操作")
+        .accessibilityLabel(L("更多按键操作"))
     }
   }
   var body: some View {
@@ -723,7 +723,7 @@ struct PlanEditor: View {
           Button {
             gesture = index
           } label: {
-            Text(["单击", "双击", "长按"][index]).font(
+            Text([L("单击"), L("双击"), L("长按")][index]).font(
               .system(size: 13.5, weight: selected ? .semibold : .medium)
             )
             .foregroundStyle(selected ? Color.textInk : .quiet)
@@ -740,7 +740,7 @@ struct PlanEditor: View {
       ).padding(.bottom, 16)
       Box(inset: 16) {
         HStack {
-          Text("动作类型")
+          Text(L("动作类型"))
           Spacer()
           typePicker
         }.frame(height: 51)
@@ -751,10 +751,10 @@ struct PlanEditor: View {
         if gesture == 0 && plan.tap.repeatable {
           Hairline()
           HStack {
-            Text(choice == .key(Combo(51, 0)) ? "按住时连续退格" : "按住时持续连发")
+            Text(choice == .key(Combo(51, 0)) ? L("按住时连续退格") : L("按住时持续连发"))
             Spacer()
             Toggle(
-              "连发",
+              L("连发"),
               isOn: Binding(
                 get: { plan.repeatTap },
                 set: {
@@ -772,13 +772,13 @@ struct PlanEditor: View {
       }
       HStack(spacing: 10) {
         if choice != .none {
-          Button("移除动作") { assign(.none) }.font(.callout).foregroundStyle(Color.quiet)
+          Button(L("移除动作")) { assign(.none) }.font(.callout).foregroundStyle(Color.quiet)
         } else if plan.disabled {
-          Text("此按键已禁用").font(.callout).foregroundStyle(Color.quiet)
+          Text(L("此按键已禁用")).font(.callout).foregroundStyle(Color.quiet)
         }
         Spacer()
-        Button("取消") { dismiss() }.keyboardShortcut(.cancelAction).buttonStyle(Pill())
-        Button("保存") {
+        Button(L("取消")) { dismiss() }.keyboardShortcut(.cancelAction).buttonStyle(Pill())
+        Button(L("保存")) {
           model.remotePrefs.change(button, app: app, plan: inheriting ? nil : plan)
           dismiss()
         }.buttonStyle(Pill(primary: true)).disabled(!plan.valid)

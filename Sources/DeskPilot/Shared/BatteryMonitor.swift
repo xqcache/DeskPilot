@@ -58,12 +58,12 @@ struct BatteryReport: Identifiable, Equatable {
           let field = key.lowercased()
           if field.contains("left") {
             sides.append(n)
-            parts.append("左耳 \(n)%")
+            parts.append(L("左耳 \(n)%"))
           } else if field.contains("right") {
             sides.append(n)
-            parts.append("右耳 \(n)%")
+            parts.append(L("右耳 \(n)%"))
           } else if field.contains("case") {
-            parts.append("盒 \(n)%")
+            parts.append(L("盒 \(n)%"))
           } else if field.contains("level") || field.contains("percent") {
             main = n
           }
@@ -207,8 +207,8 @@ final class BatteryMonitor: NSObject, ObservableObject, CBCentralManagerDelegate
     guard manager.state == .poweredOn else {
       message =
         manager.state == .unauthorized
-        ? "请在「隐私与安全性 → 蓝牙」中允许 DeskPilot。"
-        : manager.state == .poweredOff ? "请先打开 Mac 蓝牙。" : "正在准备蓝牙…"
+        ? L("请在「隐私与安全性 → 蓝牙」中允许 DeskPilot。")
+        : manager.state == .poweredOff ? L("请先打开 Mac 蓝牙。") : L("正在准备蓝牙…")
       release(except: [])
       cancelQuery()
       publish()
@@ -228,7 +228,7 @@ final class BatteryMonitor: NSObject, ObservableObject, CBCentralManagerDelegate
         continue
       }
       links[id] = device
-      ble[id] = BatteryReport(device: BatteryDevice(id: id, name: device.name ?? "蓝牙设备"))
+      ble[id] = BatteryReport(device: BatteryDevice(id: id, name: device.name ?? L("蓝牙设备")))
       device.delegate = self
       manager.connect(device)
     }

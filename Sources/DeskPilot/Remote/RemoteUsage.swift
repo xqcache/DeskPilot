@@ -7,10 +7,10 @@ struct RemoteTotals: Codable, Equatable {
   var count: Int { presses.values.reduce(0, +) }
   var duration: String {
     let s = samples / 16000
-    if s >= 3600 { return "\(s/3600) 小时 \(s/60%60) 分" }
-    if s >= 60 { return "\(s/60) 分 \(s%60) 秒" }
-    if s == 0 && samples > 0 { return "不足 1 秒" }
-    return "\(s) 秒"
+    if s >= 3600 { return L("\(s/3600) 小时 \(s/60%60) 分") }
+    if s >= 60 { return L("\(s/60) 分 \(s%60) 秒") }
+    if s == 0 && samples > 0 { return L("不足 1 秒") }
+    return L("\(s) 秒")
   }
   mutating func add(_ other: Self) {
     samples += other.samples

@@ -81,7 +81,7 @@ enum RemoteAction: Codable, Equatable {
     case .dictate: return nil
     }
   }
-  var title: String { input?.title ?? "按住说话" }
+  var title: String { input?.title ?? L("按住说话") }
   var valid: Bool { input?.valid ?? true }
   var repeatable: Bool { input?.repeatable ?? false }
 }
@@ -165,8 +165,8 @@ struct RemotePreferences: Codable, Equatable {
     return profiles?.firstIndex { $0.id == selectedProfileID }
   }
   var profileName: String {
-    guard let index = selectedIndex else { return Self.defaultName }
-    return profiles?[index].name ?? Self.defaultName
+    guard let index = selectedIndex else { return Self.defaultName.uiText }
+    return profiles?[index].name ?? Self.defaultName.uiText
   }
   var bindings: RemoteBindings {
     get {
@@ -199,16 +199,16 @@ struct RemotePreferences: Codable, Equatable {
   }
   func nameProblem(_ name: String, renaming: Bool = false) -> String? {
     let value = name.trimmed
-    if value.isEmpty { return "请输入配置名称。" }
-    if value.count > 40 { return "配置名称最多 40 个字符。" }
-    if value.rangeOfCharacter(from: .controlCharacters) != nil { return "配置名称不能包含换行或控制字符。" }
+    if value.isEmpty { return L("请输入配置名称。") }
+    if value.count > 40 { return L("配置名称最多 40 个字符。") }
+    if value.rangeOfCharacter(from: .controlCharacters) != nil { return L("配置名称不能包含换行或控制字符。") }
     let key = Self.normalized(value)
     if key == Self.normalized(Self.defaultName)
       || profiles?.contains(where: {
         (!renaming || $0.id != selectedProfileID) && Self.normalized($0.name) == key
       }) == true
     {
-      return "已存在同名配置，请换一个名称。"
+      return L("已存在同名配置，请换一个名称。")
     }
     return nil
   }

@@ -44,8 +44,8 @@ enum FinderRegistration: Equatable {
   }
   var problem: String? {
     switch self {
-    case .missing: return "系统尚未注册当前访达扩展"
-    case .otherCopy: return "系统选中了另一份 DeskPilot 访达扩展"
+    case .missing: return L("系统尚未注册当前访达扩展")
+    case .otherCopy: return L("系统选中了另一份 DeskPilot 访达扩展")
     default: return nil
     }
   }
@@ -122,8 +122,8 @@ extension Model {
           self.finderNotice =
             state.problem
             ?? (self.extensionOn
-              ? "当前扩展已开启。"
-              : state == .unknown ? "暂时无法确认注册状态，请重新检查。" : "已注册，请在系统设置中开启「DeskPilot 访达增强」。")
+              ? L("当前扩展已开启。")
+              : state == .unknown ? L("暂时无法确认注册状态，请重新检查。") : L("已注册，请在系统设置中开启「DeskPilot 访达增强」。"))
         } else if self.extensionOn {
           self.finderNotice = ""
         }
@@ -139,25 +139,25 @@ extension Model {
   }
   var finderUnconfirmed: Bool { finderRegistration == .unknown && !extensionOn }
   var finderProblem: String? {
-    if finderUnconfirmed { return finderBusy ? nil : "暂时无法确认访达扩展状态，请重新检查" }
+    if finderUnconfirmed { return finderBusy ? nil : L("暂时无法确认访达扩展状态，请重新检查") }
     if let problem = finderRegistration.problem { return problem }
-    if !extensionOn { return "请在系统设置的「访达」扩展中启用 DeskPilot 访达增强" }
-    if finderReceipt?.failed == true { return "访达扩展无法读取菜单配置，请检查访达增强中的菜单设置" }
+    if !extensionOn { return L("请在系统设置的「访达」扩展中启用 DeskPilot 访达增强") }
+    if finderReceipt?.failed == true { return L("访达扩展无法读取菜单配置，请检查访达增强中的菜单设置") }
     return nil
   }
   var finderNote: String {
-    if finderUnconfirmed { return finderBusy ? "正在检查访达扩展…" : "无法读取注册信息，请重新检查" }
+    if finderUnconfirmed { return finderBusy ? L("正在检查访达扩展…") : L("无法读取注册信息，请重新检查") }
     if let problem = finderRegistration.problem { return problem }
-    if !extensionOn { return "通用 › 登录项与扩展 › 访达 › DeskPilot 访达增强" }
-    if !tree.enabled { return "扩展已开启，请在「访达增强」中打开模块开关" }
+    if !extensionOn { return L("通用 › 登录项与扩展 › 访达 › DeskPilot 访达增强") }
+    if !tree.enabled { return L("扩展已开启，请在「访达增强」中打开模块开关") }
     if tree.entries.isEmpty || !SceneKind.allCases.contains(where: { !tree.visible($0).isEmpty }) {
-      return "当前没有启用的菜单项，请在「访达增强」中添加或开启"
+      return L("当前没有启用的菜单项，请在「访达增强」中添加或开启")
     }
-    guard let receipt = finderReceipt else { return "尚未收到扩展请求。请在本地文件夹空白处右键后再检查" }
-    if receipt.failed { return "扩展读取菜单失败，请检查菜单配置" }
+    guard let receipt = finderReceipt else { return L("尚未收到扩展请求。请在本地文件夹空白处右键后再检查") }
+    if receipt.failed { return L("扩展读取菜单失败，请检查菜单配置") }
     if let date = receipt.lastMenu {
-      return "上次响应右键菜单  " + date.formatted(date: .abbreviated, time: .standard)
+      return L("上次响应右键菜单  ") + date.formatted(date: .abbreviated, time: .standard)
     }
-    return "扩展已连接，等待访达请求右键菜单"
+    return L("扩展已连接，等待访达请求右键菜单")
   }
 }

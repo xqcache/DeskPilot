@@ -19,9 +19,9 @@ struct EnergyBin: Identifiable {
       let name: String
       switch period {
       case .today: name = String(format: "%02d:00", cal.component(.hour, from: start))
-      case .week: name = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"][bins.count % 7]
-      case .month: name = "\(cal.component(.day, from: start))日"
-      case .year: name = "\(cal.component(.month, from: start))月"
+      case .week: name = [L("周一"), L("周二"), L("周三"), L("周四"), L("周五"), L("周六"), L("周日")][bins.count % 7]
+      case .month: name = L("\(cal.component(.day, from: start))日")
+      case .year: name = L("\(cal.component(.month, from: start))月")
       }
       bins.append(Self(id: bins.count, label: name, start: start))
       guard let next = cal.date(byAdding: step, value: 1, to: start), next > start else { break }
@@ -53,11 +53,11 @@ struct EnergyChart: View {
       }
     }
     func text(_ item: EnergyDay) -> String {
-      guard reading(item) != nil else { return item.seconds > 0 ? "未计价" : "暂无记录" }
+      guard reading(item) != nil else { return item.seconds > 0 ? L("未计价") : L("暂无记录") }
       switch self {
       case .usage: return item.usage
       case .power: return Metric.power.value(item.meanWatts)
-      case .cost: return EnergyDay.money(item.charge) + (item.partial ? "（部分计价）" : "")
+      case .cost: return EnergyDay.money(item.charge) + (item.partial ? L("（部分计价）") : "")
       }
     }
   }
@@ -72,28 +72,28 @@ struct EnergyChart: View {
   var body: some View {
     let bins = EnergyBin.series(history, period: period, now: now)
     let small = kind == .usage && (bins.compactMap { kind.reading($0.total) }.max() ?? 1) < 1
-    let unit = kind == .power ? "W" : kind == .cost ? "元" : small ? "Wh" : "度"
+    let unit = kind == .power ? "W" : kind == .cost ? L("元") : small ? "Wh" : L("度")
     let active = hover.flatMap { bins.indices.contains($0) ? bins[$0] : nil }
     return Box {
       VStack(alignment: .leading, spacing: 12) {
         HStack {
-          Text("用电趋势").font(.sectionTitle)
+          Text(L("用电趋势")).font(.sectionTitle)
           Text(unit).foregroundStyle(Color.quiet)
           Spacer()
-          Picker("趋势指标", selection: $kind) {
-            ForEach(Kind.allCases, id: \.self) { item in Text(item.rawValue).tag(item) }
+          Picker(L("趋势指标"), selection: $kind) {
+            ForEach(Kind.allCases, id: \.self) { item in Text(item.rawValue.uiText).tag(item) }
           }.labelsHidden().pickerStyle(.segmented).fixedSize()
         }
         if bins.contains(where: { kind.reading($0.total) != nil }) {
           graph(bins, scale: small ? 1000 : 1, active: active)
             .frame(height: 155)
           HStack {
-            Text(active.map { $0.label + "  ·  " + kind.text($0.total) } ?? "移动指针查看各时段读数")
+            Text(active.map { $0.label + "  ·  " + kind.text($0.total) } ?? L("移动指针查看各时段读数"))
             Spacer()
-            Text("未记录的时段留空")
+            Text(L("未记录的时段留空"))
           }.monospacedDigit().foregroundStyle(Color.quiet).font(.callout)
         } else {
-          Text(kind == .cost ? "所选时段暂无计价记录" : "所选时段暂无用电记录")
+          Text(kind == .cost ? L("所选时段暂无计价记录") : L("所选时段暂无用电记录"))
             .foregroundStyle(Color.quiet).frame(maxWidth: .infinity, minHeight: 64)
         }
       }.padding(.vertical, 17)
@@ -113,25 +113,25 @@ struct EnergyChart: View {
     let labels = bins.filter { $0.id % stride == 0 }.map(\.id)
     return Chart {
       if let active {
-        RuleMark(x: .value("时间", active.id)).foregroundStyle(Color.secondary.opacity(0.4))
+        RuleMark(x: .value(L("时间"), active.id)).foregroundStyle(Color.secondary.opacity(0.4))
       }
       ForEach(points) { p in
         if kind == .usage {
           RectangleMark(
-            xStart: .value("开始", Double(p.id) - 0.31),
-            xEnd: .value("结束", Double(p.id) + 0.31),
-            yStart: .value("基线", 0.0), yEnd: .value("用电量", p.value)
+            xStart: .value(L("开始"), Double(p.id) - 0.31),
+            xEnd: .value(L("结束"), Double(p.id) + 0.31),
+            yStart: .value(L("基线"), 0.0), yEnd: .value(L("用电量"), p.value)
           ).cornerRadius(4).foregroundStyle(kind.tint)
             .opacity(active == nil || active?.id == p.id ? 1 : 0.52)
             .accessibilityLabel(p.label)
         } else {
           LineMark(
-            x: .value("时间", p.id), y: .value(kind.rawValue, p.value),
-            series: .value("分段", p.segment)
+            x: .value(L("时间"), p.id), y: .value(kind.rawValue.uiText, p.value),
+            series: .value(L("分段"), p.segment)
           ).foregroundStyle(kind.tint)
             .lineStyle(StrokeStyle(lineWidth: 2.3, lineCap: .round, lineJoin: .round))
             .accessibilityLabel(p.label)
-          PointMark(x: .value("时间", p.id), y: .value(kind.rawValue, p.value))
+          PointMark(x: .value(L("时间"), p.id), y: .value(kind.rawValue.uiText, p.value))
             .foregroundStyle(kind.tint).symbolSize(active?.id == p.id ? 64 : 24)
             .accessibilityLabel(p.label)
         }

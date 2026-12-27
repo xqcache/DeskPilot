@@ -638,6 +638,41 @@ final class MetricTests: XCTestCase {
     XCTAssertEqual(Metric.speed(2400), "2.4 MB/s")
     XCTAssertEqual(Metric.speed(0), "0 KB/s")
   }
+  func testDashboardBorrowsTemperatureWithoutAddingMenuItems() {
+    let gauges: Set<Metric> = [.cpu, .gpu, .memory, .disk]
+    XCTAssertEqual(StatusController.gauges, gauges)
+    XCTAssertEqual(StatusController.dashboardSupplement(for: []), gauges.union([.cpuTemp, .gpuTemp]))
+    XCTAssertEqual(StatusController.dashboardSupplement(for: gauges), [.cpuTemp, .gpuTemp])
+    XCTAssertEqual(StatusController.dashboardSupplement(for: gauges.union([.cpuTemp])), [.gpuTemp])
+    XCTAssertEqual(StatusController.dashboardSupplement(for: gauges.union([.gpuTemp])), [.cpuTemp])
+    XCTAssertTrue(StatusController.dashboardSupplement(for: gauges.union([.cpuTemp, .gpuTemp])).isEmpty)
+  }
+  func testProcessorTemperaturesUseRollingSensorHighs() throws {
+    XCTAssertEqual(Metric.cpu.processorTemperature, .cpuTemp)
+    XCTAssertEqual(Metric.gpu.processorTemperature, .gpuTemp)
+    XCTAssertNil(Metric.memory.processorTemperature)
+    var h = History()
+    let enabled: Set<Metric> = [.cpuTemp, .gpuTemp]
+    h.accept([.cpuTemp: try XCTUnwrap(Reading.temperature([40, 70])),
+              .gpuTemp: try XCTUnwrap(Reading.temperature([30, 50]))], enabled: enabled, at: 0)
+    h.accept([.cpuTemp: try XCTUnwrap(Reading.temperature([40, 50])),
+              .gpuTemp: try XCTUnwrap(Reading.temperature([40, 44]))], enabled: enabled, at: 60)
+    XCTAssertEqual(h.readings[.cpuTemp]?.value, 45)
+    XCTAssertEqual(h.average(.cpuTemp), 50)
+    XCTAssertEqual(h.hottest(.cpuTemp), 70)
+    XCTAssertEqual(h.average(.gpuTemp), 41)
+    XCTAssertEqual(h.hottest(.gpuTemp), 50)
+    h.accept([:], enabled: enabled, at: 61)
+    XCTAssertNil(h.readings[.cpuTemp])
+    XCTAssertEqual(h.average(.cpuTemp), 45)
+    XCTAssertEqual(h.hottest(.cpuTemp), 50)
+    XCTAssertEqual(h.hottest(.gpuTemp), 44)
+    h.accept([:], enabled: [.gpuTemp], at: 62)
+    XCTAssertNil(h.hottest(.cpuTemp))
+    h.accept([:], enabled: [.gpuTemp], at: 121)
+    XCTAssertNil(h.hottest(.gpuTemp))
+    XCTAssertNil(h.average(.gpuTemp))
+  }
   func testMissingTemperatureAndDistinctPeak() {
     XCTAssertNil(Reading.temperature([0, 129, .nan]))
     XCTAssertEqual(Metric.cpuTemp.value(nil), "—")

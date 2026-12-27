@@ -81,6 +81,21 @@ fi
 cp Resources/Info.plist "$app/Contents/"
 cp Resources/DeskFinder.plist "$ext/Contents/Info.plist"
 cp Resources/Launcher.plist "$xpc/Contents/Info.plist"
+for lang in en zh-Hans; do
+  for bundle in "$app" "$ext" "$xpc"; do
+    mkdir -p "$bundle/Contents/Resources/$lang.lproj"
+    case "$bundle" in
+      "$app") table=Info ;;
+      "$ext") table=DeskFinder ;;
+      "$xpc") table=Launcher ;;
+    esac
+    cp "Resources/$lang.lproj/$table.strings" "$bundle/Contents/Resources/$lang.lproj/InfoPlist.strings"
+    if [[ "$lang" == en ]]; then
+      cp Resources/en.lproj/Localizable.strings "$bundle/Contents/Resources/en.lproj/"
+    fi
+  done
+  for file in "Resources/$lang.lproj/"*.strings; do plutil -lint "$file"; done
+done
 cp -R Resources/Artwork "$app/Contents/Resources/"
 cp -R Resources/Notices "$app/Contents/Resources/"
 cp LICENSE "$app/Contents/Resources/Notices/DeskPilot.txt"
@@ -88,9 +103,9 @@ cp LICENSE "$app/Contents/Resources/Notices/DeskPilot.txt"
 for arch in "${archs[@]}"; do
   mkdir "$stage/$arch"
   swiftc -target "$arch-apple-macosx14.0" "${flags[@]}" -parse-as-library -application-extension -Xlinker -e -Xlinker _NSExtensionMain \
-    Finder/{Bridge,Extension}.swift Sources/DeskPilot/{MenuIcon,SceneKind}.swift -o "$stage/$arch/DeskFinder"
+    Finder/{Bridge,Extension}.swift Sources/DeskPilot/{MenuIcon,SceneKind,Shared/Localization}.swift -o "$stage/$arch/DeskFinder"
   swiftc -target "$arch-apple-macosx14.0" "${flags[@]}" -parse-as-library Finder/{Bridge,Service}.swift \
-    Sources/DeskPilot/{Rule,Runner,Menus,MenuIcon,SceneKind,FinderReveal,Shared/Issue}.swift -o "$stage/$arch/Launcher"
+    Sources/DeskPilot/{Rule,Runner,Menus,MenuIcon,SceneKind,FinderReveal,Shared/Issue,Shared/Localization}.swift -o "$stage/$arch/Launcher"
 done
 for part in DeskFinder Launcher; do
   lipo -create "$stage"/*/"$part" -output "$stage/$part"

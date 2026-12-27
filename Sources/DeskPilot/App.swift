@@ -48,6 +48,8 @@ enum Page: String, CaseIterable, Identifiable {
     }
   }
 }
+enum QuickSource { case settings, menuBar, shortcut }
+
 struct TargetApp: Identifiable, Hashable {
   var id: String
   var name: String
@@ -70,6 +72,15 @@ struct TargetApp: Identifiable, Hashable {
   }
 }
 final class Model: ObservableObject {
+  @Published var language = AppLanguage.selection {
+    didSet {
+      guard oldValue != language, !smoke else { return }
+      UserDefaults.standard.set(language.rawValue, forKey: AppLanguage.preference)
+      AppLanguage.refresh()
+      languageChanged?()
+    }
+  }
+  var languageChanged: (() -> Void)?
   @Published var page = Page.home
   @Published var selected: TargetApp?
   @Published var apps = [TargetApp]()
@@ -118,7 +129,7 @@ final class Model: ObservableObject {
       guard keepAwake != oldValue, !smoke else { return }
       if keepAwake {
         idleToken = ProcessInfo.processInfo.beginActivity(
-          options: .idleSystemSleepDisabled, reason: "DeskPilot · 防止休眠")
+          options: .idleSystemSleepDisabled, reason: L("DeskPilot · 防止休眠"))
       } else if let token = idleToken {
         ProcessInfo.processInfo.endActivity(token)
         idleToken = nil
@@ -144,10 +155,56 @@ final class Model: ObservableObject {
   let smoke: Bool
   @Published var mouseTab = 0
   var show: (Page) -> Void = { _ in }
-  var openQuick: () -> Void = {}
+  var openQuick: (QuickSource) -> Void = { _ in }
   var openMetric: (NSStatusBarButton, [Metric]) -> Void = { _, _ in }
   var pickWindow: () -> Void = {}
   var target: TargetApp? { selected ?? front }
+  // Keep the last external app for actions that operate on other processes.
+  // The dashboard can also target our settings window, but never its own floating panel.
+  @Published private(set) var dashboardFront: TargetApp?
+  var dashboardTarget: TargetApp? { selected ?? dashboardFront ?? front }
+
+  func appsIncludingSelf(currentID: String? = Bundle.main.bundleIdentifier) -> [TargetApp] {
+    guard let currentID, !currentID.isEmpty, !apps.contains(where: { $0.id == currentID })
+    else { return apps }
+    var current = TargetApp(currentID)
+    current.pid = getpid()
+    var result = apps
+    let index = result.firstIndex { current.name.localizedStandardCompare($0.name) == .orderedAscending }
+    result.insert(current, at: index ?? result.endIndex)
+    return result
+  }
+
+  func captureDashboardFront(
+    settingsNumber: CGWindowID?, settingsActive: Bool, source: QuickSource = .menuBar,
+    windows: () -> [AppResolver.WindowCandidate] = AppResolver.windowsOnScreen,
+    currentID: String? = Bundle.main.bundleIdentifier
+  ) {
+    func settingsOnTop(_ number: CGWindowID) -> Bool {
+      // A status item may take focus. Compare ordinary application windows,
+      // skipping menu extras and our own auxiliary windows even at layer zero.
+      let regularPIDs = Set(apps.compactMap(\.pid))
+      for window in windows() where window.layer == 0 && window.bounds.width > 1
+        && window.bounds.height > 1
+      {
+        if window.pid == getpid() {
+          if window.number == number { return true }
+        } else if regularPIDs.contains(window.pid) {
+          return false
+        }
+      }
+      return false
+    }
+    let followsSettings = source == .settings || settingsNumber.map {
+      $0 != 0 && (settingsActive || settingsOnTop($0))
+    } == true
+    guard followsSettings else {
+      dashboardFront = front
+      return
+    }
+    dashboardFront = appsIncludingSelf(currentID: currentID).first { $0.pid == getpid() } ?? front
+  }
+
   init(smoke: Bool, previewDirectory: URL? = nil) {
     self.smoke = smoke
     if smoke {
@@ -186,24 +243,24 @@ final class Model: ObservableObject {
   }
   @discardableResult func run(_ action: Builtin) -> String? {
     switch action {
-    case .quick: openQuick()
+    case .quick: openQuick(.shortcut)
     case .smooth:
-      guard prefs.mouse else { return "请先启用鼠标增强。" }
+      guard prefs.mouse else { return L("请先启用鼠标增强。") }
       let v = mouseValue(MouseScope(), \.smooth)
       v.wrappedValue.toggle()
     case .pin:
-      guard prefs.pin, screen else { return "请先开启窗口置顶和录屏权限。" }
+      guard prefs.pin, screen else { return L("请先开启窗口置顶和录屏权限。") }
       let current = NSWorkspace.shared.frontmostApplication
       guard
         let pid = (current?.processIdentifier == getpid() ? front?.pid : current?.processIdentifier)
-      else { return "没有可用的前台应用。" }
+      else { return L("没有可用的前台应用。") }
       pins.top(pid, prefs)
     case .unpin:
       pins.stop(reveal: true)
       if prefs.pin { pins.refresh() }
     case .up, .down, .mute:
       guard prefs.display, monitors.adjust(action == .up ? 2 : action == .down ? 3 : 7) else {
-        return "没有支持此动作的显示器。"
+        return L("没有支持此动作的显示器。")
       }
     }
     return nil
@@ -216,6 +273,11 @@ final class Model: ObservableObject {
     screenPreflight = CGPreflightScreenCaptureAccess()
     refreshFinder()
     keys.refreshLogin()
+    refreshApplications()
+    if prefs.pin && screenPreflight { pins.refresh() } else if !screenPreflight { pins.stop() }
+    if !access || !wheel.active { wheel.apply(prefs.mouseRuntime) }
+  }
+  func refreshApplications() {
     if let app = NSWorkspace.shared.frontmostApplication, let a = TargetApp(app) { front = a }
     if let pid = selected?.pid,
       NSRunningApplication(processIdentifier: pid)?.bundleIdentifier != selected?.id,
@@ -226,8 +288,6 @@ final class Model: ObservableObject {
     apps = NSWorkspace.shared.runningApplications.compactMap(TargetApp.init).sorted {
       $0.name.localizedStandardCompare($1.name) == .orderedAscending
     }
-    if prefs.pin && screenPreflight { pins.refresh() } else if !screenPreflight { pins.stop() }
-    if !access || !wheel.active { wheel.apply(prefs.mouseRuntime) }
   }
   func apply(_ old: Preferences?) {
     if old?.theme != prefs.theme {
@@ -270,7 +330,7 @@ final class Model: ObservableObject {
       if !smoke { try next.save() }
       tree = next
       message = ""
-    } catch { message = "保存失败。" + error.localizedDescription }
+    } catch { message = L("保存失败。") + error.localizedDescription }
   }
   func enabled(_ p: Page) -> Binding<Bool> {
     Binding(
@@ -403,7 +463,15 @@ private final class InactiveKeys: KeyRegistry {
       render()
       return
     }
-    model.openQuick = { [weak self] in self?.toggle() }
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(localeChanged), name: NSLocale.currentLocaleDidChangeNotification,
+      object: nil)
+    model.languageChanged = { [weak self] in
+      self?.dashboard.dismiss()
+      self?.model.statusController.close()
+      self?.installMenus()
+    }
+    model.openQuick = { [weak self] in self?.toggle(from: $0) }
     model.pickWindow = { [weak self] in self?.beginSelection() }
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     status = item
@@ -413,7 +481,8 @@ private final class InactiveKeys: KeyRegistry {
     item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
     model.openMetric = { [weak self] button, group in
       guard let self else { return }
-      self.dashboard.toggle(button, model: self.model, group: group)
+      self.model.refreshApplications()
+      self.openDashboard(button, group: group)
     }
     NotificationCenter.default.addObserver(
       self, selector: #selector(screens), name: NSApplication.didChangeScreenParametersNotification,
@@ -480,7 +549,7 @@ private final class InactiveKeys: KeyRegistry {
     guard let event = NSApp.currentEvent,
       Self.isContextClick(event.type, flags: event.modifierFlags)
     else {
-      toggle()
+      toggle(from: .menuBar)
       return
     }
     dashboard.close()
@@ -494,11 +563,11 @@ private final class InactiveKeys: KeyRegistry {
   func statusMenu() -> NSMenu {
     let menu = NSMenu()
     let restart = menu.addItem(
-      withTitle: "重启 DeskPilot", action: #selector(restartDeskPilot), keyEquivalent: "")
+      withTitle: L("重启 DeskPilot"), action: #selector(restartDeskPilot), keyEquivalent: "")
     restart.target = self
     restart.image = NSImage(systemSymbolName: "arrow.clockwise", accessibilityDescription: nil)
     let quit = menu.addItem(
-      withTitle: "退出 DeskPilot", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
+      withTitle: L("退出 DeskPilot"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
     quit.target = NSApp
     quit.image = NSImage(systemSymbolName: "power", accessibilityDescription: nil)
     return menu
@@ -532,26 +601,38 @@ private final class InactiveKeys: KeyRegistry {
       let bundle = Bundle.main.bundleURL
       guard bundle.pathExtension == "app", let executable = Bundle.main.executablePath,
         FileManager.default.isExecutableFile(atPath: executable)
-      else { throw Issue("找不到可重新启动的 DeskPilot.app。") }
+      else { throw Issue(L("找不到可重新启动的 DeskPilot.app。")) }
       let helper = Self.relaunchProcess(waitingFor: getpid(), bundle: bundle)
       try helper.run()
       NSApp.terminate(nil)
     } catch {
       let alert = NSAlert()
-      alert.messageText = "无法重启 DeskPilot"
+      alert.messageText = L("无法重启 DeskPilot")
       alert.informativeText = error.localizedDescription
       alert.runModal()
     }
   }
 
-  @objc func toggle() {
+  private func toggle(from source: QuickSource) {
     if model.pins.picker.active {
       model.pins.picker.cancel()
       return
     }
     model.refresh()
     model.statusController.close()
-    if let button = status?.button { dashboard.toggle(button, model: model, group: []) }
+    if let button = status?.button { openDashboard(button, group: [], source: source) }
+  }
+  private func openDashboard(_ button: NSStatusBarButton, group: [Metric], source: QuickSource = .menuBar) {
+    let settings = window.flatMap { w -> CGWindowID? in
+      guard w.isVisible, !w.isMiniaturized, w.isOnActiveSpace else { return nil }
+      return CGWindowID(exactly: w.windowNumber)
+    }
+    if dashboard.selection == nil || dashboard.selection?.dismissing == true {
+      model.captureDashboardFront(
+        settingsNumber: settings, settingsActive: NSApp.isActive && window?.isMainWindow == true,
+        source: source)
+    }
+    dashboard.toggle(button, model: model, group: group)
   }
   func makeWindow() -> NSWindow {
     let view = Root(model: model, store: model.keys, pins: model.pins, monitors: model.monitors)
@@ -565,6 +646,12 @@ private final class InactiveKeys: KeyRegistry {
     w.isReleasedWhenClosed = false
     return w
   }
+  @objc private func localeChanged() {
+    guard model.language == .system else { return }
+    AppLanguage.refresh()
+    model.objectWillChange.send()
+    model.languageChanged?()
+  }
   private func installMenus() {
     let bar = NSMenu()
     func menu(_ title: String) -> NSMenu {
@@ -575,21 +662,21 @@ private final class InactiveKeys: KeyRegistry {
     }
     let app = menu("DeskPilot")
     app.addItem(
-      withTitle: "隐藏 DeskPilot", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+      withTitle: L("隐藏 DeskPilot"), action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
     app.addItem(
-      withTitle: "退出 DeskPilot", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-    let edit = menu("编辑")
+      withTitle: L("退出 DeskPilot"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+    let edit = menu(L("编辑"))
     for (name, action, key) in [
-      ("撤销", "undo:", "z"), ("重做", "redo:", "Z"), ("剪切", "cut:", "x"),
-      ("拷贝", "copy:", "c"), ("粘贴", "paste:", "v"), ("全选", "selectAll:", "a"),
+      (L("撤销"), "undo:", "z"), (L("重做"), "redo:", "Z"), (L("剪切"), "cut:", "x"),
+      (L("拷贝"), "copy:", "c"), (L("粘贴"), "paste:", "v"), (L("全选"), "selectAll:", "a"),
     ] {
       edit.addItem(withTitle: name, action: NSSelectorFromString(action), keyEquivalent: key)
     }
-    let windows = menu("窗口")
+    let windows = menu(L("窗口"))
     windows.addItem(
-      withTitle: "最小化", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+      withTitle: L("最小化"), action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
     windows.addItem(
-      withTitle: "关闭", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+      withTitle: L("关闭"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
     NSApp.mainMenu = bar
   }
   func show(_ page: Page) {

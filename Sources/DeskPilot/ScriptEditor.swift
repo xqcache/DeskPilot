@@ -94,7 +94,7 @@ struct ScriptEditor: NSViewRepresentable {
     view.isAutomaticDataDetectionEnabled = false
     view.isGrammarCheckingEnabled = false
     view.textColor = .textColor
-    view.setAccessibilityLabel(syntax == .appleScript ? "AppleScript 编辑器" : "Shell 命令编辑器")
+    view.setAccessibilityLabel(syntax == .appleScript ? L("AppleScript 编辑器") : L("Shell 命令编辑器"))
     view.delegate = context.coordinator
     return scroller
   }

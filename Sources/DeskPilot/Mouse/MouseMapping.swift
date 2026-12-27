@@ -82,12 +82,12 @@ extension MouseSettings {
       HStack {
         scopes
         Spacer()
-        Toggle("映射", isOn: binding(\.mapping)).toggleStyle(.checkbox)
+        Toggle(L("映射"), isOn: binding(\.mapping)).toggleStyle(.checkbox)
         if isMaster {
-          Picker("布局", selection: $layout) {
-            Text("俯视").tag(0)
-            Text("侧视").tag(1)
-            Text("列表").tag(2)
+          Picker(L("布局"), selection: $layout) {
+            Text(L("俯视")).tag(0)
+            Text(L("侧视")).tag(1)
+            Text(L("列表")).tag(2)
           }.labelsHidden().pickerStyle(.segmented).frame(width: 182)
         }
       }
@@ -100,24 +100,24 @@ extension MouseSettings {
             MouseDiagram(master: true, side: layout == 1, selected: selected, keys: controls) {
               selected = $0
             }.frame(height: 303)
-            Text("点击标记选择按键").foregroundStyle(Color.quiet)
+            Text(L("点击标记选择按键")).foregroundStyle(Color.quiet)
           }.padding(18).frame(maxWidth: .infinity, minHeight: 444).background(
             Color.soft, in: RoundedRectangle(cornerRadius: 16))
         }
         VStack(spacing: 14) {
           mappingDetail
           Box {
-            Setting("按键测试") {
-              Toggle("按键测试", isOn: $devices.testing).disabled(
+            Setting(L("按键测试")) {
+              Toggle(L("按键测试"), isOn: $devices.testing).disabled(
                 !model.prefs.mouse || !model.wheel.active)
             }
-            Text("测试时只显示按键反馈，不执行映射或计入统计。").font(.caption).foregroundStyle(Color.quiet)
+            Text(L("测试时只显示按键反馈，不执行映射或计入统计。")).font(.caption).foregroundStyle(Color.quiet)
             HStack {
               if devices.testing, let k = devices.last {
-                Text("刚刚按下 · " + MouseKey.name(k)).foregroundStyle(Color.textInk)
+                Text(L("刚刚按下 · ") + MouseKey.name(k)).foregroundStyle(Color.textInk)
               }
               Spacer()
-              Button("学习与检测 ›") {
+              Button(L("学习与检测 ›")) {
                 tab = 0
                 DispatchQueue.main.async { startTest() }
               }.foregroundStyle(Color.textInk)
@@ -125,9 +125,9 @@ extension MouseSettings {
           }
         }.frame(width: 360)
       }
-      if !current.mapping! { Text("本配置的映射已关闭，开启右上方「映射」后生效。").foregroundStyle(.orange) }
+      if !current.mapping! { Text(L("本配置的映射已关闭，开启右上方「映射」后生效。")).foregroundStyle(.orange) }
       if selected >= 1000 && selected < 1010 && !config.vendor.contains(scope.model) {
-        Text("罗技专用按键需要先在「设备管理 → 硬件设置」中允许临时接管。").foregroundStyle(.orange)
+        Text(L("罗技专用按键需要先在「设备管理 → 硬件设置」中允许临时接管。")).foregroundStyle(.orange)
       }
     }
   }
@@ -167,7 +167,7 @@ extension MouseSettings {
           size: 37)
         Text(MouseKey.name(selected)).font(.sectionTitle)
         Spacer()
-        Button("恢复继承") {
+        Button(L("恢复继承")) {
           edit { p in
             let prefix = "\(selected):"
             p.actions = p.actions.filter { !$0.key.hasPrefix(prefix) }
@@ -177,7 +177,7 @@ extension MouseSettings {
       }.frame(height: 72)
       if locked {
         Hairline()
-        Text("主键保护已开启。可在高级设置中解锁。").foregroundStyle(Color.quiet).padding(.vertical, 20)
+        Text(L("主键保护已开启。可在高级设置中解锁。")).foregroundStyle(Color.quiet).padding(.vertical, 20)
       } else {
         ForEach(0..<(selected >= 1010 ? 1 : 3), id: \.self) { i in
           Hairline()
@@ -185,7 +185,7 @@ extension MouseSettings {
             editor = MouseEdit(scope: scope, key: selected, index: i)
           } label: {
             HStack {
-              Text(selected >= 1010 ? "滚动动作" : ["单击", "双击", "长按"][i])
+              Text(selected >= 1010 ? L("滚动动作") : [L("单击"), L("双击"), L("长按")][i])
               Spacer()
               Text([plan.single, plan.double, plan.hold][i].title).lineLimit(1).foregroundStyle(
                 Color.quiet)
@@ -195,9 +195,9 @@ extension MouseSettings {
         }
         if selected < 1010 {
           Hairline()
-          Setting("持续连发", 60) {
+          Setting(L("持续连发"), 60) {
             Toggle(
-              "持续连发",
+              L("持续连发"),
               isOn: Binding(
                 get: { plan.repeating },
                 set: { v in edit { $0.repeats[MouseKey.slot(selected)] = v } })
@@ -213,46 +213,46 @@ extension MouseSettings {
       HStack {
         scopes
         Spacer()
-        Text("启用手势")
-        Toggle("启用手势", isOn: binding(\.gestures))
+        Text(L("启用手势"))
+        Toggle(L("启用手势"), isOn: binding(\.gestures))
       }
       HStack(spacing: 16) {
         VStack(spacing: 18) {
-          Text("按住触发键并移动鼠标").font(.headline)
+          Text(L("按住触发键并移动鼠标")).font(.headline)
           DirectionPad(profile: current, selected: direction) { direction = $0 }
-          Text("松开执行  ·  按 Esc 取消").foregroundStyle(Color.quiet)
-          Button("试用手势", systemImage: "hand.draw") { trial = true }.buttonStyle(Pill())
+          Text(L("松开执行  ·  按 Esc 取消")).foregroundStyle(Color.quiet)
+          Button(L("试用手势"), systemImage: "hand.draw") { trial = true }.buttonStyle(Pill())
         }.frame(maxWidth: .infinity, maxHeight: .infinity).background(
           Color.soft, in: RoundedRectangle(cornerRadius: 17))
         Box {
-          Setting("触发按键", 64) {
+          Setting(L("触发按键"), 64) {
             Choice(
-              "触发按键", binding(\.gestureButton),
+              L("触发按键"), binding(\.gestureButton),
               Array(Set(controls.filter { $0 >= 2 && $0 < 1010 } + [current.gestureButton!]))
                 .sorted()
             ) { MouseKey.name($0) }
           }
           Hairline()
           Meter(
-            name: "触发距离", value: binding(\.threshold), range: 8...160,
+            name: L("触发距离"), value: binding(\.threshold), range: 8...160,
             display: "\(Int(current.threshold!)) pt", labelWidth: 66)
           Hairline()
-          Setting("方向", 64) {
+          Setting(L("方向"), 64) {
             Label(MouseKey.directions[direction], systemImage: MouseKey.arrows[direction])
           }
           Hairline()
-          Setting("执行动作", 64) {
-            Button((current.actions["g\(direction)"]?.title ?? "未设置") + " ›") {
+          Setting(L("执行动作"), 64) {
+            Button((current.actions["g\(direction)"]?.title ?? L("未设置")) + " ›") {
               editor = MouseEdit(scope: scope, key: MouseKey.thumb, index: 0, direction: direction)
             }.foregroundStyle(Color.textInk)
           }
           Hairline()
-          Setting("显示手势浮窗", 64) { Toggle("手势浮窗", isOn: binding(\.hud)) }
+          Setting(L("显示手势浮窗"), 64) { Toggle(L("手势浮窗"), isOn: binding(\.hud)) }
           Hairline()
-          Setting("移动时固定指针", 64) { Toggle("固定指针", isOn: binding(\.freeze)) }
+          Setting(L("移动时固定指针"), 64) { Toggle(L("固定指针"), isOn: binding(\.freeze)) }
           Hairline()
           Setting("", 58) {
-            Button("恢复默认") {
+            Button(L("恢复默认")) {
               edit { p in
                 p.actions = p.actions.filter { !$0.key.hasPrefix("g") }
                 p.gestures = nil
@@ -266,7 +266,7 @@ extension MouseSettings {
         }.frame(width: 357)
       }.fixedSize(horizontal: false, vertical: true)
       if current.gestureButton! >= 1000 && !config.vendor.contains(scope.model) {
-        Text("使用罗技独立手势键需开启硬件接管，也可以选中键或侧键。").font(.callout).foregroundStyle(Color.quiet)
+        Text(L("使用罗技独立手势键需开启硬件接管，也可以选中键或侧键。")).font(.callout).foregroundStyle(Color.quiet)
       }
     }
   }
@@ -277,7 +277,7 @@ struct GestureTrial: View {
   @Environment(\.dismiss) var dismiss
   var body: some View {
     VStack {
-      Text("拖动试用，不执行动作").font(.headline)
+      Text(L("拖动试用，不执行动作")).font(.headline)
       DirectionPad(profile: profile, selected: selected) { selected = $0 }.contentShape(Rectangle())
         .gesture(
           DragGesture().onChanged { v in
@@ -285,7 +285,7 @@ struct GestureTrial: View {
               CGPoint(x: v.translation.width, y: v.translation.height),
               threshold: profile.threshold!)
           })
-      Button("关闭") { dismiss() }.keyboardShortcut(.cancelAction)
+      Button(L("关闭")) { dismiss() }.keyboardShortcut(.cancelAction)
     }.padding(24)
   }
 }

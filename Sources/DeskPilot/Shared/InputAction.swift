@@ -35,9 +35,9 @@ enum InputAction: Codable, Equatable {
   case rule(Rule)
   var title: String {
     switch self {
-    case .none: return "未设置"
+    case .none: return L("未设置")
     case .key(let k): return k.label
-    case .system(let s): return s.rawValue
+    case .system(let s): return s.rawValue.uiText
     case .rule(let r): return r.name
     }
   }

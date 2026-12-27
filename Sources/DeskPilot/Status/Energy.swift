@@ -52,7 +52,7 @@ struct EnergyDay: Equatable {
   }
   var usage: String {
     if kWh > 0 && kWh < 0.001 { return String(format: "%.2f Wh", kWh * 1000) }
-    return String(format: "%.3f 度", kWh)
+    return String(format: L("%.3f 度"), kWh)
   }
 }
 

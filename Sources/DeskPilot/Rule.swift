@@ -14,9 +14,9 @@ enum Kind: String, Codable, CaseIterable {
   case app, shell, appleScript, builtin
   var title: String {
     switch self {
-    case .builtin: return "内部动作"
-    case .app: return "打开应用"
-    case .shell: return "Shell 命令"
+    case .builtin: return L("内部动作")
+    case .app: return L("打开应用")
+    case .shell: return L("Shell 命令")
     case .appleScript: return "AppleScript"
     }
   }
@@ -33,9 +33,9 @@ enum Behavior: String, Codable, CaseIterable {
   case activate, newWindow, toggle
   var title: String {
     switch self {
-    case .activate: return "启动或激活"
-    case .newWindow: return "每次新建窗口"
-    case .toggle: return "显示或隐藏"
+    case .activate: return L("启动或激活")
+    case .newWindow: return L("每次新建窗口")
+    case .toggle: return L("显示或隐藏")
     }
   }
 }
@@ -65,7 +65,7 @@ struct Combo: Codable, Hashable {
       modifiers & $0.0 != 0 ? $0.1 : ""
     }.joined()
     let special: [UInt32: String] = [
-      63: "fn", 54: "右 ⌘", 55: "左 ⌘", 58: "左 ⌥", 61: "右 ⌥", 36: "↩", 48: "⇥", 49: "空格", 51: "⌫",
+      63: "fn", 54: L("右 ⌘"), 55: L("左 ⌘"), 58: L("左 ⌥"), 61: L("右 ⌥"), 36: "↩", 48: "⇥", 49: L("空格"), 51: "⌫",
       53: "⎋", 76: "⌤", 115: "Home", 116: "PgUp", 117: "⌦",
       119: "End", 121: "PgDn", 123: "←", 124: "→", 125: "↓", 126: "↑",
     ]
@@ -99,15 +99,19 @@ struct Rule: Identifiable, Equatable, Codable {
   var terminal = false
   var customWindow = ""
   var builtin: Builtin?
+  var displayName: String {
+    if (isTerminal && name == "打开终端") || (isFinder && name == "打开访达") { return name.uiText }
+    return name
+  }
   var isTerminal: Bool { appID == "com.apple.Terminal" }
   var isFinder: Bool { appID == "com.apple.finder" }
   var needsCustom: Bool { kind == .app && behavior == .newWindow && !isTerminal && !isFinder }
   var summary: String {
     switch kind {
-    case .builtin: return (builtin ?? .pin).rawValue
+    case .builtin: return (builtin ?? .pin).rawValue.uiText
     case .app: return behavior.title
-    case .shell: return terminal ? "终端窗口" : "后台执行"
-    case .appleScript: return fromFile ? "脚本文件" : "AppleScript"
+    case .shell: return terminal ? L("终端窗口") : L("后台执行")
+    case .appleScript: return fromFile ? L("脚本文件") : "AppleScript"
     }
   }
   var appURL: URL? {
@@ -122,25 +126,25 @@ struct Rule: Identifiable, Equatable, Codable {
     switch kind {
     case .builtin: return nil
     case .app:
-      guard !appID.isEmpty else { return "请选择应用程序。" }
-      if needsCustom && customWindow.trimmed.isEmpty { return "请填写该应用的新建窗口脚本。" }
+      guard !appID.isEmpty else { return L("请选择应用程序。") }
+      if needsCustom && customWindow.trimmed.isEmpty { return L("请填写该应用的新建窗口脚本。") }
     case .shell, .appleScript:
       if fromFile {
         var directory: ObjCBool = false
         guard file.expanded.hasPrefix("/"),
           FileManager.default.fileExists(atPath: file.expanded, isDirectory: &directory),
           !directory.boolValue, FileManager.default.isReadableFile(atPath: file.expanded)
-        else { return "请选择可读取的脚本文件，或填写绝对路径。" }
+        else { return L("请选择可读取的脚本文件，或填写绝对路径。") }
       }
-      if !fromFile && script.trimmed.isEmpty { return "请填写命令或脚本。" }
+      if !fromFile && script.trimmed.isEmpty { return L("请填写命令或脚本。") }
       if kind == .shell {
         var isDir: ObjCBool = false
-        if !["/bin/zsh", "/bin/bash", "/bin/sh"].contains(shell) { return "请选择 Shell。" }
+        if !["/bin/zsh", "/bin/bash", "/bin/sh"].contains(shell) { return L("请选择 Shell。") }
         if !directory.expanded.hasPrefix("/")
           || !FileManager.default.fileExists(atPath: directory.expanded, isDirectory: &isDir)
           || !isDir.boolValue
         {
-          return "工作目录不存在。"
+          return L("工作目录不存在。")
         }
       }
     }

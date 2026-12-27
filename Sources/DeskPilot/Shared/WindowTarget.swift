@@ -50,11 +50,11 @@ struct WindowTarget {
   // Resolve the exact AX control before handing off the window. Never send a
   // keystroke to the frontmost app, which may have changed in the meantime.
   func sourceWindow(matching known: AXUIElement? = nil) throws -> AXUIElement {
-    guard AXIsProcessTrusted() else { throw Issue("请先在系统设置中允许 DeskPilot 使用辅助功能。") }
+    guard AXIsProcessTrusted() else { throw Issue(L("请先在系统设置中允许 DeskPilot 使用辅助功能。")) }
     guard let rect = current, let window = Self.find(pid, at: rect),
       known.map({ CFEqual($0, window) }) ?? true,
       let rows = CGWindowListCopyWindowInfo(.optionAll, kCGNullWindowID) as? [[String: Any]]
-    else { throw Issue("无法唯一定位原窗口，请检查是否有同一应用的窗口完全重叠。") }
+    else { throw Issue(L("无法唯一定位原窗口，请检查是否有同一应用的窗口完全重叠。")) }
     let matches = rows.filter { row in
       guard row[kCGWindowOwnerPID as String] as? pid_t == pid,
         row[kCGWindowLayer as String] as? Int == 0,
@@ -64,7 +64,7 @@ struct WindowTarget {
       return Self.near(other, rect)
     }
     guard matches.count == 1, matches.first?[kCGWindowNumber as String] as? CGWindowID == id
-    else { throw Issue("无法确认目标窗口，请先将重叠的窗口分开。") }
+    else { throw Issue(L("无法确认目标窗口，请先将重叠的窗口分开。")) }
     return window
   }
 

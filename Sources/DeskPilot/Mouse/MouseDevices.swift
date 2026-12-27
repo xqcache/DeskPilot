@@ -48,7 +48,7 @@ struct MouseDevice: Identifiable, Equatable {
     func prop(_ key: String) -> Any? { IOHIDDeviceGetProperty(d, key as CFString) }
     let vendor = prop(kIOHIDVendorIDKey) as? Int ?? 0
     let product = prop(kIOHIDProductIDKey) as? Int ?? 0
-    let name = prop(kIOHIDProductKey) as? String ?? "通用鼠标"
+    let name = prop(kIOHIDProductKey) as? String ?? L("通用鼠标")
     let page = prop(kIOHIDPrimaryUsagePageKey) as? Int
     let usage = prop(kIOHIDPrimaryUsageKey) as? Int
     let boltControl = vendor == 1133 && product == 0xc548 && page == 0xff00
@@ -137,7 +137,7 @@ final class MouseDevices: ObservableObject {
   func resolvePointer() {
     guard let point = lastPoint else { return }
     let target = MouseTarget.at(point)
-    if target.pid != getpid(), !target.app.isEmpty, target.app != latestApp {
+    if !target.app.isEmpty, target.app != latestApp {
       latestApp = target.app
     }
   }
@@ -281,7 +281,7 @@ final class MouseDevices: ObservableObject {
       }, ctx)
     let opened = IOHIDManagerOpen(m, 0)
     IOHIDManagerScheduleWithRunLoop(m, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)
-    if opened != 0 { status = "未能读取部分设备，请检查输入监控权限。" }
+    if opened != 0 { status = L("未能读取部分设备，请检查输入监控权限。") }
   }
   func stop() {
     for link in links.values { link.close() }

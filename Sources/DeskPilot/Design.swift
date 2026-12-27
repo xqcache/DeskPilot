@@ -270,7 +270,7 @@ struct SettingsTabs: View {
         Button {
           tab = i
         } label: {
-          Text(labels[i]).font(.system(size: 14, weight: tab == i ? .semibold : .medium))
+          Text(labels[i]).lineLimit(1).minimumScaleFactor(0.84).font(.system(size: 14, weight: tab == i ? .semibold : .medium))
             .foregroundStyle(tab == i ? Color.textInk : Color.quiet).padding(.horizontal, 4).frame(
               height: 45
             )

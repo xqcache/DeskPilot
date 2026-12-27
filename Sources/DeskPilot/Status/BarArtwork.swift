@@ -74,12 +74,12 @@ enum BarArtwork {
     switch key {
     case .cpu, .cpuTemp: title = "CPU"
     case .gpu, .gpuTemp: title = "GPU"
-    case .memory: title = "内存"
-    case .disk: title = "磁盘剩余"
-    case .upload: title = "上传"
-    case .download: title = "下载"
-    case .power: title = "功率"
-    case .cost: title = "电费"
+    case .memory: title = L("内存")
+    case .disk: title = L("磁盘剩余")
+    case .upload: title = L("上传")
+    case .download: title = L("下载")
+    case .power: title = L("功率")
+    case .cost: title = L("电费")
     }
     let value =
       key == .memory && preferences.gigabytes

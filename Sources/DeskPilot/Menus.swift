@@ -10,7 +10,7 @@ struct MenuEntry: Identifiable, Codable, Equatable {
   var scenes = Set(SceneKind.allCases)
   var group = false
   var ext: String?
-  var base = "新建文档"
+  var base = L("新建文档")
   var directories = false
   var follow = true
   var rule = Rule()
@@ -31,8 +31,18 @@ struct MenuEntry: Identifiable, Codable, Equatable {
     if action == .copyPath { return .copyPath }
     return FileMenuIcon.formats.first { $0.rawValue == ext }
   }
-  static func title(_ type: String) -> String {
-    "创建 " + (type == "md" ? "Markdown" : type.uppercased())
+  static func title(_ type: String, localized: Bool = false) -> String {
+    (localized ? L("创建 ") : "创建 ") + (type == "md" ? "Markdown" : type.uppercased())
+  }
+  var displayName: String {
+    if let ext, name == Self.title(ext) { return Self.title(ext, localized: true) }
+    if (action == .copyPath && name == Self.copyPath.name)
+      || (group && fileGroup == true && name == "创建文件")
+      || (rule.isTerminal && name == "在终端中打开")
+      || (rule.appID == "com.microsoft.VSCode" && name == "在 VS Code 中打开") {
+      return name.uiText
+    }
+    return name
   }
   var canFollowApp: Bool { !group && ext == nil && action == nil && rule.kind == .app }
   var hasBuiltInIcon: Bool { (group && fileGroup == true) || defaultFileIcon != nil }
@@ -77,9 +87,9 @@ struct MenuEntry: Identifiable, Codable, Equatable {
     return cache
   }()
   var detail: String {
-    if action == .copyPath { return "将所选项目的完整路径复制到剪贴板" }
-    if let ext { return "创建文件 · ." + ext }
-    return rule.kind.title + " · " + (directories ? "所在目录" : "所选项目")
+    if action == .copyPath { return L("将所选项目的完整路径复制到剪贴板") }
+    if let ext { return L("创建文件 · .") + ext }
+    return rule.kind.title + " · " + (directories ? L("所在目录") : L("所选项目"))
   }
   static let defaults: [Self] = {
     let g = Self(name: "创建文件", group: true, fileGroup: true)
@@ -90,28 +100,28 @@ struct MenuEntry: Identifiable, Codable, Equatable {
   }()
   func validate(_ list: [Self]) throws {
     switch customIcon {
-    case .symbol(let name, _) where name.isEmpty || name.count > 128: throw Issue("系统图标名称无效。")
+    case .symbol(let name, _) where name.isEmpty || name.count > 128: throw Issue(L("系统图标名称无效。"))
     case .picture(let data) where MenuIcon.pictureImage(data, size: 16) == nil:
-      throw Issue("图标图片无效，请重新选择。")
+      throw Issue(L("图标图片无效，请重新选择。"))
     default: break
     }
-    guard rule.kind != .builtin else { throw Issue("访达菜单不支持内部动作。") }
-    guard !name.trimmed.isEmpty, !scenes.isEmpty else { throw Issue("请填写名称并选择显示位置。") }
+    guard rule.kind != .builtin else { throw Issue(L("访达菜单不支持内部动作。")) }
+    guard !name.trimmed.isEmpty, !scenes.isEmpty else { throw Issue(L("请填写名称并选择显示位置。")) }
     if let parent, group || !list.contains(where: { $0.id == parent && $0.group }) {
-      throw Issue("所属分组无效。")
+      throw Issue(L("所属分组无效。"))
     }
     if action == .copyPath {
-      guard !group, ext == nil, !directories else { throw Issue("复制路径只能用于所选项目。") }
+      guard !group, ext == nil, !directories else { throw Issue(L("复制路径只能用于所选项目。")) }
       return
     }
     if group {
       if list.contains(where: { $0.group && $0.name.trimmed == name.trimmed && $0.id != id }) {
-        throw Issue("分组名称重复。")
+        throw Issue(L("分组名称重复。"))
       }
     } else if let ext {
       guard Self.formats.contains(ext), !base.trimmed.isEmpty,
         base.rangeOfCharacter(from: CharacterSet(charactersIn: "/:\0")) == nil
-      else { throw Issue("请检查文件类型和文件名。") }
+      else { throw Issue(L("请检查文件类型和文件名。")) }
     } else if let issue = rule.problem {
       throw Issue(issue)
     }
@@ -121,20 +131,20 @@ struct MenuEntry: Identifiable, Codable, Equatable {
   }
 
   static func copyPaths(_ targets: [URL], to pasteboard: NSPasteboard) throws {
-    guard !targets.isEmpty, targets.allSatisfy(\.isFileURL) else { throw Issue("没有可复制的路径。") }
+    guard !targets.isEmpty, targets.allSatisfy(\.isFileURL) else { throw Issue(L("没有可复制的路径。")) }
     let text = pathText(targets.map(\.path))
     pasteboard.clearContents()
-    guard pasteboard.setString(text, forType: .string) else { throw Issue("无法写入剪贴板。") }
+    guard pasteboard.setString(text, forType: .string) else { throw Issue(L("无法写入剪贴板。")) }
   }
 
   static func targets(_ paths: [String], dirs: Bool) throws -> [URL] {
     var seen = Set<String>()
-    guard !paths.isEmpty else { throw Issue("没有选择路径。") }
+    guard !paths.isEmpty else { throw Issue(L("没有选择路径。")) }
     return try paths.compactMap { path in
       var dir: ObjCBool = false
       guard path.hasPrefix("/"), !path.contains("\0"),
         FileManager.default.fileExists(atPath: path, isDirectory: &dir)
-      else { throw Issue("路径不可用。") }
+      else { throw Issue(L("路径不可用。")) }
       let raw = URL(fileURLWithPath: path, isDirectory: dir.boolValue)
       let t = dirs && !dir.boolValue ? raw.deletingLastPathComponent() : raw
       return seen.insert(t.path).inserted ? t : nil
@@ -142,30 +152,30 @@ struct MenuEntry: Identifiable, Codable, Equatable {
   }
   func describe(_ scene: SceneKind) -> String {
     let root = action == .copyPath ? "/Users/demo/Documents/DeskPilot" : "~/Documents/DeskPilot"
-    let file = root + (action == .copyPath ? "/使用 说明.md" : "/说明.md")
+    let file = root + (action == .copyPath ? L("/使用 说明.md") : L("/说明.md"))
     let paths: [String]
     switch scene {
     case .background: paths = [root]
-    case .folder: paths = [root + "/子目录"]
+    case .folder: paths = [root + L("/子目录")]
     case .file: paths = [(directories || ext != nil) ? root : file]
     case .multiple:
       paths =
         (directories || ext != nil)
-        ? [root, root + "/子目录"] : [file, root + "/封面.png", root + "/子目录"]
+        ? [root, root + L("/子目录")] : [file, root + L("/封面.png"), root + L("/子目录")]
     }
     if action == .copyPath { return Self.pathText(paths) }
     if let ext { return paths.map { $0 + "/" + base.trimmed + "." + ext }.joined(separator: "\n") }
     return paths.enumerated().map { index, path in
       let prefix =
         rule.kind == .shell
-        ? "$\(index+1)" : rule.kind == .appleScript ? "item \(index+1) of argv" : "项目 \(index+1)"
+        ? "$\(index+1)" : rule.kind == .appleScript ? "item \(index+1) of argv" : L("项目 \(index+1)")
       return prefix + "    " + path
     }.joined(separator: "\n")
   }
   func create(in dir: URL) throws -> URL {
     guard let ext, Self.formats.contains(ext), !base.trimmed.isEmpty,
       base.rangeOfCharacter(from: CharacterSet(charactersIn: "/:\0")) == nil
-    else { throw Issue("文件名或格式无效。") }
+    else { throw Issue(L("文件名或格式无效。")) }
 
     let data = ext == "docx" ? blankWord : Data()
     for n in 1...10000 {
@@ -175,7 +185,7 @@ struct MenuEntry: Identifiable, Codable, Equatable {
         return url
       } catch let e as CocoaError where e.code == .fileWriteFileExists { continue }
     }
-    throw Issue("同名文件过多。")
+    throw Issue(L("同名文件过多。"))
   }
 }
 struct MenuTree: Codable, Equatable {
@@ -242,7 +252,7 @@ struct MenuTree: Codable, Equatable {
     let tree = try JSONDecoder().decode(Self.self, from: Data(contentsOf: url))
     guard Set(tree.entries.map(\.id)).count == tree.entries.count,
       !tree.entries.contains(where: { $0.group && $0.parent != nil })
-    else { throw Issue("菜单数据损坏。") }
+    else { throw Issue(L("菜单数据损坏。")) }
     return tree
   }
   func save() throws {

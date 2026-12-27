@@ -18,6 +18,14 @@ final class QuickWindowSmokeTests: XCTestCase {
       try await Task.sleep(for: .milliseconds(50))
     }
     XCTAssertNotNil(feed.dashboardHistory.readings[.disk])
+    // Some Macs and virtual machines do not expose both sensor groups.
+    if let sensors = SMCReader() {
+      for key in [Metric.cpuTemp, .gpuTemp] where !sensors.temperatures(gpu: key == .gpuTemp).isEmpty {
+        let reading = try XCTUnwrap(feed.dashboardHistory.readings[key])
+        let hottest = try XCTUnwrap(reading.hottest)
+        XCTAssertGreaterThanOrEqual(hottest, reading.value)
+      }
+    }
     XCTAssertTrue(feed.history.readings.isEmpty)
     feed.setDashboardVisible(false)
     XCTAssertTrue(feed.dashboardHistory.readings.isEmpty)
@@ -97,15 +105,17 @@ final class QuickWindowSmokeTests: XCTestCase {
   }
 
   @MainActor
-  func testNetworkPickerInDashboardLayer() throws {
+  func testMetricPickersInDashboardLayer() throws {
     guard ProcessInfo.processInfo.environment["DESKPILOT_WINDOW_TEST"] == "1" else {
       throw XCTSkip("Requires an interactive Mac with Metal")
     }
     _ = NSApplication.shared
     try verifyLamp()
     for scheme in [ColorScheme.light, .dark] {
-      for direction in [Metric.download, .upload] {
-        let content = NetworkDirectionPicker(active: direction) { _ in }
+      for active in [Metric.download, .upload, .cpu, .cpuTemp, .gpu, .gpuTemp] {
+        let options: [Metric] = active.network ? [.download, .upload]
+          : active == .cpu || active == .cpuTemp ? [.cpu, .cpuTemp] : [.gpu, .gpuTemp]
+        let content = DashboardMetricPicker(options: options, active: active) { _ in }
           .frame(width: 160, height: 60)
           .background(scheme == .light ? Color.white : Color.black)
           .modifier(DashboardLamp(progress: 1, origin: CGPoint(x: 160, y: 30), detail: true))
@@ -125,7 +135,7 @@ final class QuickWindowSmokeTests: XCTestCase {
           }
         }
         XCTAssertEqual(yellow, 0)
-        XCTAssertTrue(ink.allSatisfy { $0 > 10 }, "Both directions must have visible labels: \(ink)")
+        XCTAssertTrue(ink.allSatisfy { $0 > 10 }, "Both options must have visible labels for \(active): \(ink)")
       }
     }
   }

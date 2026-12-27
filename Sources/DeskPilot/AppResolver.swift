@@ -148,16 +148,12 @@ enum AppResolver {
 
   /*
    * 总入口：给一个屏幕坐标点，返回该点处窗口所属应用的 Bundle ID。
-   * 取不到（桌面、菜单栏、我们自己的窗口、无 Bundle ID 的进程）→ nil。
+   * 取不到（桌面、菜单栏、无 Bundle ID 的进程）→ nil。
    */
   static func bundleIdentifier(at point: CGPoint) -> String? {
     let list = listWithCache()
 
     guard let pid = pickWindowPID(list, at: point) else {
-      return nil
-    }
-    /* 指针落在我们自己的窗口上 → 不套用规则，回退全局。 */
-    guard pid != getpid() else {
       return nil
     }
     return bundleIdentifier(of: pid)

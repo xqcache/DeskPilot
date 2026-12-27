@@ -18,10 +18,10 @@ enum MouseAction: Codable, Equatable {
   case run(InputAction)
   var title: String {
     switch self {
-    case .native: return "系统默认"
-    case .disabled: return "已禁用"
-    case .back: return "智能后退"
-    case .forward: return "智能前进"
+    case .native: return L("系统默认")
+    case .disabled: return L("已禁用")
+    case .back: return L("智能后退")
+    case .forward: return L("智能前进")
     case .run(let action): return action.title
     }
   }
@@ -55,15 +55,15 @@ struct MousePlan {
 enum MouseKey {
   // CG button numbers are zero-based. Keep vendor buttons outside the CG range.
   static let thumb = 1000, mode = 1001, up = 1010, down = 1011, left = 1012, right = 1013
-  static let names = [
-    0: "左键", 1: "右键", 2: "中键", 3: "后退键", 4: "前进键", thumb: "手势键", mode: "模式切换键", up: "滚轮向上",
-    down: "滚轮向下", left: "横向滚轮向左", right: "横向滚轮向右",
-  ]
-  static func name(_ key: Int) -> String { names[key] ?? "按键 \(key)" }
+  static var names: [Int: String] { [
+    0: L("左键"), 1: L("右键"), 2: L("中键"), 3: L("后退键"), 4: L("前进键"), thumb: L("手势键"), mode: L("模式切换键"), up: L("滚轮向上"),
+    down: L("滚轮向下"), left: L("横向滚轮向左"), right: L("横向滚轮向右"),
+  ] }
+  static func name(_ key: Int) -> String { names[key] ?? L("按键 \(key)") }
   static func slot(_ button: Int, _ press: Int = 0, _ mods: UInt32 = 0) -> String {
     "\(button):\(press):\(mods)"
   }
-  static let directions = ["向上", "右上", "向右", "右下", "向下", "左下", "向左", "左上"]
+  static var directions: [String] { [L("向上"), L("右上"), L("向右"), L("右下"), L("向下"), L("左下"), L("向左"), L("左上")] }
   static let arrows = [
     "arrow.up", "arrow.up.right", "arrow.right", "arrow.down.right", "arrow.down",
     "arrow.down.left", "arrow.left", "arrow.up.left",

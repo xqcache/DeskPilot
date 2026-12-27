@@ -90,7 +90,7 @@ final class Monitors: ObservableObject {
         guard let self, token == self.generation else { return }
         self.probing = false
         if self.list.allSatisfy({ $0.maxBright == 0 }) {
-          self.message = "未检测到可用的 DDC 亮度控制，可使用软件调光。"
+          self.message = L("未检测到可用的 DDC 亮度控制，可使用软件调光。")
         }
       }
     }
@@ -137,7 +137,7 @@ final class Monitors: ObservableObject {
     let task = DispatchWorkItem { [weak self] in
       let raw = UInt16((max(0, min(value, 100)) * Double(limit) / 100).rounded())
       if !Arm64DDC.write(service: service, command: cmd, value: raw) {
-        DispatchQueue.main.async { [weak self] in self?.message = "写入失败，请检查显示器 DDC/CI 设置并重新检测。" }
+        DispatchQueue.main.async { [weak self] in self?.message = L("写入失败，请检查显示器 DDC/CI 设置并重新检测。") }
       }
     }
     pending[key] = task

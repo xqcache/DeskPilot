@@ -16,11 +16,11 @@ struct BatteryDetail: View {
       if let detail = report?.detail, !detail.isEmpty {
         Text(detail).foregroundStyle(.secondary)
       } else if report?.level == nil {
-        Text(monitor.message.isEmpty ? "设备未连接或暂未上报电量" : monitor.message)
+        Text(monitor.message.isEmpty ? L("设备未连接或暂未上报电量") : monitor.message)
           .foregroundStyle(.secondary)
       }
       Divider()
-      Button("菜单栏增强设置", systemImage: "gearshape", action: open)
+      Button(L("菜单栏增强设置"), systemImage: "gearshape", action: open)
         .buttonStyle(.plain).focusable(false)
     }.padding(18).frame(width: 270)
   }
@@ -35,16 +35,16 @@ struct BatterySettings: View {
   private var chooser: some View {
     VStack(alignment: .leading, spacing: 12) {
       HStack {
-        Text("选择蓝牙设备").font(.headline)
+        Text(L("选择蓝牙设备")).font(.headline)
         Spacer()
         if monitor.loading { ProgressView().controlSize(.small) }
-        Button("刷新", systemImage: "arrow.clockwise") { monitor.refresh() }
+        Button(L("刷新"), systemImage: "arrow.clockwise") { monitor.refresh() }
           .buttonStyle(.borderless).disabled(monitor.loading)
       }
-      Text(monitor.message.isEmpty ? "仅可添加已连接并上报电量的设备。" : monitor.message)
+      Text(monitor.message.isEmpty ? L("仅可添加已连接并上报电量的设备。") : monitor.message)
         .foregroundStyle(.secondary).font(.callout)
       if monitor.reports.isEmpty {
-        Text(monitor.loading ? "正在读取电量…" : "暂未发现设备，请检查连接并刷新。")
+        Text(monitor.loading ? L("正在读取电量…") : L("暂未发现设备，请检查连接并刷新。"))
           .foregroundStyle(.secondary).frame(height: 40)
       } else {
         ScrollView {
@@ -63,7 +63,7 @@ struct BatterySettings: View {
                       .secondary)
                   }
                   Spacer()
-                  Text(added ? "已添加" : item.level == nil ? "未读到电量" : item.label)
+                  Text(added ? L("已添加") : item.level == nil ? L("未读到电量") : item.label)
                     .foregroundStyle(.secondary)
                   if !added && item.level != nil {
                     Image(systemName: "plus.circle.fill").foregroundStyle(.blue)
@@ -81,14 +81,14 @@ struct BatterySettings: View {
 
   var body: some View {
     HStack {
-      Text("蓝牙设备电量").font(.sectionTitle)
+      Text(L("蓝牙设备电量")).font(.sectionTitle)
       Spacer()
-      Button("添加设备", systemImage: "plus") { adding = true }
+      Button(L("添加设备"), systemImage: "plus") { adding = true }
         .buttonStyle(InlineAction()).popover(isPresented: $adding) { chooser }
     }.frame(height: 44)
     Box(inset: 17) {
       if devices.isEmpty {
-        Label("添加的设备默认只在快捷面板显示，可单独勾选「菜单栏」。", systemImage: "battery.75")
+        Label(L("添加的设备默认只在快捷面板显示，可单独勾选「菜单栏」。"), systemImage: "battery.75")
           .foregroundStyle(Color.quiet).frame(
             maxWidth: .infinity, minHeight: 43, alignment: .leading)
       }
@@ -106,20 +106,20 @@ struct BatterySettings: View {
           }
           Spacer()
           let pinned = model.barPrefs.barDevices.contains { $0.id == device.id }
-          Text(device.visible || pinned ? (report?.label ?? "未连接") : "已关闭")
+          Text(device.visible || pinned ? (report?.label ?? L("未连接")) : L("已关闭"))
             .foregroundStyle(Color.quiet).monospacedDigit()
-          Button("移除", systemImage: "minus.circle") {
+          Button(L("移除"), systemImage: "minus.circle") {
             let id = device.id
             model.barPrefs.devices.removeAll { $0.id == id }
-          }.labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary).help("移除设备")
-          Picker("显示方式", selection: $device.text) {
-            Text("图标").tag(false)
-            Text("文字").tag(true)
+          }.labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary).help(L("移除设备"))
+          Picker(L("显示方式"), selection: $device.text) {
+            Text(L("图标")).tag(false)
+            Text(L("文字")).tag(true)
           }.labelsHidden().pickerStyle(.segmented).frame(width: 110).disabled(!pinned || model.barPrefs.presentation == .text)
-          Toggle("菜单栏", isOn: Binding(get: { pinned }, set: { model.barPrefs.setBatteryMenu(device.id, $0) }))
-            .toggleStyle(.checkbox).accessibilityLabel(device.name + " 菜单栏")
-          Toggle("快捷面板", isOn: Binding(get: { device.visible }, set: { model.barPrefs.setBatteryPanel(device.id, $0) }))
-            .toggleStyle(.checkbox).accessibilityLabel(device.name + " 快捷面板")
+          Toggle(L("菜单栏"), isOn: Binding(get: { pinned }, set: { model.barPrefs.setBatteryMenu(device.id, $0) }))
+            .toggleStyle(.checkbox).accessibilityLabel(device.name + L(" 菜单栏"))
+          Toggle(L("快捷面板"), isOn: Binding(get: { device.visible }, set: { model.barPrefs.setBatteryPanel(device.id, $0) }))
+            .toggleStyle(.checkbox).accessibilityLabel(device.name + L(" 快捷面板"))
         }.frame(height: 43)
       }
     }

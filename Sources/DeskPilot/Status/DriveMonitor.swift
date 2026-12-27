@@ -157,7 +157,7 @@ enum DriveProbe {
         .trimmingCharacters(in: .whitespacesAndNewlines)
       let internalDisk = meta?[kDADiskDescriptionDeviceInternalKey as String] as? Bool
         ?? row["OSInternal"] as? Bool ?? false
-      let device = DriveDevice(id: id, name: name.flatMap { $0.isEmpty ? nil : $0 } ?? "硬盘",
+      let device = DriveDevice(id: id, name: name.flatMap { $0.isEmpty ? nil : $0 } ?? L("硬盘"),
         external: !internalDisk)
       var report = DriveReport(device: device, size: size)
       if selected.contains(id) {

@@ -13,15 +13,15 @@ struct RuleLists: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 15) {
       HStack {
-        Text(finder ? "菜单项" : "全局快捷键").font(.sectionTitle)
+        Text(finder ? L("菜单项") : L("全局快捷键")).font(.sectionTitle)
         if !finder { Text("\(store.rules.count)").foregroundStyle(Color.quiet) }
         Spacer()
         if finder {
-          Button("新建分组", systemImage: "folder.badge.plus") {
+          Button(L("新建分组"), systemImage: "folder.badge.plus") {
             editing = EditSession(item: MenuEntry(name: "", group: true))
           }.buttonStyle(Pill())
         }
-        Button(finder ? "添加菜单项" : "新增快捷键", systemImage: "plus") {
+        Button(finder ? L("添加菜单项") : L("新增快捷键"), systemImage: "plus") {
           editing = EditSession(item: MenuEntry(name: ""), finder: finder)
         }.buttonStyle(Pill(primary: true))
       }
@@ -55,12 +55,12 @@ struct RuleLists: View {
         )
       }
       .alert(
-        "确认\(removal?.group == true ? "解散":"删除")“\(removal?.name ?? "")”？",
+        L("确认\(removal?.group == true ? L("解散"):L("删除"))“\(removal?.displayName ?? "")”？"),
         isPresented: Binding(get: { removal != nil }, set: { if !$0 { removal = nil } }),
         presenting: removal
       ) { item in
-        Button("取消", role: .cancel) {}
-        Button(item.group ? "解散分组" : "删除", role: .destructive) {
+        Button(L("取消"), role: .cancel) {}
+        Button(item.group ? L("解散分组") : L("删除"), role: .destructive) {
           if finder {
             model.commit { $0.remove(item.id) }
           } else if let e = store.delete(item.rule) {
@@ -68,23 +68,23 @@ struct RuleLists: View {
           }
         }
       } message: { item in
-        Text(item.group ? "子菜单项将移回一级菜单，配置和启用状态都会保留。" : "此操作无法撤销。")
+        Text(item.group ? L("子菜单项将移回一级菜单，配置和启用状态都会保留。") : L("此操作无法撤销。"))
       }
   }
   func previewList(_ list: [MenuEntry]) -> some View {
     VStack(alignment: .leading, spacing: 1) {
-      if list.isEmpty { Text("没有匹配的菜单").foregroundStyle(.secondary) }
+      if list.isEmpty { Text(L("没有匹配的菜单")).foregroundStyle(.secondary) }
       ForEach(list) { e in
         Button {
           if e.group {
             preview = e.id
           } else {
-            detail = e.name + " · " + e.detail + "\n" + e.describe(scene)
+            detail = e.displayName + " · " + e.detail + "\n" + e.describe(scene)
           }
         } label: {
           HStack {
             MenuItemIcon(item: e, compact: true).frame(width: 18)
-            Text(e.name).lineLimit(1)
+            Text(e.displayName).lineLimit(1)
             Spacer()
             if e.group { Image(systemName: "chevron.right") }
           }
@@ -104,13 +104,13 @@ struct RuleLists: View {
     VStack(alignment: .leading, spacing: 16) {
       Box {
         if store.rules.isEmpty {
-          Text("还没有快捷键，点击右上角添加。").foregroundStyle(Color.quiet).frame(height: 88)
+          Text(L("还没有快捷键，点击右上角添加。")).foregroundStyle(Color.quiet).frame(height: 88)
         } else {
           HStack(spacing: 14) {
-            Text("动作")
+            Text(L("动作"))
             Spacer()
-            Text("组合键").frame(width: 226)
-            Text("启用").frame(width: 36)
+            Text(L("组合键")).frame(width: 226)
+            Text(L("启用", compact: true)).frame(width: 36)
             Color.clear.frame(width: 26, height: 1)
           }.font(.system(size: 12)).foregroundStyle(Color.quiet).frame(height: 47)
           ForEach(store.rules) { r in
@@ -122,13 +122,13 @@ struct RuleLists: View {
       if !store.message.isEmpty { Text(store.message).foregroundStyle(.orange) }
       if !store.errors.isEmpty {
         HStack {
-          Text("请先退出占用组合键的应用，再点击重试。").foregroundStyle(.orange)
-          Button("重试注册") { store.reconcile() }.buttonStyle(Pill())
+          Text(L("请先退出占用组合键的应用，再点击重试。")).foregroundStyle(.orange)
+          Button(L("重试注册")) { store.reconcile() }.buttonStyle(Pill())
         }
       } else if !store.rules.isEmpty {
         let count = store.rules.filter(\.enabled).count
         Label(
-          store.paused ? "快捷键已暂停" : "已注册 \(count) 条快捷键",
+          store.paused ? L("快捷键已暂停") : L("已注册 \(count) 条快捷键"),
           systemImage: store.paused ? "pause.circle" : "checkmark.circle"
         )
         .foregroundStyle(store.paused ? Color.quiet : Color.green).font(.system(size: 13))
@@ -137,20 +137,24 @@ struct RuleLists: View {
   }
   func keyRow(_ r: Rule) -> some View {
     let edit = { editing = EditSession(item: MenuEntry(name: r.name, rule: r), finder: false) }
-    let name = r.kind == .app ? TargetApp(r.appID).name : r.kind.title
-    let action = r.kind == .appleScript && !r.fromFile ? "直接输入" : r.summary
+    let name: String
+    if r.kind != .app { name = r.kind.title }
+    else if r.isTerminal { name = L("终端") }
+    else if r.isFinder { name = L("访达") }
+    else { name = TargetApp(r.appID).name }
+    let action = r.kind == .appleScript && !r.fromFile ? L("直接输入") : r.summary
     return HStack(spacing: 14) {
       Button(action: edit) {
         HStack(spacing: 15) {
           RuleImage(rule: r, size: 40)
-          Caption(title: r.name, note: store.errors[r.id] ?? name + "  ·  " + action)
+          Caption(title: r.displayName, note: store.errors[r.id] ?? name + "  ·  " + action)
           Spacer(minLength: 0)
         }.contentShape(Rectangle())
       }.buttonStyle(.plain)
-      Group { if let combo = r.combo { KeyCaps(combo: combo) } else { Text("未设置") } }.frame(
+      Group { if let combo = r.combo { KeyCaps(combo: combo) } else { Text(L("未设置")) } }.frame(
         width: 226)
       Toggle(
-        r.name,
+        r.displayName,
         isOn: Binding(
           get: { r.enabled },
           set: { v in
@@ -159,17 +163,17 @@ struct RuleLists: View {
             model.message = store.save(copy) ?? ""
           })
       ).toggleStyle(PilotSwitch())
-      more(r.name) {
-        Button("编辑快捷键", systemImage: "pencil", action: edit)
-        Button("复制", systemImage: "doc.on.doc") {
+      more(r.displayName) {
+        Button(L("编辑快捷键"), systemImage: "pencil", action: edit)
+        Button(L("复制"), systemImage: "doc.on.doc") {
           var copy = r
           copy.id = UUID()
-          copy.name += " 副本"
+          copy.name += L(" 副本")
           copy.combo = nil
           editing = EditSession(item: MenuEntry(name: copy.name, rule: copy), finder: false)
         }
         Divider()
-        Button("删除…", systemImage: "trash", role: .destructive) {
+        Button(L("删除…"), systemImage: "trash", role: .destructive) {
           removal = MenuEntry(name: r.name, rule: r)
         }
       }
@@ -178,7 +182,7 @@ struct RuleLists: View {
   var finderRows: some View {
     Box(inset: 12) {
       if model.tree.entries.isEmpty {
-        Text("还没有右键菜单。").foregroundStyle(Color.quiet).frame(height: 85)
+        Text(L("还没有右键菜单。")).foregroundStyle(Color.quiet).frame(height: 85)
       }
       ForEach(model.tree.children(nil)) { entry in
         if entry.id != model.tree.children(nil).first?.id { Hairline().padding(.horizontal, 9) }
@@ -186,11 +190,11 @@ struct RuleLists: View {
         if entry.group && expanded.contains(entry.id) {
           ForEach(model.tree.children(entry.id)) { kid in menuRow(kid).padding(.leading, 36) }
           HStack(spacing: 22) {
-            Button("添加子菜单项", systemImage: "plus") {
+            Button(L("添加子菜单项"), systemImage: "plus") {
               editing = EditSession(item: MenuEntry(parent: entry.id, name: ""))
             }
-            Button("添加文件类型", systemImage: "doc.badge.plus") {
-              editing = EditSession(item: MenuEntry(parent: entry.id, name: "创建 TXT", ext: "txt"))
+            Button(L("添加文件类型"), systemImage: "doc.badge.plus") {
+              editing = EditSession(item: MenuEntry(parent: entry.id, name: MenuEntry.title("txt"), ext: "txt"))
             }
           }.font(.system(size: 12.5, weight: .medium)).foregroundStyle(Color.textInk).buttonStyle(
             .plain
@@ -221,16 +225,16 @@ struct RuleLists: View {
             ).opacity(e.group ? 1 : 0).frame(width: 12)
           }
           MenuItemIcon(item: e)
-          Text(e.name).font(.system(size: 14, weight: e.parent == nil ? .medium : .regular))
-            .lineLimit(1).help(e.name)
+          Text(e.displayName).font(.system(size: 14, weight: e.parent == nil ? .medium : .regular))
+            .lineLimit(1).help(e.displayName)
           if e.group {
-            Text("\(model.tree.children(e.id).count) 项").foregroundStyle(Color.quiet).font(.caption)
+            Text(L("\(model.tree.children(e.id).count) 项")).foregroundStyle(Color.quiet).font(.caption)
           }
           Spacer(minLength: 0)
         }.contentShape(Rectangle())
-      }.buttonStyle(.plain).help(e.group ? "展开或收起分组" : e.detail)
+      }.buttonStyle(.plain).help(e.group ? L("展开或收起分组") : e.detail)
       Toggle(
-        e.name,
+        e.displayName,
         isOn: Binding(
           get: { e.enabled },
           set: { v in
@@ -241,26 +245,26 @@ struct RuleLists: View {
             }
           })
       ).toggleStyle(PilotSwitch(small: true))
-      more(e.name) {
-        Button(e.group ? "编辑分组" : "编辑菜单项", systemImage: "pencil", action: edit)
-        Button(e.group ? "添加子菜单项" : "复制", systemImage: e.group ? "plus" : "doc.on.doc") {
+      more(e.displayName) {
+        Button(e.group ? L("编辑分组") : L("编辑菜单项"), systemImage: "pencil", action: edit)
+        Button(e.group ? L("添加子菜单项") : L("复制"), systemImage: e.group ? "plus" : "doc.on.doc") {
           if e.group {
             expanded.insert(e.id)
             editing = EditSession(item: MenuEntry(parent: e.id, name: ""))
           } else {
             var copy = e
             copy.id = UUID()
-            copy.name += " 副本"
+            copy.name += L(" 副本")
             editing = EditSession(item: copy)
           }
         }
         Divider()
-        Button("上移", systemImage: "chevron.up") { model.commit { $0.move(e, -1) } }.disabled(
+        Button(L("上移"), systemImage: "chevron.up") { model.commit { $0.move(e, -1) } }.disabled(
           peers.first == e)
-        Button("下移", systemImage: "chevron.down") { model.commit { $0.move(e, 1) } }.disabled(
+        Button(L("下移"), systemImage: "chevron.down") { model.commit { $0.move(e, 1) } }.disabled(
           peers.last == e)
         Divider()
-        Button(e.group ? "解散分组…" : "删除…", systemImage: "trash", role: .destructive) { removal = e }
+        Button(e.group ? L("解散分组…") : L("删除…"), systemImage: "trash", role: .destructive) { removal = e }
       }
     }.padding(.trailing, 8).frame(minHeight: 43)
   }
@@ -271,24 +275,24 @@ struct RuleLists: View {
       ).frame(width: 26, height: 30).contentShape(Rectangle())
     }
     .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().help(
-      title + " · 更多操作"
-    ).accessibilityLabel(title + " · 更多操作")
+      title + L(" · 更多操作")
+    ).accessibilityLabel(title + L(" · 更多操作"))
   }
   var previewPanel: some View {
     VStack(alignment: .leading, spacing: 12) {
       HStack {
-        Text("右键预览").font(.sectionTitle)
-        Text("仅预览，不会执行动作").font(.system(size: 12)).foregroundStyle(Color.quiet)
+        Text(L("右键预览")).font(.sectionTitle)
+        Text(L("仅预览，不会执行动作")).font(.system(size: 12)).foregroundStyle(Color.quiet)
         Spacer()
-        Picker("预览场景", selection: $scene) {
-          ForEach(SceneKind.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+        Picker(L("预览场景"), selection: $scene) {
+          ForEach(SceneKind.allCases, id: \.self) { Text($0.rawValue.uiText).tag($0) }
         }.labelsHidden().pickerStyle(.segmented).controlSize(.large).frame(width: 300)
       }
       HStack(spacing: 0) {
         VStack(spacing: 9) {
           Image(systemName: scene == .file ? "doc.fill" : "folder.fill").font(.system(size: 39))
             .foregroundStyle(.white)
-          Text(scene == .background ? "当前文件夹" : scene.rawValue).font(
+          Text(scene == .background ? L("当前文件夹") : scene.rawValue.uiText).font(
             .system(size: 13, weight: .medium))
         }.frame(width: 143)
         previewList(model.tree.children(nil, scene))
@@ -302,7 +306,7 @@ struct RuleLists: View {
             startPoint: .topLeading, endPoint: .bottomTrailing),
           in: RoundedRectangle(cornerRadius: 16))
       if !detail.isEmpty {
-        Text("路径示例 · " + detail).foregroundStyle(Color.quiet).textSelection(.enabled)
+        Text(L("路径示例 · ") + detail).foregroundStyle(Color.quiet).textSelection(.enabled)
       }
     }.padding(.top, 3)
   }

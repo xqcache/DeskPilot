@@ -4,6 +4,56 @@ import XCTest
 @testable import DeskPilot
 
 final class QuickPlacementTests: XCTestCase {
+  @MainActor
+  func testDashboardTracksSettingsButNotFloatingPanels() throws {
+    let model = Model(smoke: true, previewDirectory: FileManager.default.temporaryDirectory
+      .appendingPathComponent(UUID().uuidString))
+    let ownID = "local.xqliang.DeskPilot"
+    var other = TargetApp("com.openai.chat")
+    other.pid = getpid() + 1
+    model.front = other
+    model.apps = [other]
+    let own = try XCTUnwrap(model.appsIncludingSelf(currentID: ownID).first { $0.pid == getpid() })
+    XCTAssertEqual(own.id, ownID)
+    let bounds = CGRect(x: 10, y: 20, width: 900, height: 600)
+    let settings = AppResolver.WindowCandidate(pid: getpid(), layer: 0, number: 42, bounds: bounds)
+    let panel = AppResolver.WindowCandidate(pid: getpid(), layer: 101, number: 43, bounds: bounds)
+    let chat = AppResolver.WindowCandidate(pid: getpid() + 1, layer: 0, number: 46, bounds: bounds)
+    let accessory = AppResolver.WindowCandidate(pid: getpid() + 2, layer: 0, number: 50, bounds: bounds)
+    let helper = AppResolver.WindowCandidate(pid: getpid(), layer: 0, number: 44,
+                                              bounds: CGRect(x: 0, y: 0, width: 66, height: 20))
+    model.captureDashboardFront(settingsNumber: 42, settingsActive: true, windows: {
+      XCTFail("No window enumeration is needed when settings is active")
+      return []
+    }, currentID: ownID)
+    XCTAssertEqual(model.dashboardTarget, own)
+    XCTAssertEqual(model.front, other)
+    model.captureDashboardFront(settingsNumber: 42, settingsActive: false,
+                                windows: { [panel, accessory, helper, settings, chat] }, currentID: ownID)
+    XCTAssertEqual(model.dashboardFront, own)
+    model.selected = other
+    XCTAssertEqual(model.dashboardTarget, other)
+    model.selected = nil
+    XCTAssertEqual(model.dashboardTarget, own)
+    model.captureDashboardFront(settingsNumber: 42, settingsActive: false,
+                                windows: { [panel, helper, chat, settings] }, currentID: ownID)
+    XCTAssertEqual(model.dashboardTarget, other)
+    model.captureDashboardFront(settingsNumber: 42, settingsActive: false, source: .settings,
+                                windows: { [chat, settings] }, currentID: ownID)
+    XCTAssertEqual(model.dashboardTarget, own)
+    model.captureDashboardFront(settingsNumber: 42, settingsActive: false, source: .shortcut,
+                                windows: { [chat, settings] }, currentID: ownID)
+    XCTAssertEqual(model.dashboardTarget, other)
+    model.selected = own
+    model.captureDashboardFront(settingsNumber: nil, settingsActive: false, windows: {
+      XCTFail("Closed or minimized settings must not trigger window enumeration")
+      return []
+    }, currentID: ownID)
+    XCTAssertEqual(model.dashboardTarget, own)
+    model.selected = nil
+    XCTAssertEqual(model.dashboardTarget, other)
+  }
+
   func testQuickLayoutStartsWithPinAndAllowsMovingTheDivider() {
     let initial = QuickLayout()
     XCTAssertEqual(initial.visible(expanded: false, display: true, remote: true),

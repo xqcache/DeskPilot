@@ -44,7 +44,7 @@ enum PinWindowAction {
   case close, minimize
 
   var attribute: String { self == .close ? kAXCloseButtonAttribute : kAXMinimizeButtonAttribute }
-  var verb: String { self == .close ? "关闭" : "最小化" }
+  var verb: String { self == .close ? L("关闭") : L("最小化") }
 
   // Only resolution can be retried. Even a timed-out press may have reached
   // the app, which can open a save sheet or veto the close.
@@ -68,7 +68,7 @@ enum PinWindowAction {
         try await Task.sleep(for: .milliseconds(wait))
         if completed() { return }
       }
-      throw Issue("未确认原窗口是否已" + verb + "，请在原窗口中检查（AX " + String(status.rawValue) + "）。")
+      throw Issue(L("未确认原窗口是否已") + verb + L("，请在原窗口中检查（AX ") + String(status.rawValue) + "）。")
     }
   }
 }
@@ -139,7 +139,7 @@ final class PinPlacement {
       // identity as well as the PID and CGWindowID after the handoff.
       let window = try targetWindow.sourceWindow(matching: original)
       guard let control = button(action.attribute, on: window) else {
-        throw Issue("原窗口的" + action.verb + "按钮不可用。")
+        throw Issue(L("原窗口的") + action.verb + L("按钮不可用。"))
       }
       AXUIElementSetMessagingTimeout(control, 0.5)
       return { AXUIElementPerformAction(control, kAXPressAction as CFString) }

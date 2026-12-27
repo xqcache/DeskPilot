@@ -4,21 +4,22 @@ import SwiftUI
 struct AppPicker: View {
   @ObservedObject var model: Model
   let title: String
+  var runningApps: [TargetApp]? = nil
   var all: (() -> Void)? = nil
   var pick: (TargetApp) -> Void
   var body: some View {
     Menu {
       if let all {
-        Button("全部应用", action: all)
+        Button(L("全部应用"), action: all)
         Divider()
       }
-      if let f = model.front { Button("当前应用 · " + f.name) { pick(f) } }
-      Menu("运行中的应用程序") {
-        ForEach(model.apps, id: \.pid) { app in
+      if let f = model.front { Button(L("当前应用 · ") + f.name) { pick(f) } }
+      Menu(L("运行中的应用程序")) {
+        ForEach(runningApps ?? model.apps, id: \.pid) { app in
           Button(app.name + "  ·  \(app.pid ?? 0)") { pick(app) }
         }
       }
-      Button("从访达中选择…") { model.choose(pick) }
+      Button(L("从访达中选择…")) { model.choose(pick) }
     } label: {
       if all != nil {
         HStack {
@@ -43,19 +44,19 @@ struct DisplaySettings: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 16) {
       HStack {
-        Text("已连接的显示器").font(.sectionTitle)
+        Text(L("已连接的显示器")).font(.sectionTitle)
         Spacer()
         if monitors.probing {
           ProgressView().controlSize(.small)
-          Text("正在检测…").foregroundStyle(Color.quiet)
+          Text(L("正在检测…")).foregroundStyle(Color.quiet)
         }
-        Button("检测 DDC/CI", systemImage: "arrow.clockwise") { monitors.scan(hardware: true) }
+        Button(L("检测 DDC/CI"), systemImage: "arrow.clockwise") { monitors.scan(hardware: true) }
           .buttonStyle(Pill())
-          .disabled(!model.prefs.display || monitors.probing).help("在外接显示器上启用 DDC/CI 后检测硬件亮度和音量")
+          .disabled(!model.prefs.display || monitors.probing).help(L("在外接显示器上启用 DDC/CI 后检测硬件亮度和音量"))
       }
       if monitors.list.isEmpty {
         Box {
-          Label(model.prefs.display ? "暂未检测到显示器" : "启用后可调整亮度和音量", systemImage: "display")
+          Label(model.prefs.display ? L("暂未检测到显示器") : L("启用后可调整亮度和音量"), systemImage: "display")
             .foregroundStyle(Color.quiet).frame(height: 105)
         }
       }
@@ -65,14 +66,14 @@ struct DisplaySettings: View {
       if !monitors.message.isEmpty {
         Text(monitors.message).font(.callout).foregroundStyle(Color.quiet)
       }
-      Text("控制方式").font(.sectionTitle).padding(.top, 7)
+      Text(L("控制方式")).font(.sectionTitle).padding(.top, 7)
       Box {
-        Setting("用键盘控制主屏幕亮度、音量和静音") { Toggle("媒体键", isOn: $model.prefs.media) }
+        Setting(L("用键盘控制主屏幕亮度、音量和静音")) { Toggle(L("媒体键"), isOn: $model.prefs.media) }
         Hairline()
-        Setting("在快捷面板显示音量") { Toggle("显示音量", isOn: $model.prefs.panelVolume) }
+        Setting(L("在快捷面板显示音量")) { Toggle(L("显示音量"), isOn: $model.prefs.panelVolume) }
       }.toggleStyle(PilotSwitch())
       if model.prefs.media && !model.access {
-        Button("媒体键需要辅助功能权限，前往设置", action: permissions).buttonStyle(InlineAction())
+        Button(L("媒体键需要辅助功能权限，前往设置"), action: permissions).buttonStyle(InlineAction())
       }
     }.padding(.top, 16)
   }
@@ -93,20 +94,20 @@ struct DisplaySettings: View {
             Spacer()
             if d.maxBright > 0 {
               Choice(
-                "调光方式", Binding(get: { d.software }, set: { monitors.useSoftware(d.id, $0) }),
+                L("调光方式"), Binding(get: { d.software }, set: { monitors.useSoftware(d.id, $0) }),
                 [false, true], width: 126
-              ) { $0 ? "软件调光" : "DDC/CI" }
+              ) { $0 ? L("软件调光") : "DDC/CI" }
             } else {
-              Text("软件调光").foregroundStyle(Color.quiet).font(.system(size: 13))
+              Text(L("软件调光")).foregroundStyle(Color.quiet).font(.system(size: 13))
             }
           }.frame(height: 32)
           level(d, false)
           if d.maxVolume > 0 { level(d, true) }
           if d.software {
             HStack {
-              Text("软件调光仅调整画面亮度").foregroundStyle(Color.quiet)
+              Text(L("软件调光仅调整画面亮度")).foregroundStyle(Color.quiet)
               Spacer()
-              Button("恢复软件亮度") { monitors.set(d.id, 100) }.buttonStyle(InlineAction())
+              Button(L("恢复软件亮度")) { monitors.set(d.id, 100) }.buttonStyle(InlineAction())
             }.font(.system(size: 13)).frame(height: 28)
           }
         }
@@ -115,7 +116,7 @@ struct DisplaySettings: View {
   }
   func level(_ d: Monitors.Display, _ sound: Bool) -> some View {
     let value = sound ? d.volume : d.software ? d.dim : d.brightness
-    let label = sound ? "音量" : "亮度"
+    let label = sound ? L("音量") : L("亮度")
     return HStack(spacing: 14) {
       Label(label, systemImage: sound ? "speaker.wave.2" : "sun.max").frame(
         width: 75, alignment: .leading)
@@ -125,7 +126,7 @@ struct DisplaySettings: View {
       ).accessibilityLabel(label)
       Text("\(Int(value.rounded()))%").monospacedDigit().frame(width: 50, alignment: .trailing)
       if sound {
-        Button(value == 0 ? "取消静音" : "静音") { _ = monitors.adjust(7, display: d.id) }.buttonStyle(
+        Button(value == 0 ? L("取消静音") : L("静音")) { _ = monitors.adjust(7, display: d.id) }.buttonStyle(
           Pill(small: true))
       }
     }.frame(height: 33)
@@ -138,7 +139,7 @@ struct PinSettings: View {
   @State private var filtered = false
   var body: some View {
     VStack(alignment: .leading, spacing: 16) {
-      Text("置顶镜像").font(.sectionTitle)
+      Text(L("置顶镜像")).font(.sectionTitle)
       Box {
         HStack(spacing: 26) {
           Art("Day").frame(width: 180, height: 114).overlay {
@@ -158,26 +159,26 @@ struct PinSettings: View {
           }
           VStack(spacing: 0) {
             HStack {
-              Caption(title: "鼠标穿透", note: "关闭时操作原窗口，开启时点击下方窗口")
+              Caption(title: L("鼠标穿透"), note: L("关闭时操作原窗口，开启时点击下方窗口"))
               Spacer()
-              Toggle("鼠标穿透", isOn: $model.prefs.clickThrough).toggleStyle(PilotSwitch())
+              Toggle(L("鼠标穿透"), isOn: $model.prefs.clickThrough).toggleStyle(PilotSwitch())
             }.frame(height: 74)
             Hairline()
             Meter(
-              name: "不透明度", value: $model.prefs.opacity, range: 0.2...1,
+              name: L("不透明度"), value: $model.prefs.opacity, range: 0.2...1,
               display: "\(Int((model.prefs.opacity*100).rounded()))%", labelWidth: 87
             ).frame(height: 72)
           }
         }.frame(minHeight: 150)
       }
       HStack(spacing: 14) {
-        Text("选择窗口").font(.sectionTitle)
+        Text(L("选择窗口")).font(.sectionTitle)
         Spacer()
-        Button("点选窗口", systemImage: "scope") {
+        Button(L("点选窗口"), systemImage: "scope") {
           if model.screen { model.pickWindow() } else { permissions() }
         }.buttonStyle(Pill(primary: true))
         AppPicker(
-          model: model, title: filtered ? model.target?.name ?? "选择应用" : "全部应用",
+          model: model, title: filtered ? model.target?.name ?? L("选择应用") : L("全部应用"),
           all: {
             filtered = false
             pins.refresh()
@@ -191,18 +192,18 @@ struct PinSettings: View {
           pins.refresh()
         } label: {
           Image(systemName: "arrow.clockwise").frame(width: 26, height: 26)
-        }.buttonStyle(.plain).foregroundStyle(Color.action).help("刷新窗口")
+        }.buttonStyle(.plain).foregroundStyle(Color.action).help(L("刷新窗口"))
       }.padding(.top, 8).disabled(!model.prefs.pin)
       if model.prefs.pin {
         PinRows(model: model, pins: pins, filtered: filtered)
       } else {
-        Box { Label("请先启用窗口置顶", systemImage: "pin").foregroundStyle(Color.quiet).frame(height: 88) }
+        Box { Label(L("请先启用窗口置顶"), systemImage: "pin").foregroundStyle(Color.quiet).frame(height: 88) }
       }
       HStack {
-        Text("拖动边框调整大小。红叉关闭原窗口，大头针取消置顶。").foregroundStyle(Color.quiet)
+        Text(L("拖动边框调整大小。红叉关闭原窗口，大头针取消置顶。")).foregroundStyle(Color.quiet)
         Spacer()
         if !pins.pinned.isEmpty {
-          Button("取消全部置顶（\(pins.pinned.count)）") {
+          Button(L("取消全部置顶（\(pins.pinned.count)）")) {
             pins.stop(reveal: true)
             pins.refresh()
           }.buttonStyle(InlineAction())
@@ -216,9 +217,11 @@ struct PinRows: View {
   @ObservedObject var pins: Pins
   var filtered: Bool
   var rows: [SCWindow] {
-    guard filtered else { return pins.windows }
-    guard let app = model.target else { return [] }
-    return pins.windows.filter { w in
+    filtered ? Self.windows(pins.windows, matching: model.target) : pins.windows
+  }
+  static func windows(_ windows: [SCWindow], matching app: TargetApp?) -> [SCWindow] {
+    guard let app else { return [] }
+    return windows.filter { w in
       if let pid = app.pid { return w.owningApplication?.processID == pid }
       return w.owningApplication?.bundleIdentifier == app.id
     }
@@ -228,7 +231,7 @@ struct PinRows: View {
     return Box {
       if !pins.issue.isEmpty { Text(pins.issue).foregroundStyle(.orange).padding(.vertical, 12) }
       if windows.isEmpty && pins.issue.isEmpty {
-        Text("没有可置顶的窗口").foregroundStyle(Color.quiet).frame(height: 78)
+        Text(L("没有可置顶的窗口")).foregroundStyle(Color.quiet).frame(height: 78)
       }
       ForEach(windows, id: \.windowID) { w in
         if windows.first?.windowID != w.windowID { Hairline() }
@@ -238,7 +241,7 @@ struct PinRows: View {
   }
   func windowRow(_ w: SCWindow) -> some View {
     let pinned = pins.pinned[w.windowID] != nil
-    let app = w.owningApplication?.applicationName ?? "窗口"
+    let app = w.owningApplication?.applicationName ?? L("窗口")
     let title = w.title?.trimmed.isEmpty == false ? w.title! : app + " · \(w.windowID)"
     return HStack(spacing: 14) {
       AppGlyph(id: w.owningApplication?.bundleIdentifier ?? "", size: 37)
@@ -247,7 +250,7 @@ struct PinRows: View {
       Text(app).foregroundStyle(Color.quiet).lineLimit(1).font(.system(size: 13)).frame(
         width: 154, alignment: .leading)
       Image(systemName: "pin.fill").foregroundStyle(Color.action).opacity(pinned ? 1 : 0)
-      Button(pinned ? "取消置顶" : "置顶") { pins.toggle(w, model.prefs) }.buttonStyle(Pill(small: true))
+      Button(pinned ? L("取消置顶") : L("置顶")) { pins.toggle(w, model.prefs) }.buttonStyle(Pill(small: true))
         .frame(width: 90, alignment: .trailing)
     }.frame(height: 57)
   }
