@@ -1,5 +1,7 @@
 import AppKit
 
+enum FinderAction: String, Codable { case copyPath }
+
 struct MenuEntry: Identifiable, Codable, Equatable {
   var id = UUID()
   var parent: UUID?
@@ -13,22 +15,39 @@ struct MenuEntry: Identifiable, Codable, Equatable {
   var follow = true
   var rule = Rule()
   var customIcon: MenuIcon?
-  static let formats = ["txt", "md", "docx", "json", "html", "swift", "py", "sh"]
+  var action: FinderAction?
+  var fileGroup: Bool?
+
+  // Discovery and execution decode the menu separately, including before
+  // an upgraded user has saved their menu for the first time.
+  static let copyPath = Self(
+    id: UUID(uuidString: "5B557994-0D31-49AF-91CA-C4A2F4CC4329")!,
+    name: "复制路径", scenes: [.file, .folder, .multiple], action: .copyPath)
+
+  static let formats = FileMenuIcon.formats.map(\.rawValue)
+  var fileIcon: FileMenuIcon? { customIcon == nil ? defaultFileIcon : nil }
+  var defaultFileIcon: FileMenuIcon? {
+    if group { return nil }
+    if action == .copyPath { return .copyPath }
+    return FileMenuIcon.formats.first { $0.rawValue == ext }
+  }
   static func title(_ type: String) -> String {
     "创建 " + (type == "md" ? "Markdown" : type.uppercased())
   }
-  var canFollowApp: Bool { !group && ext == nil && rule.kind == .app }
+  var canFollowApp: Bool { !group && ext == nil && action == nil && rule.kind == .app }
+  var hasBuiltInIcon: Bool { (group && fileGroup == true) || defaultFileIcon != nil }
   var usesSystemIcon: Bool {
     switch customIcon {
     case .symbol: return true
     case .picture: return false
-    case nil: return !canFollowApp
+    case nil: return !canFollowApp && !hasBuiltInIcon
     }
   }
   var icon: String {
     if case .symbol(let name, _) = customIcon { return name }
-    if group { return "folder" }
+    if group { return fileGroup == true ? MenuIcon.createFolder : "folder" }
     if ext != nil { return "doc.badge.plus" }
+    if action == .copyPath { return "doc.on.clipboard" }
     if canFollowApp {
       if rule.isTerminal { return "terminal" }
       if rule.appID == "com.microsoft.VSCode" { return "chevron.left.forwardslash.chevron.right" }
@@ -58,15 +77,16 @@ struct MenuEntry: Identifiable, Codable, Equatable {
     return cache
   }()
   var detail: String {
+    if action == .copyPath { return "将所选项目的完整路径复制到剪贴板" }
     if let ext { return "创建文件 · ." + ext }
     return rule.kind.title + " · " + (directories ? "所在目录" : "所选项目")
   }
   static let defaults: [Self] = {
-    let g = Self(name: "创建文件", group: true)
+    let g = Self(name: "创建文件", group: true, fileGroup: true)
     return [
       Self(name: "在终端中打开", directories: true, rule: Rule(appID: "com.apple.Terminal")),
       Self(name: "在 VS Code 中打开", rule: Rule(appID: "com.microsoft.VSCode")), g,
-    ] + formats.prefix(3).map { Self(parent: g.id, name: title($0), ext: $0) }
+    ] + formats.prefix(3).map { Self(parent: g.id, name: title($0), ext: $0) } + [copyPath]
   }()
   func validate(_ list: [Self]) throws {
     switch customIcon {
@@ -80,6 +100,10 @@ struct MenuEntry: Identifiable, Codable, Equatable {
     if let parent, group || !list.contains(where: { $0.id == parent && $0.group }) {
       throw Issue("所属分组无效。")
     }
+    if action == .copyPath {
+      guard !group, ext == nil, !directories else { throw Issue("复制路径只能用于所选项目。") }
+      return
+    }
     if group {
       if list.contains(where: { $0.group && $0.name.trimmed == name.trimmed && $0.id != id }) {
         throw Issue("分组名称重复。")
@@ -92,6 +116,17 @@ struct MenuEntry: Identifiable, Codable, Equatable {
       throw Issue(issue)
     }
   }
+  private static func pathText(_ paths: [String]) -> String {
+    paths.map { $0.contains(" ") ? "\"\($0)\"" : $0 }.joined(separator: "\n")
+  }
+
+  static func copyPaths(_ targets: [URL], to pasteboard: NSPasteboard) throws {
+    guard !targets.isEmpty, targets.allSatisfy(\.isFileURL) else { throw Issue("没有可复制的路径。") }
+    let text = pathText(targets.map(\.path))
+    pasteboard.clearContents()
+    guard pasteboard.setString(text, forType: .string) else { throw Issue("无法写入剪贴板。") }
+  }
+
   static func targets(_ paths: [String], dirs: Bool) throws -> [URL] {
     var seen = Set<String>()
     guard !paths.isEmpty else { throw Issue("没有选择路径。") }
@@ -106,8 +141,8 @@ struct MenuEntry: Identifiable, Codable, Equatable {
     }
   }
   func describe(_ scene: SceneKind) -> String {
-    let root = "~/Documents/DeskPilot"
-    let file = root + "/说明.md"
+    let root = action == .copyPath ? "/Users/demo/Documents/DeskPilot" : "~/Documents/DeskPilot"
+    let file = root + (action == .copyPath ? "/使用 说明.md" : "/说明.md")
     let paths: [String]
     switch scene {
     case .background: paths = [root]
@@ -118,6 +153,7 @@ struct MenuEntry: Identifiable, Codable, Equatable {
         (directories || ext != nil)
         ? [root, root + "/子目录"] : [file, root + "/封面.png", root + "/子目录"]
     }
+    if action == .copyPath { return Self.pathText(paths) }
     if let ext { return paths.map { $0 + "/" + base.trimmed + "." + ext }.joined(separator: "\n") }
     return paths.enumerated().map { index, path in
       let prefix =
@@ -145,6 +181,35 @@ struct MenuEntry: Identifiable, Codable, Equatable {
 struct MenuTree: Codable, Equatable {
   var enabled = true
   var entries = MenuEntry.defaults
+  private var version = 3
+
+  init() {}
+
+  init(from decoder: Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    enabled = try values.decode(Bool.self, forKey: .enabled)
+    entries = try values.decode([MenuEntry].self, forKey: .entries)
+    let savedVersion = try values.decodeIfPresent(Int.self, forKey: .version) ?? 1
+    // A saved v2 menu may intentionally have removed or renamed this item.
+    if savedVersion < 2, !entries.contains(where: {
+      $0.id == MenuEntry.copyPath.id || $0.action == .copyPath || $0.name == MenuEntry.copyPath.name
+    }) {
+      entries.append(.copyPath)
+    }
+    if savedVersion < 3 {
+      // Only update the built-in action if it still has its previous default title.
+      for i in entries.indices {
+        if entries[i].id == MenuEntry.copyPath.id, entries[i].action == .copyPath,
+           entries[i].name == "复制文件路径" {
+          entries[i].name = MenuEntry.copyPath.name
+          if entries[i].rule.name == "复制文件路径" { entries[i].rule.name = entries[i].name }
+        }
+        if entries[i].group, entries[i].name == "创建文件" { entries[i].fileGroup = true }
+      }
+    }
+    version = max(version, savedVersion)
+  }
+
   func children(_ parent: UUID?, _ scene: SceneKind? = nil) -> [MenuEntry] {
     entries.filter { e in
       guard e.parent == parent else { return false }

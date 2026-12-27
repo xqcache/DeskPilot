@@ -1,3 +1,4 @@
+import AppKit
 import XCTest
 
 @testable import DeskPilot
@@ -16,14 +17,103 @@ final class IntegrationTests: XCTestCase {
     XCTAssertEqual(
       tree.children(group.id, .background).map(\.name), ["创建 TXT", "创建 Markdown", "创建 DOCX"])
     tree.entries[2].scenes = [.folder]
-    XCTAssertEqual(tree.visible(.file).count, 2)
+    XCTAssertEqual(tree.visible(.file).count, 3)
     tree.move(tree.entries[4], -1)
     tree.entries[0].parent = group.id
-    XCTAssertEqual(tree.children(nil, .folder).count, 2)
+    XCTAssertEqual(tree.children(nil, .folder).count, 3)
     tree.remove(group.id)
-    XCTAssertEqual(tree.entries.map(\.ext), [nil, nil, "md", "txt", "docx"])
+    XCTAssertEqual(tree.entries.map(\.ext), [nil, nil, "md", "txt", "docx", nil])
     XCTAssertTrue(tree.entries.allSatisfy { $0.parent == nil })
   }
+  func testCopyPathScenesAndValidation() throws {
+    var tree = MenuTree()
+    for scene in SceneKind.allCases {
+      let items = tree.children(nil, scene).filter { $0.action == .copyPath }
+      XCTAssertEqual(items.map(\.name), scene == .background ? [] : ["复制路径"])
+    }
+    var item = MenuEntry.copyPath
+    XCTAssertNoThrow(try item.validate(tree.entries))
+    XCTAssertFalse(item.canFollowApp)
+    XCTAssertEqual(item.describe(.file), "\"/Users/demo/Documents/DeskPilot/使用 说明.md\"")
+    XCTAssertEqual(item.describe(.folder), "/Users/demo/Documents/DeskPilot/子目录")
+    XCTAssertEqual(item.describe(.multiple).split(separator: "\n").count, 3)
+    item.directories = true
+    XCTAssertThrowsError(try item.validate(tree.entries))
+    tree.enabled = false
+    XCTAssertFalse(tree.visible(.file).contains { $0.action == .copyPath })
+  }
+
+  func testCopyPathMigrationPreservesExistingMenusAndDeletion() throws {
+    let encoder = JSONEncoder(), decoder = JSONDecoder()
+    var original = MenuTree()
+    original.remove(MenuEntry.copyPath.id)
+    original.entries[0].enabled = false
+    original.entries[1].name = "自定义菜单"
+    var old = try XCTUnwrap(JSONSerialization.jsonObject(with: encoder.encode(original)) as? [String: Any])
+    old.removeValue(forKey: "version")
+    let data = try JSONSerialization.data(withJSONObject: old)
+    var upgraded = try decoder.decode(MenuTree.self, from: data)
+    XCTAssertEqual(upgraded.entries, original.entries + [.copyPath])
+    XCTAssertEqual(try decoder.decode(MenuTree.self, from: data), upgraded)
+    let index = try XCTUnwrap(upgraded.entries.firstIndex { $0.action == .copyPath })
+    upgraded.entries[index].enabled = false
+    let saved = try decoder.decode(MenuTree.self, from: encoder.encode(upgraded))
+    XCTAssertFalse(saved.visible(.folder).contains { $0.action == .copyPath })
+    upgraded.remove(MenuEntry.copyPath.id)
+    XCTAssertEqual(try decoder.decode(MenuTree.self, from: encoder.encode(upgraded)), original)
+  }
+
+  func testVersionTwoRenamesOnlyDefaultCopyPathAndUpgradesFolder() throws {
+    func upgraded(_ name: String) throws -> MenuTree {
+      var tree = MenuTree()
+      let i = try XCTUnwrap(tree.entries.firstIndex { $0.id == MenuEntry.copyPath.id })
+      tree.entries[i].name = name
+      tree.entries[i].rule.name = name
+      tree.entries[i].enabled = false
+      tree.entries[2].fileGroup = nil
+      tree.entries.append(MenuEntry(name: "复制文件路径"))
+      let data = try JSONEncoder().encode(tree)
+      var old = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+      old["version"] = 2
+      return try JSONDecoder().decode(MenuTree.self, from: JSONSerialization.data(withJSONObject: old))
+    }
+    let tree = try upgraded("复制文件路径")
+    let items = tree.entries.filter { $0.action == .copyPath }
+    XCTAssertEqual(items.map(\.name), ["复制路径"])
+    XCTAssertEqual(items.first?.rule.name, "复制路径")
+    XCTAssertEqual(items.first?.enabled, false)
+    XCTAssertEqual(tree.entries.last?.name, "复制文件路径")
+    XCTAssertEqual(tree.entries[2].icon, "folder.badge.plus")
+    XCTAssertEqual(try upgraded("我的路径").entries.first { $0.action == .copyPath }?.name, "我的路径")
+  }
+
+  @MainActor
+  func testCopyPathQuotesOnlyPathsWithSpacesInSelectionOrder() throws {
+    let dir = try folder()
+    let file = dir.appendingPathComponent("报告 #100% 中文.txt")
+    try Data().write(to: file)
+    let link = dir.appendingPathComponent("链接")
+    try FileManager.default.createSymbolicLink(at: link, withDestinationURL: file)
+    let board = NSPasteboard.withUniqueName()
+    defer { board.releaseGlobally() }
+    let plain = URL(fileURLWithPath: "/tmp", isDirectory: true)
+    let cases: [([URL], String)] = [
+      ([plain], "/tmp"),
+      ([file], "\"\(file.path)\""),
+      ([dir], "\"\(dir.path)\""),
+      ([file, plain, link], "\"\(file.path)\"\n/tmp\n\"\(link.path)\""),
+    ]
+    for (selection, expected) in cases {
+      let targets = try MenuEntry.targets(selection.map(\.path), dirs: false)
+      try MenuEntry.copyPaths(targets, to: board)
+      XCTAssertEqual(board.string(forType: .string), expected)
+      XCTAssertNil(board.data(forType: .fileURL))
+    }
+    let prior = board.string(forType: .string)
+    XCTAssertThrowsError(try MenuEntry.copyPaths([], to: board))
+    XCTAssertEqual(board.string(forType: .string), prior)
+  }
+
   func testPathsAndFiles() throws {
     let dir = try folder()
     let item = MenuTree().entries[5]

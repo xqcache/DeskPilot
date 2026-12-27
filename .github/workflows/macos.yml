@@ -12,7 +12,7 @@ jobs:
     # Opt in for a single main push when ARM runners time out in the queue.
     # Keep the same host for the matching release tag.
     runs-on: >-
-      ${{ (github.ref == 'refs/tags/v0.6.6' ||
+      ${{ (github.ref == 'refs/tags/v0.6.7' ||
            (github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[macos-intel]')))
           && 'macos-15-intel' || 'macos-latest' }}
     timeout-minutes: 20
@@ -111,13 +111,16 @@ jobs:
           cat > notes.md <<'NOTES'
           适用于 macOS 14 及以上的 Apple 芯片与 Intel Mac。
 
-          ### 本次修复与改进
+          ### 访达增强
 
-          - 快捷面板默认将「窗口置顶」放在快捷开关下方，可直接点选窗口。点击底部「模块排序」拖动模块和「更多控制」分界线，自定首屏内容。
-          - 蓝牙设备电量可以在快捷面板和菜单栏分别显示。修复亮度滑块无法拖动、「更多控制」底部被截断及部分控件出现黄色占位的问题，提升了浅色和深色界面的文字对比度。
-          - GPU 详情新增高占用进程排行。网速详情支持切换上传与下载排行，单独列出代理转发流量。切回详情时可短暂复用上次读数。
-          - 在「磁盘 → 选择硬盘」查看内置和外置硬盘容量，安装 smartmontools 后可读取支持 SMART 的硬盘温度和健康状态。每块硬盘可以单独在菜单栏显示温度。
-          - 改进置顶镜像在横竖屏切换时的边框和关闭处理。新置顶窗口默认不透明。保留快捷面板的 Magic Lamp 神奇效果。
+          - 右键选择「复制路径」，可复制文件或文件夹的完整路径。多选时每行一条，只有含空格的路径才加英文双引号。
+          - 「创建文件」使用随访达亮暗外观变化的单色文件夹图标。「复制路径」和八种文件类型使用适配浅色与深色的彩色图标。已有自定义图标会保留。
+          - 编辑「创建文件」时可直接点选 TXT、Markdown、DOCX、JSON、HTML、Swift、Python 或 Shell 格式。
+
+          ### 菜单栏与快捷面板
+
+          - 主卡片和各项详情统一使用「通用 → 外观」的设置。可选择浅色、深色或跟随系统。面板上的「深色模式」仅临时切换本次外观。
+          - 修复进程网速排行可能长时间空白的问题。连接明细读取超时时会切换到进程汇总，并说明统计范围。
 
           ### 安装
 

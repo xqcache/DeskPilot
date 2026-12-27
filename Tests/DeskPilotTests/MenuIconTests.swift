@@ -22,7 +22,7 @@ final class MenuIconTests: XCTestCase {
     ]
     for (i, index) in [0, 2, 3].enumerated() {
       var item = archive.tree.entries[index]
-      XCTAssertEqual(item.usesSystemIcon, !item.canFollowApp)
+      XCTAssertEqual(item.usesSystemIcon, !item.canFollowApp && !item.hasBuiltInIcon)
       item.customIcon = .symbol("star.fill", background: colors[i])
       XCTAssertTrue(item.usesSystemIcon)
       XCTAssertNil(item.iconPNG)
@@ -74,6 +74,85 @@ final class MenuIconTests: XCTestCase {
       XCTAssertEqual(pixel(0, 0)[3], 0)
       XCTAssertEqual(pixel(16, 1), [fill.red, fill.green, fill.blue, 255])
       XCTAssertEqual(pixel(16, 16), [ink, ink, ink, 255])
+    }
+  }
+
+  func testCreateFileFolderUsesAdaptiveIconAndRespectsOverrides() throws {
+    var folder = try XCTUnwrap(MenuEntry.defaults.first(where: { $0.group }))
+    XCTAssertEqual(folder.icon, "folder.badge.plus")
+    XCTAssertFalse(folder.usesSystemIcon)
+    XCTAssertNil(folder.fileIcon)
+    let template = try XCTUnwrap(MenuIcon.render(symbol: folder.icon, png: nil))
+    XCTAssertTrue(template.isTemplate)
+    folder.customIcon = .symbol("heart")
+    XCTAssertNil(folder.fileIcon)
+    XCTAssertTrue(folder.usesSystemIcon)
+    XCTAssertEqual(folder.icon, "heart")
+    folder.customIcon = nil
+    folder.name = "我的文档"
+    XCTAssertEqual(folder.icon, "folder.badge.plus")
+    XCTAssertNil(MenuEntry(name: "工具", group: true).fileIcon)
+    XCTAssertFalse(MenuEntry.formats.contains("folder"))
+  }
+
+  func testCopyPathUsesBuiltInArtworkUnlessCustomized() throws {
+    var item = MenuEntry.copyPath
+    XCTAssertTrue(item.hasBuiltInIcon)
+    XCTAssertFalse(item.usesSystemIcon)
+    XCTAssertEqual(item.fileIcon, .copyPath)
+    XCTAssertFalse(MenuEntry.formats.contains(FileMenuIcon.copyPath.rawValue))
+    item.customIcon = .symbol("doc.on.clipboard")
+    XCTAssertNil(item.fileIcon)
+    XCTAssertTrue(item.usesSystemIcon)
+    item.customIcon = nil
+    item.name = "自定义名称"
+    XCTAssertEqual(item.fileIcon, .copyPath)
+    item.action = nil
+    XCTAssertNil(item.fileIcon)
+  }
+
+  func testFileIconsFollowFormatWithoutOverridingCustomChoices() throws {
+    var entry = MenuEntry(name: "创建文件")
+    XCTAssertEqual(MenuEntry.formats, ["txt", "md", "docx", "json", "html", "swift", "py", "sh"])
+    for ext in MenuEntry.formats {
+      entry.ext = ext
+      XCTAssertEqual(entry.fileIcon?.rawValue, ext)
+      XCTAssertFalse(entry.usesSystemIcon)
+      XCTAssertNil(entry.iconPNG)
+      entry.customIcon = .symbol("doc.badge.plus")
+      XCTAssertTrue(entry.usesSystemIcon)
+      XCTAssertNil(entry.fileIcon)
+      entry.customIcon = .picture(Data())
+      XCTAssertNil(entry.fileIcon)
+      entry.customIcon = nil
+      XCTAssertEqual(entry.fileIcon?.rawValue, ext)
+    }
+    entry.ext = nil
+    XCTAssertNil(entry.fileIcon)
+  }
+
+  @MainActor
+  func testFileIconsHaveDistinctLightAndDarkMenuArtwork() throws {
+    var rendered = Set<Data>()
+    for type in FileMenuIcon.allCases {
+      for dark in [false, true] {
+        let image = type.image(size: 16, dark: dark)
+        XCTAssertEqual(image.size, NSSize(width: 16, height: 16))
+        XCTAssertFalse(image.isTemplate)
+        let rep = try XCTUnwrap(NSBitmapImageRep(data: try XCTUnwrap(image.tiffRepresentation)))
+        XCTAssertTrue(rendered.insert(try XCTUnwrap(rep.representation(using: .png, properties: [:]))).inserted)
+        XCTAssertEqual(rep.colorAt(x: 0, y: 0)?.alphaComponent, 0)
+        var marks = 0
+        for y in (rep.pixelsHigh / 3)..<(rep.pixelsHigh * 4 / 5) {
+          for x in (rep.pixelsWide / 4)..<(rep.pixelsWide * 3 / 4) {
+            let color = try XCTUnwrap(rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
+            guard color.alphaComponent > 0.8 else { continue }
+            let brightness = (color.redComponent + color.greenComponent + color.blueComponent) / 3
+            if dark ? brightness < 0.33 : brightness > 0.70 { marks += 1 }
+          }
+        }
+        XCTAssertGreaterThan(marks, 2, "\(type) dark=\(dark) needs a legible glyph")
+      }
     }
   }
 

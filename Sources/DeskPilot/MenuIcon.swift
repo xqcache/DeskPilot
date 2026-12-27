@@ -101,6 +101,8 @@ enum MenuIcon: Codable, Equatable {
     return NSImage(cgImage: cg, size: NSSize(width: size, height: size))
   }
 
+  static let createFolder = "folder.badge.plus"
+
   static func render(
     symbol: String, png: Data?, background: SymbolBackground? = nil, size: CGFloat = 16
   ) -> NSImage? {
@@ -108,6 +110,12 @@ enum MenuIcon: Codable, Equatable {
     let image =
       NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
       ?? NSImage(systemSymbolName: "app", accessibilityDescription: nil)
+    // Finder tints this template for the menu appearance and highlighted row.
+    if symbol == createFolder, background == nil,
+       let template = image?.withSymbolConfiguration(.preferringMonochrome()) {
+      template.isTemplate = true
+      return template
+    }
     guard let background, let image else { return image }
     let style = NSImage.SymbolConfiguration(pointSize: size, weight: .semibold)
       .applying(.init(paletteColors: [background.foreground]))
@@ -123,5 +131,122 @@ enum MenuIcon: Codable, Equatable {
     }
     badge.isTemplate = false
     return badge
+  }
+}
+
+// Draw at the destination size. Finder and DeskPilot may use different appearances.
+enum FileMenuIcon: String, CaseIterable {
+  case copyPath, txt, md, docx, json, html, swift, py, sh
+
+  static let formats = allCases.filter { $0 != .copyPath }
+
+  private var palette: (light: UInt32, dark: UInt32) {
+    switch self {
+    case .copyPath: return (0x00776F, 0x63E3D2)
+    case .txt: return (0x506780, 0xAEC7E1)
+    case .md: return (0x006D85, 0x69D7EB)
+    case .docx: return (0x1653C3, 0x89B8FF)
+    case .json: return (0x965409, 0xFFD06D)
+    case .html: return (0xBC3E16, 0xFFAA70)
+    case .swift: return (0xCC2847, 0xFF92A2)
+    case .py: return (0x6440BC, 0xBBA4FF)
+    case .sh: return (0x087353, 0x67DEB2)
+    }
+  }
+
+  func image(size: CGFloat, dark: Bool) -> NSImage {
+    let fill = SymbolBackground(dark ? palette.dark : palette.light)
+    let ink = fill.foreground
+    let image = NSImage(size: NSSize(width: size, height: size), flipped: false) { bounds in
+      NSGraphicsContext.saveGraphicsState()
+      defer { NSGraphicsContext.restoreGraphicsState() }
+      let scale = NSAffineTransform()
+      scale.scale(by: bounds.width / 32)
+      scale.concat()
+      if self == .copyPath {
+        fill.color.setFill()
+        NSBezierPath(roundedRect: NSRect(x: 3, y: 1, width: 26, height: 27),
+                     xRadius: 4, yRadius: 4).fill()
+        SymbolBackground(dark ? 0xFFD479 : 0xE79919).color.setFill()
+        NSBezierPath(roundedRect: NSRect(x: 9, y: 23, width: 14, height: 8),
+                     xRadius: 3, yRadius: 3).fill()
+        // A short home path stays readable at Finder's 16-point menu size.
+        let path = NSBezierPath()
+        path.lineWidth = 2.8
+        path.lineCapStyle = .round
+        path.move(to: NSPoint(x: 8, y: 12))
+        path.curve(to: NSPoint(x: 16, y: 12), controlPoint1: NSPoint(x: 11, y: 17),
+                   controlPoint2: NSPoint(x: 13, y: 7))
+        path.move(to: NSPoint(x: 19, y: 7))
+        path.line(to: NSPoint(x: 24, y: 18))
+        ink.setStroke()
+        path.stroke()
+        return true
+      }
+      let paper = NSBezierPath(roundedRect: NSRect(x: 3, y: 1, width: 26, height: 30),
+                               xRadius: 4, yRadius: 4)
+      paper.addClip()
+      let page = NSBezierPath()
+      page.move(to: .zero)
+      for point in [NSPoint(x: 0, y: 31), NSPoint(x: 20, y: 31), NSPoint(x: 29, y: 22),
+                    NSPoint(x: 29, y: 0)] { page.line(to: point) }
+      page.close()
+      fill.color.setFill()
+      page.fill()
+      let fold = NSBezierPath()
+      fold.move(to: NSPoint(x: 20, y: 31))
+      fold.line(to: NSPoint(x: 20, y: 25))
+      fold.curve(to: NSPoint(x: 23, y: 22), controlPoint1: NSPoint(x: 20, y: 23),
+                 controlPoint2: NSPoint(x: 21, y: 22))
+      fold.line(to: NSPoint(x: 29, y: 22))
+      fold.close()
+      ink.withAlphaComponent(dark ? 0.30 : 0.52).setFill()
+      fold.fill()
+
+      func stroke(_ points: [(CGFloat, CGFloat)]) {
+        let line = NSBezierPath()
+        line.lineWidth = 2.5
+        line.lineCapStyle = .round
+        line.lineJoinStyle = .round
+        for (x, y) in points {
+          if line.elementCount == 0 { line.move(to: NSPoint(x: x, y: y)) }
+          else { line.line(to: NSPoint(x: x, y: y)) }
+        }
+        ink.setStroke()
+        line.stroke()
+      }
+      switch self {
+      case .copyPath: break
+      case .txt:
+        for y: CGFloat in [18, 13, 8] { stroke([(9, y), (y == 8 ? 18 : 23, y)]) }
+      case .md:
+        stroke([(8, 8), (8, 18), (12, 12), (16, 18), (16, 8)])
+        stroke([(22, 18), (22, 8)])
+        stroke([(19, 12), (22, 8), (25, 12)])
+      case .html:
+        stroke([(13, 18), (8, 13), (13, 8)])
+        stroke([(19, 18), (24, 13), (19, 8)])
+      case .sh:
+        stroke([(9, 18), (14, 13), (9, 8)])
+        stroke([(16, 8), (23, 8)])
+      case .docx, .json, .swift, .py:
+        let glyph: String
+        switch self {
+        case .docx: glyph = "W"
+        case .json: glyph = "{}"
+        case .swift: glyph = "S"
+        default: glyph = "Py"
+        }
+        let text = NSAttributedString(string: glyph, attributes: [
+          .font: NSFont.systemFont(ofSize: self == .py ? 14 : 16, weight: .heavy),
+          .foregroundColor: ink,
+        ])
+        let size = text.size()
+        text.draw(at: NSPoint(x: 16 - size.width / 2, y: 13 - size.height / 2))
+      }
+      return true
+    }
+    image.isTemplate = false
+    return image
   }
 }

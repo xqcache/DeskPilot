@@ -230,6 +230,11 @@ final class Model: ObservableObject {
     if !access || !wheel.active { wheel.apply(prefs.mouseRuntime) }
   }
   func apply(_ old: Preferences?) {
+    if old?.theme != prefs.theme {
+      NSApp.appearance =
+        prefs.theme == "深色"
+        ? NSAppearance(named: .darkAqua) : prefs.theme == "浅色" ? NSAppearance(named: .aqua) : nil
+    }
     if smoke { return }
     if old == nil || old?.bar != prefs.bar {
       statusController.configure(barPrefs, model: self)
@@ -256,9 +261,6 @@ final class Model: ObservableObject {
     if old?.display != prefs.display {
       if prefs.display { monitors.scan(hardware: false) } else { monitors.reset() }
     }
-    NSApp.appearance =
-      prefs.theme == "深色"
-      ? NSAppearance(named: .darkAqua) : prefs.theme == "浅色" ? NSAppearance(named: .aqua) : nil
   }
   func reloadTree(_ value: MenuTree) { tree = value }
   func commit(_ change: (inout MenuTree) -> Void) {

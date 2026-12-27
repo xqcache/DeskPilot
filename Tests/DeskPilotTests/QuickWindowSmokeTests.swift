@@ -130,6 +130,38 @@ final class QuickWindowSmokeTests: XCTestCase {
     }
   }
 
+  // Inspect the actual two-column host with demo data, never the desktop.
+  @MainActor
+  private func checkAppearance(_ panel: NSWindow, model: Model) async throws {
+    let host = try XCTUnwrap(panel.contentView)
+    func brightness(_ theme: String, expected: NSAppearance.Name) async throws -> [CGFloat] {
+      // Exercise the same preference as General, not a forced window appearance.
+      model.prefs.theme = theme
+      try await Task.sleep(for: .milliseconds(350))
+      XCTAssertEqual(panel.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]), expected)
+      host.layoutSubtreeIfNeeded()
+      let image = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+      host.cacheDisplay(in: host.bounds, to: image)
+      return [0, image.pixelsWide / 2].map { start in
+        var samples = [CGFloat]()
+        for x in stride(from: start + 40, to: start + image.pixelsWide / 2 - 40, by: 12) {
+          for y in stride(from: 30, to: image.pixelsHigh / 2, by: 12) {
+            if let c = image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), c.alphaComponent > 0.2 {
+              samples.append(c.greenComponent)
+            }
+          }
+        }
+        return samples.isEmpty ? 0 : samples.sorted()[samples.count / 2]
+      }
+    }
+    let light = try await brightness("浅色", expected: .aqua)
+    let dark = try await brightness("深色", expected: .darkAqua)
+    print("Dashboard glass light", light, "dark", dark)
+    for side in 0..<2 {
+      XCTAssertGreaterThan(light[side], dark[side] + 0.25, "Both cards must track General → Appearance")
+    }
+  }
+
   @MainActor
   func testMenuWindow() async throws {
     guard ProcessInfo.processInfo.environment["DESKPILOT_WINDOW_TEST"] == "1" else {
@@ -137,6 +169,8 @@ final class QuickWindowSmokeTests: XCTestCase {
     }
     try verifyLamp()
     let app = NSApplication.shared
+    let original = app.appearance
+    defer { app.appearance = original }
     let item = NSStatusBar.system.statusItem(withLength: 30)
     defer { NSStatusBar.system.removeStatusItem(item) }
     let button = try XCTUnwrap(item.button)
@@ -150,6 +184,8 @@ final class QuickWindowSmokeTests: XCTestCase {
     let menu = QuickWindow()
     defer { menu.close() }
     for group: [Metric] in [[], [.memory], [.cpu], [.upload, .download], [.upload], [.download]] {
+      let theme = group.isEmpty ? "跟随系统" : group == [.memory] ? "深色" : group == [.cpu] ? "浅色" : "跟随系统"
+      model.prefs.theme = theme
       menu.toggle(button, model: model, group: group)
       let firstFrame = try XCTUnwrap(app.windows.first {
         $0.isVisible && $0.level == .popUpMenu && $0 is NSPanel
@@ -157,6 +193,10 @@ final class QuickWindowSmokeTests: XCTestCase {
       // Wait through the full entrance, including the staged side card.
       try await Task.sleep(for: .milliseconds(group.isEmpty ? 560 : 760))
       let panel = try XCTUnwrap(app.windows.first { $0.isVisible && $0.level == .popUpMenu && $0 is NSPanel })
+      let expected: NSAppearance.Name? = theme == "深色" ? .darkAqua : theme == "浅色" ? .aqua : nil
+      XCTAssertEqual(app.appearance?.name, expected)
+      XCTAssertNil(panel.appearance, "Dashboard should inherit the app theme")
+      XCTAssertEqual(panel.effectiveAppearance.name, app.effectiveAppearance.name)
       let visible = try XCTUnwrap(panel.screen).visibleFrame
       print("Dashboard frame", panel.frame, "visible", visible)
       XCTAssertEqual(firstFrame, panel.frame, "Dashboard must have its final size before it becomes visible")
@@ -170,6 +210,8 @@ final class QuickWindowSmokeTests: XCTestCase {
         XCTAssertTrue(panel.isVisible)
         XCTAssertEqual(panel.frame.width, 753)
         let cpuFrame = panel.frame
+        try await checkAppearance(panel, model: model)
+        XCTAssertEqual(panel.frame, cpuFrame)
         let selection = try XCTUnwrap(menu.selection)
         // Exercise the real host resizing, not just the arithmetic in QuickPlacement.
         model.remotePrefs.enabled = true

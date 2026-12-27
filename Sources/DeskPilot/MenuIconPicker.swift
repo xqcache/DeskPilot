@@ -2,6 +2,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct MenuItemIcon: View {
+  @Environment(\.colorScheme) private var scheme
   let item: MenuEntry
   var compact = false
   var editing = false
@@ -12,12 +13,19 @@ struct MenuItemIcon: View {
     let size: CGFloat = compact ? 16 : 30
     let png = item.iconPNG
     let background = item.customIcon?.background
-    if png != nil || background != nil,
+    if let icon = item.fileIcon {
+      Image(nsImage: icon.image(size: size, dark: scheme == .dark)).renderingMode(.original)
+        .accessibilityHidden(true)
+    } else if png != nil || background != nil,
       let image = MenuIcon.render(symbol: item.icon, png: png, background: background, size: size)
     {
       Image(nsImage: image).renderingMode(.original).resizable().interpolation(.high)
         .frame(width: size, height: size)
         .accessibilityHidden(true)
+    } else if symbol == MenuIcon.createFolder {
+      Image(systemName: symbol).symbolRenderingMode(.monochrome)
+        .font(.system(size: compact ? 14 : 20, weight: .regular))
+        .frame(width: size, height: size).accessibilityHidden(true)
     } else if compact {
       Image(systemName: symbol).frame(width: size, height: size).accessibilityHidden(true)
     } else if editing || item.customIcon != nil {
@@ -49,7 +57,11 @@ struct MenuIconPicker: View {
   var body: some View {
     HStack(spacing: 10) {
       MenuItemIcon(item: draft, editing: true)
-      if draft.canFollowApp {
+      if draft.hasBuiltInIcon {
+        Button(draft.ext == nil ? "内置图标" : "按文件类型") { selection = nil }
+          .buttonStyle(Pill(primary: selection == nil, small: true))
+          .help(draft.ext == nil ? "恢复随外观切换的内置图标" : "根据文件类型和当前外观自动选择内置图标")
+      } else if draft.canFollowApp {
         Button("跟随应用") { selection = nil }
           .buttonStyle(Pill(primary: selection == nil, small: true))
           .help("使用下方所选应用的图标，切换应用时自动更新")
@@ -65,9 +77,11 @@ struct MenuIconPicker: View {
       Button("自定义图片…", systemImage: "photo") { choosePicture() }
         .buttonStyle(Pill(primary: pictureSelected, small: true))
       Spacer(minLength: 0)
-      Button("恢复默认") { selection = nil }.buttonStyle(InlineAction())
-        .font(.system(size: 13))
-        .disabled(selection == nil)
+      if !draft.hasBuiltInIcon {
+        Button("恢复默认") { selection = nil }.buttonStyle(InlineAction())
+          .font(.system(size: 13))
+          .disabled(selection == nil)
+      }
     }.controlSize(.regular)
       .alert("无法读取图标", isPresented: $invalidImage) {
         Button("好", role: .cancel) {}
@@ -105,7 +119,7 @@ struct SymbolBackgroundPicker: View {
       })
   }
   var body: some View {
-    HStack(spacing: 6) {
+    HStack(spacing: 5) {
       Button("无背景") { selection = nil }
         .buttonStyle(Pill(primary: selection == nil, small: true))
       ForEach(Self.presets, id: \.rgb) { preset in
@@ -127,7 +141,7 @@ struct SymbolBackgroundPicker: View {
       }
       Spacer(minLength: 0)
       HStack(spacing: 2) {
-        Text("自定义").font(.system(size: 13))
+        Text("自定义").font(.system(size: 13)).fixedSize()
         ColorPicker("自定义图标背景色", selection: color, supportsOpacity: false)
           .labelsHidden().fixedSize().clipShape(RoundedRectangle(cornerRadius: 5).inset(by: 3))
           .help("选择自定义背景色")
@@ -196,5 +210,35 @@ struct MenuSymbols: View {
         .overlay { if choices.isEmpty { Text("未找到图标").foregroundStyle(Color.quiet) } }
       Text(hovering ?? selected).font(.system(size: 12)).foregroundStyle(Color.quiet).lineLimit(1)
     }.frame(width: 323).padding(16)
+  }
+}
+
+struct FileFormatPicker: View {
+  @Binding var selection: String
+  @Environment(\.colorScheme) private var scheme
+
+  var body: some View {
+    HStack(spacing: 4) {
+      ForEach(FileMenuIcon.formats, id: \.rawValue) { type in
+        let selected = selection == type.rawValue
+        let name = type == .md ? "Markdown" : type.rawValue.uppercased()
+        Button {
+          selection = type.rawValue
+        } label: {
+          VStack(spacing: 4) {
+            Image(nsImage: type.image(size: 26, dark: scheme == .dark)).renderingMode(.original)
+            Text(type.rawValue.uppercased()).font(.system(size: 10, weight: .semibold))
+              .foregroundStyle(Color.textInk)
+          }
+          .frame(maxWidth: .infinity).frame(height: 58)
+          .background(selected ? Color.action.opacity(0.10) : Color.soft.opacity(0.55),
+                      in: RoundedRectangle(cornerRadius: 9))
+          .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(
+            selected ? Color.action : Color.strokeLine, lineWidth: selected ? 1.5 : 1))
+          .contentShape(Rectangle())
+        }.buttonStyle(.plain).help(name + " (." + type.rawValue + ")")
+          .accessibilityLabel(name).accessibilityAddTraits(selected ? .isSelected : [])
+      }
+    }
   }
 }

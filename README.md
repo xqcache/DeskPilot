@@ -2,12 +2,12 @@
 
 **DeskPilot 是一款原生 macOS 菜单栏工具。** 点击菜单栏的 **D**，就能点选窗口置顶、拖动滑块调亮度，或查看哪些进程正在使用 CPU、GPU 和网络。常用模块可以拖到首屏。
 
-[![macOS 构建与测试](https://github.com/xqcache/DeskPilot/actions/workflows/macos.yml/badge.svg)](https://github.com/xqcache/DeskPilot/actions/workflows/macos.yml) · [MIT 许可证](LICENSE) · [查看完整界面图册](Media/Native-0.6.6/README.md)
+[![macOS 构建与测试](https://github.com/xqcache/DeskPilot/actions/workflows/macos.yml/badge.svg)](https://github.com/xqcache/DeskPilot/actions/workflows/macos.yml) · [MIT 许可证](LICENSE) · [查看完整界面图册](Media/Native-0.6.7/README.md)
 
 **[下载最新版本](https://github.com/xqcache/DeskPilot/releases/latest)** · macOS 14+ · Apple 芯片 / Intel
 
 <p align="center">
-  <a href="Media/Native-0.6.6/Quick-overview-dark.webp"><img src="Media/Native-0.6.6/Quick-overview-dark.webp" width="753" alt="DeskPilot 菜单栏快捷面板和处理器详情"></a>
+  <a href="Media/Native-0.6.7/Quick-overview-dark.webp"><img src="Media/Native-0.6.7/Quick-overview-dark.webp" width="753" alt="DeskPilot 菜单栏快捷面板和处理器详情"></a>
 </p>
 
 ## 主要功能
@@ -15,7 +15,7 @@
 | 功能 | 说明 |
 | --- | --- |
 | 鼠标增强 | 按鼠标及应用配置按键映射、八方向手势、平滑滚动、滚轮缩放、蓝牙电量 |
-| 访达增强 | 右键新建 TXT / Markdown / DOCX，在终端或 VS Code 打开目录，自定义菜单，批量设置默认应用 |
+| 访达增强 | 右键复制文件或文件夹路径，新建 TXT / Markdown / DOCX，在终端或 VS Code 打开目录，自定义菜单，批量设置默认应用 |
 | 全局快捷键 | 启动应用、模拟按键、执行 Shell 命令与 AppleScript |
 | 快捷面板 | 顶部常驻四个仪表和八个快捷开关，下方模块可拖动排序。蓝牙电量可独立显示在面板或菜单栏 |
 | 菜单栏监控 | 最近 60 秒趋势、CPU / GPU / 内存和网速进程排行、系统功率、内外置硬盘温度与健康状态 |
@@ -30,17 +30,17 @@
 
 | 拖动模块，调整首屏 | GPU 高占用进程 | 内置和外置硬盘 |
 | --- | --- | --- |
-| [![模块排序](Media/Native-0.6.6/thumbs/Quick-order-dark.webp)](Media/Native-0.6.6/Quick-order-dark.webp) | [![GPU 使用率与进程排行](Media/Native-0.6.6/thumbs/Quick-gpu.webp)](Media/Native-0.6.6/Quick-gpu.webp) | [![硬盘温度和健康状态](Media/Native-0.6.6/thumbs/Quick-disk-dark.webp)](Media/Native-0.6.6/Quick-disk-dark.webp) |
+| [![模块排序](Media/Native-0.6.7/thumbs/Quick-order-dark.webp)](Media/Native-0.6.7/Quick-order-dark.webp) | [![GPU 使用率与进程排行](Media/Native-0.6.7/thumbs/Quick-gpu.webp)](Media/Native-0.6.7/Quick-gpu.webp) | [![硬盘温度和健康状态](Media/Native-0.6.7/thumbs/Quick-disk-dark.webp)](Media/Native-0.6.7/Quick-disk-dark.webp) |
 
 | 鼠标手势 | 访达增强 |
 | --- | --- |
-| [![鼠标手势](Media/Native-0.6.6/thumbs/鼠标手势-dark.webp)](Media/Native-0.6.6/鼠标手势-dark.webp) | [![访达增强](Media/Native-0.6.6/thumbs/访达增强.webp)](Media/Native-0.6.6/访达增强.webp) |
+| [![鼠标手势](Media/Native-0.6.7/thumbs/鼠标手势-dark.webp)](Media/Native-0.6.7/鼠标手势-dark.webp) | [![访达增强](Media/Native-0.6.7/thumbs/访达增强.webp)](Media/Native-0.6.7/访达增强.webp) |
 
 | 用电统计 | 遥控器与语音输入 |
 | --- | --- |
-| [![用电统计](Media/Native-0.6.6/thumbs/用电统计.webp)](Media/Native-0.6.6/用电统计.webp) | [![遥控器语音输入](Media/Native-0.6.6/thumbs/Remote-2-dark.webp)](Media/Native-0.6.6/Remote-2-dark.webp) |
+| [![用电统计](Media/Native-0.6.7/thumbs/用电统计.webp)](Media/Native-0.6.7/用电统计.webp) | [![遥控器语音输入](Media/Native-0.6.7/thumbs/Remote-2-dark.webp)](Media/Native-0.6.7/Remote-2-dark.webp) |
 
-[浏览完整原生界面图册（浅色 / 深色）](Media/Native-0.6.6/README.md)。截图使用演示数据。
+[浏览完整原生界面图册（浅色 / 深色）](Media/Native-0.6.7/README.md)。截图使用演示数据。
 
 ## 安装与使用
 
@@ -51,7 +51,17 @@
 
 GitHub Actions 构建的软件使用临时签名，未经 Apple 公证，macOS 可能阻止打开。建议核验 Release 附带的 SHA-256 校验文件。
 
+### 在访达中创建文件
+
+在「访达增强 → 右键菜单 → 创建文件」下点「添加文件类型」，可从 TXT、Markdown、DOCX、JSON、HTML、Swift、Python 和 Shell 中选择。「创建文件」分组默认使用单色文件夹加号，随访达的外观和选中状态变色。子菜单按格式显示适配浅色和深色外观的彩色图标。自选的系统图标和图片会保留，点「按文件类型」可恢复内置图标。
+
+### 在访达中复制路径
+
+右键点按文件或文件夹，选择「复制路径」，即可粘贴完整路径。默认的彩色剪贴板图标会随浅色和深色外观切换。若已自定义图标，可在编辑菜单项时点「内置图标」恢复。多选时每行一条。只有完整路径中含空格时才加英文双引号，例如 <code>"/Users/demo/My Files/说明.md"</code>。默认在文件、文件夹和多选菜单中显示，可在「访达增强」中调整显示位置、改名或关闭。删除后可通过「添加菜单项 → 动作类型 → 复制路径」重新添加。
+
 ### 自定义快捷面板
+
+在「通用 → 外观」选择「浅色」或「深色」，设置窗口、快捷面板和指标详情会同步切换。选择「跟随系统」时，三者随 macOS 外观变化。面板上的「深色模式」仅临时切换本次面板外观，下次打开仍使用「通用」中的设置。
 
 在「快捷面板 → 模块排序」拖动模块或点击上下箭头，点「完成」保存。默认将「窗口置顶」放在快捷开关下方，可直接点「点选窗口」。拖动「更多控制」分界线可调整常驻范围，分界线下方的模块默认收起。顶部监控和快捷开关保持原位。
 

@@ -142,8 +142,14 @@ struct Quick: View {
     CGPoint(x: 355, y: selected.compactMap { rowPositions[$0] }.first ?? 98)
   }
 
-  @AppStorage("dashboard.dark") private var dark = true
-  @Environment(\.colorScheme) private var previewScheme
+  // Inherit General → Appearance. A quick toggle lasts only for this presentation.
+  @Environment(\.colorScheme) private var inheritedScheme
+  @State private var temporaryScheme: ColorScheme?
+  private var scheme: ColorScheme { temporaryScheme ?? inheritedScheme }
+  private var darkMode: Binding<Bool> {
+    Binding(get: { scheme == .dark }, set: { temporaryScheme = $0 ? .dark : .light })
+  }
+
   private var app: TargetApp? { model.target }
   private var display: Monitors.Display? {
     monitors.list.first { $0.id == displayID } ?? monitors.list.first
@@ -195,7 +201,9 @@ struct Quick: View {
       if selected.isEmpty { detailHeight = 0 }
     }
     .font(.system(size: 13)).foregroundStyle(.primary).tint(.blue)
-    .environment(\.colorScheme, model.smoke ? previewScheme : (dark ? .dark : .light))
+    .environment(\.colorScheme, scheme)
+    .onChange(of: inheritedScheme) { temporaryScheme = nil }
+    .onChange(of: model.prefs.theme) { temporaryScheme = nil }
     .onChange(of: model.barPrefs.sampled) { _, enabled in
       if !enabled.union(StatusController.gauges).isSuperset(of: selected) { selected = [] }
     }
@@ -222,7 +230,8 @@ struct Quick: View {
             tile(page.rawValue, page.symbol, model.enabled(page))
               .contextMenu { Button("打开" + page.rawValue + "设置") { model.show(page) } }
           }
-          tile("深色模式", "circle.lefthalf.filled", $dark)
+          tile("深色模式", "circle.lefthalf.filled", darkMode)
+            .help("临时切换面板外观，下次打开时使用「通用」中的外观设置")
         }
         Divider()
         if selection.editingModules {
@@ -531,7 +540,7 @@ struct Quick: View {
     return Button { state.wrappedValue.toggle() } label: {
       VStack(spacing: 5) {
         Image(systemName: symbol).font(.system(size: 17, weight: .medium)).frame(height: 21)
-          .foregroundStyle(on ? ((model.smoke ? previewScheme == .dark : dark) ? Color(red: 0.50, green: 0.78, blue: 1) : Color.blue) : Color.primary)
+          .foregroundStyle(on ? (scheme == .dark ? Color(red: 0.50, green: 0.78, blue: 1) : Color.blue) : Color.primary)
         Text(name).font(.system(size: 12, weight: on ? .semibold : .medium)).lineLimit(1)
           .foregroundStyle(.primary)
       }.frame(maxWidth: .infinity).frame(height: 60)

@@ -81,10 +81,16 @@ import FinderSync
   }
   func build(_ items: [Choice], _ req: Request) -> NSMenu {
     let menu = NSMenu()
+    let appearance = NSApp?.effectiveAppearance ?? NSAppearance.currentDrawing()
+    let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
     for item in items {
       let row = NSMenuItem(title: item.name, action: nil, keyEquivalent: "")
-      row.image = MenuIcon.render(
-        symbol: item.icon, png: item.iconPNG, background: item.iconBackground)
+      if let type = item.fileType, let icon = FileMenuIcon(rawValue: type) {
+        row.image = icon.image(size: 16, dark: dark)
+      } else {
+        row.image = MenuIcon.render(
+          symbol: item.icon, png: item.iconPNG, background: item.iconBackground)
+      }
       if item.children.isEmpty {
         var request = req
         request.action = item.id

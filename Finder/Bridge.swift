@@ -20,6 +20,7 @@ struct Choice: Codable {
   var children: [Choice]
   var iconPNG: Data?
   var iconBackground: SymbolBackground?
+  var fileType: String?
 }
 struct Response: Codable {
   var choices: [Choice] = []

@@ -59,7 +59,7 @@ import Security
           tree.children(parent, scene).map {
             Choice(
               id: $0.id, name: $0.name, icon: $0.icon, children: $0.group ? choices($0.id) : [],
-              iconPNG: $0.iconPNG, iconBackground: $0.customIcon?.background)
+              iconPNG: $0.iconPNG, iconBackground: $0.customIcon?.background, fileType: $0.fileIcon?.rawValue)
           }
         }
         finish(Response(choices: choices(nil)))
@@ -71,6 +71,11 @@ import Security
       }
       try item.validate(tree.entries)
       let targets = try MenuEntry.targets(req.paths, dirs: item.directories || item.ext != nil)
+      if item.action == .copyPath {
+        try MenuEntry.copyPaths(targets, to: .general)
+        finish(Response())
+        return
+      }
       if item.ext != nil {
         let files = try targets.map { try item.create(in: $0) }
         FinderReveal.show(files, app: FinderReceipt.containingApp) { finish(Response()) }

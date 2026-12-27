@@ -117,8 +117,7 @@ extension Pilot {
     let script = Rule(
       name: "播放或暂停音乐", combo: Combo(46, Combo.cmd | Combo.opt), kind: .appleScript,
       script: "tell application \"Music\"\n    playpause\nend tell")
-    var group = MenuEntry.defaults[2]
-    group.customIcon = .symbol("folder.fill", background: SymbolBackground(0x5856D6))
+    let group = MenuEntry.defaults[2]
     let sessions = [
       EditSession(item: MenuEntry(name: example.name, rule: example), finder: false),
       EditSession(item: MenuEntry(name: shell.name, rule: shell), finder: false),
@@ -133,6 +132,7 @@ extension Pilot {
       EditSession(
         item: MenuEntry(name: "内置动作", rule: Rule(kind: .builtin, builtin: .pin)), finder: false),
       EditSession(item: MenuEntry.defaults[0]),
+      EditSession(item: .copyPath),
     ]
     var shots: [(String, () -> NSWindow)] = []
     for dark in [false, true] {

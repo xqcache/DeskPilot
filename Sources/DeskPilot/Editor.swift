@@ -47,7 +47,8 @@ struct Editor: View {
   }
   private var desiredHeight: CGFloat {
     if item.group { return 350 }
-    if item.ext != nil { return 520 }
+    if item.action == .copyPath { return menuDraft.usesSystemIcon ? 448 : 402 }
+    if item.ext != nil { return menuDraft.usesSystemIcon ? 552 : 506 }
     switch editor.draft.kind {
     case .app: return finder ? 524 : editor.draft.needsCustom ? 605 : 462
     case .builtin: return 404
@@ -76,7 +77,7 @@ struct Editor: View {
           } else {
             general
           }
-          if !item.group && item.ext == nil { actions }
+          if !item.group && item.ext == nil && item.action == nil { actions }
         }.padding(.horizontal, 30).padding(.vertical, 20)
           .textFieldStyle(.roundedBorder).controlSize(.large).buttonStyle(Pill())
       }
@@ -134,6 +135,7 @@ struct Editor: View {
     .onAppear {
       var r = item.rule
       if finder {
+        if item.action == .copyPath { scenario = SceneKind.allCases.first(where: item.scenes.contains) ?? .file }
         r.name = item.name
         r.enabled = item.enabled
       }
@@ -145,9 +147,16 @@ struct Editor: View {
   }
   private var actionType: Binding<String> {
     Binding(
-      get: { item.ext == nil ? editor.draft.kind.rawValue : "file" },
+      get: { item.action?.rawValue ?? (item.ext == nil ? editor.draft.kind.rawValue : "file") },
       set: { value in
-        if let k = Kind(rawValue: value) {
+        item.action = FinderAction(rawValue: value)
+        if item.action == .copyPath {
+          item.ext = nil
+          item.directories = false
+          if item.scenes == Set(SceneKind.allCases) { item.scenes = MenuEntry.copyPath.scenes }
+          if editor.draft.name.isEmpty { editor.draft.name = MenuEntry.copyPath.name }
+          scenario = SceneKind.allCases.first(where: item.scenes.contains) ?? .file
+        } else if let k = Kind(rawValue: value) {
           item.ext = nil
           editor.draft.kind = k
         } else {
@@ -214,13 +223,15 @@ struct Editor: View {
             Text($0.title).tag($0.rawValue)
           }
           Text("创建文件").tag("file")
+          Text("复制路径").tag(FinderAction.copyPath.rawValue)
         }.pickerStyle(.segmented).labelsHidden()
       }
-      if let ext = item.ext {
+      if item.action == .copyPath {
+        Text("复制完整路径。含空格的路径加双引号，多选时每行一条。")
+          .font(.callout).foregroundStyle(Color.quiet).padding(.leading, 114)
+      } else if let ext = item.ext {
         row("文件类型") {
-          Choice("文件类型", fileFormat, MenuEntry.formats, width: nil) {
-            $0 == "md" ? "Markdown" : $0.uppercased()
-          }
+          FileFormatPicker(selection: fileFormat)
         }
         row("默认文件名") {
           HStack {
