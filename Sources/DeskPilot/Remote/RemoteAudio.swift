@@ -125,34 +125,72 @@ final class VoiceOutput {
   private var queued = 0
   private var generation = 0
   private var target: AudioDeviceID = 0
-  private var unit: AudioUnit?
+  // Never retain an AudioUnit across graph changes. SDK 27 lends the
+  // current output unit only for the duration of the operation.
+  private func withOutput(_ action: (AudioUnit?) -> Bool) -> Bool {
+    #if compiler(>=6.4)
+      if #available(macOS 27, *) {
+        return engine.outputNode.withAudioUnit { action($0) }
+      } else {
+        return action(engine.outputNode.audioUnit)
+      }
+    #else
+      return action(engine.outputNode.audioUnit)
+    #endif
+  }
+
   func start(_ endpoint: LoopDevice) throws {
-    guard let output = engine.outputNode.audioUnit else { throw Issue(L("音频输出不可用。")) }
-    unit = output
-    target = endpoint.device
-    var device = target
-    guard
-      AudioUnitSetProperty(
-        output, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &device, 4)
-        == noErr,
-      isBound
-    else { throw Issue(L("无法打开所选虚拟麦克风。")) }
-    engine.attach(player)
-    engine.connect(player, to: engine.mainMixerNode, format: format)
-    try engine.start()
-    guard isBound else {
-      stop()
-      throw Issue(L("麦克风连接已更改。"))
+    var device = endpoint.device
+    var hasOutput = false
+    let configured = withOutput { output in
+      guard let output else { return false }
+      hasOutput = true
+      return AudioUnitSetProperty(
+        output, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &device, 4
+      ) == noErr
     }
+    guard hasOutput else { throw Issue(L("音频输出不可用。")) }
+    target = endpoint.device
+    guard configured, isBound else { throw Issue(L("无法打开所选虚拟麦克风。")) }
+    engine.attach(player)
+    do {
+      #if compiler(>=6.4)
+        if #available(macOS 27, *) {
+          try engine.connectNode(player, to: engine.mainMixerNode, format: format)
+          try startBoundEngine()
+          try player.playAudio()
+        } else {
+          try startLegacyPlayer()
+        }
+      #else
+        try startLegacyPlayer()
+      #endif
+    } catch {
+      stop()
+      throw error
+    }
+  }
+  @available(macOS, deprecated: 27)
+  private func startLegacyPlayer() throws {
+    engine.connect(player, to: engine.mainMixerNode, format: format)
+    try startBoundEngine()
     player.play()
   }
+
+  private func startBoundEngine() throws {
+    try engine.start()
+    guard isBound else { throw Issue(L("麦克风连接已更改。")) }
+  }
   private var isBound: Bool {
-    var device: AudioDeviceID = 0
-    var n: UInt32 = 4
-    guard let unit else { return false }
-    return AudioUnitGetProperty(
-      unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &device, &n) == 0
-      && device == target
+    guard target != kAudioObjectUnknown else { return false }
+    return withOutput { output in
+      guard let output else { return false }
+      var device: AudioDeviceID = 0
+      var n: UInt32 = 4
+      return AudioUnitGetProperty(
+        output, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &device, &n) == 0
+        && device == target
+    }
   }
   func play(_ samples: [Float]) -> Bool {
     guard !samples.isEmpty, queued < 8000, isBound, engine.isRunning,
@@ -182,6 +220,6 @@ final class VoiceOutput {
     player.stop()
     engine.stop()
     queued = 0
-    unit = nil
+    target = kAudioObjectUnknown
   }
 }

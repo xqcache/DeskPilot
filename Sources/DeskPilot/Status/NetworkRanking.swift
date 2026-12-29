@@ -49,6 +49,7 @@ struct NetworkRanking: Sendable {
     let name: String
     var down = 0.0, up = 0.0
     var proxy = false
+    var missingDetails = false
   }
 
   // The first frame is cumulative. Never add a process summary to its sockets.
@@ -81,6 +82,10 @@ struct NetworkRanking: Sendable {
         // the same process, as do subsequent rows until the next PID.
         guard let pid = owner, let received, let sent, received > 0 || sent > 0 else { continue }
         let interface = fields[labelEnd]
+        guard !interface.isEmpty else { continue }
+        // A local connection is valid detail for its owner even when it is
+        // excluded from the ranking. It says nothing about any other PID.
+        traffic[pid]?.missingDetails = false
         if interface.hasPrefix("lo") {
           // Only the client side of a configured local proxy is application
           // traffic. Discard server replies and unrelated localhost transfers.
@@ -90,7 +95,7 @@ struct NetworkRanking: Sendable {
             continue
           }
           guard proxyEndpoint(label[separator.upperBound...], ports: proxyPorts) else { continue }
-        } else if interface.isEmpty { continue }
+        }
         traffic[pid]?.down += Double(received) / divisor
         traffic[pid]?.up += Double(sent) / divisor
       } else {
@@ -99,6 +104,7 @@ struct NetworkRanking: Sendable {
           let pid = Int32(label[label.index(after: dot)...]), pid > 0 else { continue }
         owner = pid
         traffic[pid] = Traffic(name: String(label[..<dot]))
+        if detailed, received > 0 || sent > 0 { traffic[pid]?.missingDetails = true }
         if !detailed {
           traffic[pid]?.down = Double(received) / divisor
           traffic[pid]?.up = Double(sent) / divisor
@@ -117,6 +123,9 @@ struct NetworkRanking: Sendable {
       if item.down > 0 { down.append(RankedProcess(id: Int(pid), name: item.name, value: item.down)) }
       if item.up > 0 { up.append(RankedProcess(id: Int(pid), name: item.name, value: item.up)) }
     }
+    // Keep usable client rankings. A single unrelated loopback row must
+    // not disguise an otherwise empty, incomplete sample as idle.
+    if down.isEmpty && up.isEmpty && traffic.values.contains(where: \.missingDetails) { return nil }
     func top(_ rows: [RankedProcess]) -> [RankedProcess] {
       Array(rows.sorted { $0.value == $1.value ? $0.id < $1.id : $0.value > $1.value }.prefix(10))
     }
@@ -152,27 +161,18 @@ struct NetworkRanking: Sendable {
   }
 
   static func read(_ process: Process, timeout: TimeInterval) async -> Data? {
-    let pipe = Pipe()
-    process.standardInput = FileHandle.nullDevice
-    process.standardOutput = pipe
-    process.standardError = FileHandle.nullDevice
-    guard !Task.isCancelled else { return nil }
-    do { try process.run() } catch { return nil }
-    // Do not wait indefinitely for EOF. Only stop this sample's own child.
-    let queue = DispatchQueue.global(qos: .utility)
-    let deadline = DispatchWorkItem { if process.isRunning { process.terminate() } }
-    queue.asyncAfter(deadline: .now() + timeout, execute: deadline)
-    defer { deadline.cancel() }
+    let io = ProcessIO()
     return await withTaskCancellationHandler {
       await withCheckedContinuation { continuation in
-        queue.async {
-          let data = pipe.fileHandleForReading.readDataToEndOfFile()
-          process.waitUntilExit()
-          continuation.resume(returning: process.terminationStatus == 0 ? data : nil)
+        DispatchQueue.global(qos: .utility).async {
+          guard let out = try? io.run(process, timeout: timeout), !io.cancelled,
+                out.status == 0, !out.stdout.truncated else {
+            continuation.resume(returning: nil)
+            return
+          }
+          continuation.resume(returning: out.stdout.data)
         }
       }
-    } onCancel: {
-      if process.isRunning { process.terminate() }
-    }
+    } onCancel: { io.stop() }
   }
 }

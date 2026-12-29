@@ -392,3 +392,62 @@ extension MouseTests {
     await MainActor.run { w.stop() }
   }
 }
+
+extension MouseTests {
+  func testContextClickNeverReentersButtonMapping() {
+    var config = MouseConfig()
+    config.protect = false
+    config.profiles["|"] = MouseProfile(mapping: true, actions: [
+      MouseKey.slot(1): .run(.system(.context))
+    ])
+    let wheel = Wheel(preview: MouseRuntime(mouse: true, config: config))
+    var events: [CGEventType] = []
+    InputEvents.contextClick(at: .zero) { event in
+      events.append(event.type)
+      XCTAssertTrue(InputEvents.isSyntheticPointer(event))
+      XCTAssertFalse(wheel.handle(event.type, event))
+    }
+    XCTAssertEqual(events, [.rightMouseDown, .rightMouseUp])
+  }
+  func testLegacyDisabledModifiersRemainExplicitlyDisabled() {
+    var p = Preferences()
+    p.accelerate = nil
+    p.swap = nil
+    p.bypass = nil
+    p.migrateMouse()
+    let rules = p.preview(MouseScope())
+    XCTAssertNil(rules.accelerate)
+    XCTAssertNil(rules.swap)
+    XCTAssertNil(rules.bypass)
+    XCTAssertEqual(p.mouseConfig?.resolved(MouseScope()).accelerate, MouseBoost.none)
+  }
+}
+
+extension MouseTests {
+  @MainActor func testPreviewNeverStartsLiveDeviceInspection() throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let model = Model(smoke: true, previewDirectory: folder)
+    model.page = .mouse
+    model.setSettingsVisible(true)
+    XCTAssertFalse(model.wheel.devices.needsHID)
+    model.setSettingsVisible(false)
+    model.page = .home
+    XCTAssertFalse(model.wheel.devices.needsHID)
+  }
+
+  func testSuspendedMouseRejectsBothMonitoringAndInspection() {
+    let devices = MouseDevices()
+    XCTAssertFalse(devices.needsHID)
+    devices.setPaused(true)
+    devices.setMonitoring(true)
+    devices.inspect(true)
+    XCTAssertFalse(devices.needsHID)
+    devices.setMonitoring(false)
+    devices.testing = true
+    devices.inspect(false)
+    XCTAssertFalse(devices.testing)
+    devices.setPaused(false)
+    XCTAssertFalse(devices.needsHID)
+  }
+}

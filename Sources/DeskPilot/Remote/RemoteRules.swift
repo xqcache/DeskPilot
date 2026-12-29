@@ -98,6 +98,14 @@ struct KeyPlan: Codable, Equatable {
     self.repeatTap = repeatTap
   }
   var clearsInput: Bool { [tap, twice, hold].contains(.system(.clearInput)) }
+  var targetsWindow: Bool {
+    [tap, twice, hold].contains { action in
+      switch action {
+      case .key, .rule, .system(.clearInput), .system(.context): return true
+      default: return false
+      }
+    }
+  }
   var disabled: Bool { self == KeyPlan() }
   var valid: Bool {
     tap.valid && twice.valid && hold.valid && tap != .dictate && twice != .dictate
@@ -116,7 +124,7 @@ struct RemoteBindings: Codable, Equatable {
   var restorable: Bool {
     for map in [global] + Array(apps.values) {
       for plan in map.values {
-        for case .rule(let rule) in [plan.tap, plan.twice, plan.hold] where rule.problem != nil {
+        for case .rule(let rule) in [plan.tap, plan.twice, plan.hold] where rule.definitionProblem != nil {
           return false
         }
       }
@@ -151,6 +159,12 @@ struct RemotePreferences: Codable, Equatable {
     set { if typing { typingOverlay = newValue } else { overlay = newValue } }
   }
   var lowBattery = 10, doubleMS = 250, holdMS = 450, startMS = 350, intervalMS = 80
+  // Older archives have no recording flag and remain opted out.
+  private var usageOptIn: Bool?
+  var recordUsage: Bool {
+    get { usageOptIn == true }
+    set { usageOptIn = newValue }
+  }
   var microphone = "", inputSource = ""
   var shortcut = Combo(63, 0)
   // Keep the original keys for the default profile so old preferences and backups
@@ -239,6 +253,30 @@ struct RemotePreferences: Codable, Equatable {
   private var allBindings: [RemoteBindings] {
     [RemoteBindings(global: global, apps: apps)] + (profiles ?? []).map(\.bindings)
   }
+  mutating func editScriptRules(_ edit: (inout Rule) -> Void) {
+    func update(_ map: inout [String: KeyPlan]) {
+      for (key, var plan) in map {
+        for field in [\KeyPlan.tap, \.twice, \.hold] {
+          guard case .rule(var rule) = plan[keyPath: field] else { continue }
+          edit(&rule)
+          plan[keyPath: field] = .rule(rule)
+        }
+        map[key] = plan
+      }
+    }
+    func updateApps(_ maps: inout [String: [String: KeyPlan]]) {
+      for app in maps.keys { update(&maps[app]!) }
+    }
+    update(&global)
+    updateApps(&apps)
+    if var named = profiles {
+      for i in named.indices {
+        update(&named[i].bindings.global)
+        updateApps(&named[i].bindings.apps)
+      }
+      profiles = named
+    }
+  }
   var restorable: Bool { valid && allBindings.allSatisfy(\.restorable) }
   var valid: Bool {
     guard [0, 5, 10, 15, 20].contains(lowBattery), (150...600).contains(doubleMS),
@@ -260,75 +298,117 @@ struct RemotePreferences: Codable, Equatable {
 
 // Times are monotonic milliseconds. A single timer runs only while a deadline is pending.
 struct RemoteGestures {
+  // The selected mapping can be pinned to an app. The actual destination of
+  // a keystroke is always the focused window, independent of that setting.
+  enum Focus: Equatable {
+    case local(Int)
+    case external(pid_t, AXUIElement)
+
+    static func current() -> Self? {
+      guard let front = NSWorkspace.shared.frontmostApplication else { return nil }
+      let pid = front.processIdentifier
+      if pid == getpid() { return NSApp.keyWindow.map { .local($0.windowNumber) } }
+      let app = AXUIElementCreateApplication(pid)
+      AXUIElementSetMessagingTimeout(app, 0.05)
+      guard let window = Accessibility.child(app, kAXFocusedWindowAttribute),
+        front.isActive, !front.isTerminated else { return nil }
+      return .external(pid, window)
+    }
+  }
+  private let focus: () -> Focus?
+  init(focus: @escaping () -> Focus? = Focus.current) { self.focus = focus }
+
+  // A report can resolve several presses. Finishing dictation or an earlier
+  // action may change focus between resolution and dispatch of a later key.
+  struct Delivery {
+    let action: RemoteAction
+    fileprivate let target: Focus?
+    func resolve(_ current: () -> Focus? = Focus.current) -> RemoteAction? {
+      if let target, target != current() { return nil }
+      return action
+    }
+  }
   private struct Press {
     let plan: KeyPlan
+    let target: Focus?
     var due: Double?, emitted: Bool
+    func delivery(_ action: RemoteAction) -> Delivery {
+      Delivery(action: action, target: target)
+    }
+    func matches(_ current: () -> Focus?) -> Bool {
+      !plan.targetsWindow || (target != nil && target == current())
+    }
   }
   private var held = [RemoteKey: Press]()
-  private var pending = [RemoteKey: (until: Double, plan: KeyPlan)]()
-  // A delayed Backspace or double tap must not land in a newly activated app.
-  mutating func cancelTextGestures() {
-    pending = pending.filter { !$0.value.plan.clearsInput }
-    for (key, press) in held where press.plan.clearsInput {
+  private var pending = [RemoteKey: (until: Double, press: Press)]()
+  mutating func cancelTargetedGestures() {
+    pending = pending.filter { !$0.value.press.plan.targetsWindow }
+    for (key, press) in held where press.plan.targetsWindow {
       held[key]?.due = nil
       held[key]?.emitted = true
     }
   }
   var next: Double? { (held.values.compactMap(\.due) + pending.values.map(\.until)).min() }
   var speaking: Bool { held[.voice]?.plan.hold == .dictate }
-  mutating func advance(_ now: Double, _ prefs: RemotePreferences) -> [RemoteAction] {
-    var out = [RemoteAction]()
+  mutating func advance(_ now: Double, _ prefs: RemotePreferences) -> [Delivery] {
+    var out = [Delivery]()
     for (key, wait) in pending where now >= wait.until {
-      out.append(wait.plan.tap)
+      if wait.press.matches(focus) { out.append(wait.press.delivery(wait.press.plan.tap)) }
       pending[key] = nil
     }
     for (key, var press) in held {
       guard let due = press.due, now >= due else { continue }
-      if press.plan.repeatTap {
-        out.append(press.plan.tap)
+      if !press.matches(focus) {
+        press.due = nil
+      } else if press.plan.repeatTap {
+        out.append(press.delivery(press.plan.tap))
         press.due = now + Double(prefs.intervalMS)
       } else {
-        out.append(press.plan.hold)
+        out.append(press.delivery(press.plan.hold))
         press.due = nil
       }
       press.emitted = true
       held[key] = press
     }
-    return out.filter { $0 != .none }
+    return out.filter { $0.action != .none }
   }
   mutating func update(
     _ keys: Set<RemoteKey>, at now: Double, app: String, prefs p: RemotePreferences
-  ) -> [RemoteAction] {
+  ) -> [Delivery] {
     var out = advance(now, p)
     for (key, press) in held where !keys.contains(key) {
       held[key] = nil
-      if press.emitted { continue }
+      if press.emitted || !press.matches(focus) { continue }
       if press.plan.twice == .none {
-        out.append(press.plan.tap)
+        out.append(press.delivery(press.plan.tap))
       } else {
-        pending[key] = (now + Double(p.doubleMS), press.plan)
+        pending[key] = (now + Double(p.doubleMS), press)
       }
     }
     for key in keys where held[key] == nil {
       let plan = p.mapping(key, app: app)
-      var press = Press(plan: plan, due: nil, emitted: false)
-      if let first = pending.removeValue(forKey: key), first.plan == plan {
-        out.append(plan.twice)
+      let delayed = plan.twice != .none || plan.hold != .none || plan.repeatTap
+      let target = delayed && plan.targetsWindow ? focus() : nil
+      var press = Press(plan: plan, target: target, due: nil, emitted: false)
+      if let first = pending.removeValue(forKey: key), first.press.plan == plan,
+        first.press.matches({ target })
+      {
+        out.append(press.delivery(plan.twice))
         press.emitted = true
       } else if plan.hold == .dictate {
-        out.append(.dictate)
+        out.append(press.delivery(.dictate))
         press.emitted = true
       } else if plan.hold != .none {
         press.due = now + Double(p.holdMS)
       } else {
         if plan.twice == .none {
-          out.append(plan.tap)
+          out.append(press.delivery(plan.tap))
           press.emitted = true
         }
         if plan.repeatTap { press.due = now + Double(p.startMS) }
       }
       held[key] = press
     }
-    return out.filter { $0 != .none }
+    return out.filter { $0.action != .none }
   }
 }

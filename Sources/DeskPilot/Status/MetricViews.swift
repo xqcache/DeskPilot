@@ -505,7 +505,9 @@ struct MetricPopover: View {
           }.font(.system(size: 11)).foregroundStyle(Color.dashboardNote).lineLimit(1).minimumScaleFactor(0.75)
         }
       }.dashboardCard()
-      if key == .cpu || key == .gpu || key == .memory || key.network {
+      if feed.isPaused {
+        Text(L("已暂停")).foregroundStyle(Color.dashboardNote)
+      } else if key == .cpu || key == .gpu || key == .memory || key.network {
         ProcessRanking(metric: combined ? .download : key, interval: interval,
                        recent: feed.recentRanking, recentGPU: feed.recentGPU, preview: !liveProcesses)
       }

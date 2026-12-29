@@ -217,7 +217,32 @@ final class MouseDevices: ObservableObject {
     guard let link = links.first(where: { devices[$0.key]?.id == device })?.value else { return }
     link.write(settings)
   }
+  // Device battery reads are scoped to the settings inspector, independent
+  // of the menu bar and of background input monitoring.
+  let batteries = BatteryMonitor()
+  private var monitoring = false
+  private var inspecting = false
+  private var paused = false
+  var needsHID: Bool { !paused && (monitoring || inspecting) }
+  func setPaused(_ value: Bool) {
+    guard paused != value else { return }
+    paused = value
+    batteries.pause(paused || !inspecting)
+    if needsHID { start() } else { stop() }
+  }
+  func setMonitoring(_ on: Bool) {
+    monitoring = on
+    if on { start() } else if !needsHID { stop() }
+  }
+  func inspect(_ on: Bool) {
+    guard inspecting != on else { return }
+    inspecting = on
+    batteries.pause(paused || !inspecting)
+    if !on { testing = false }
+    if on { rescan() } else if !needsHID { stop() }
+  }
   func rescan() {
+    guard needsHID else { return }
     if manager == nil {
       start()
       return
@@ -230,8 +255,8 @@ final class MouseDevices: ObservableObject {
     }
     for l in links.values { l.read() }
   }
-  func start() {
-    guard manager == nil else { return }
+  private func start() {
+    guard needsHID, manager == nil else { return }
     let m = IOHIDManagerCreate(kCFAllocatorDefault, 0)
     manager = m
     let filters: [[String: Int]] = [
@@ -284,6 +309,7 @@ final class MouseDevices: ObservableObject {
     if opened != 0 { status = L("未能读取部分设备，请检查输入监控权限。") }
   }
   func stop() {
+    guard manager != nil || !links.isEmpty || lastPoint != nil || !lastInput.isEmpty else { return }
     for link in links.values { link.close() }
     links.removeAll()
     if let m = manager {
@@ -291,6 +317,14 @@ final class MouseDevices: ObservableObject {
       IOHIDManagerClose(m, 0)
     }
     manager = nil
+    last = nil
+    observed.removeAll()
+    refreshScreens = 0
+    workspaces.removeAll()
+    lastPoint = nil
+    latestModel = ""
+    latestApp = ""
+    status = ""
     devices.removeAll()
     connected = []
     hardware = [:]

@@ -9,11 +9,18 @@ final class StatisticsDB {
   private(set) var handle: OpaquePointer?
   init(url: URL, readOnly: Bool = false) throws {
     if !readOnly {
-      try FileManager.default.createDirectory(
-        at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+      try PrivateFiles.prepare(url.deletingLastPathComponent())
+      try PrivateFiles.secure(url, create: true)
+      for suffix in ["-wal", "-shm", "-journal"] {
+        try PrivateFiles.secure(URL(fileURLWithPath: url.path + suffix), create: false)
+      }
     }
     let flags = readOnly ? SQLITE_OPEN_READONLY : SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE
-    guard sqlite3_open_v2(url.path, &handle, flags, nil) == SQLITE_OK else { throw Failure() }
+    guard sqlite3_open_v2(url.path, &handle, flags, nil) == SQLITE_OK else {
+      sqlite3_close(handle)
+      handle = nil
+      throw Failure()
+    }
     sqlite3_busy_timeout(handle, 1000)
     if !readOnly {
       try exec("PRAGMA journal_mode=WAL")

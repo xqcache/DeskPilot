@@ -2,12 +2,18 @@ import SwiftUI
 
 struct RemoteUsageView: View {
   @ObservedObject var usage: RemoteUsage
+  @Binding var record: Bool
   @State private var period = UsagePeriod.day
   var body: some View {
     TimelineView(.everyMinute) { context in
       let current = usage.totals(period, at: context.date)
       let peak = max(1, current.presses.values.max() ?? 0)
-      VStack(alignment: .leading, spacing: 14) {
+      VStack(alignment: .leading, spacing: 12) {
+        HStack(spacing: 12) {
+          Label(L("记录遥控器使用统计"), systemImage: "chart.bar").font(.sectionTitle)
+          Spacer()
+          Toggle(L("记录遥控器使用统计"), isOn: $record).toggleStyle(PilotSwitch())
+        }
         if usage.storageIssue { Text(L("本机统计数据库读写失败，新记录可能无法保存。")).foregroundStyle(.orange) }
         HStack {
           Label(L("语音使用"), systemImage: "waveform").font(.sectionTitle)
@@ -66,7 +72,7 @@ struct RemoteUsageView: View {
                   }
                 }.frame(height: 6)
                 Text("\(value)").monospacedDigit().frame(minWidth: 34, alignment: .trailing)
-              }.frame(height: 42)
+              }.frame(height: 38)
             }
           }.padding(.vertical, 7)
         }

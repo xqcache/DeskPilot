@@ -714,3 +714,111 @@ final class MetricTests: XCTestCase {
     XCTAssertThrowsError(try archive.validate())
   }
 }
+
+extension MetricTests {
+  func testInheritedNetworkPipeDoesNotDelayTimeout() async {
+    let child = Process()
+    child.executableURL = URL(fileURLWithPath: "/bin/sh")
+    child.arguments = ["-c", "/bin/sleep 3 & wait"]
+    let start = ProcessInfo.processInfo.systemUptime
+    let data = await NetworkRanking.read(child, timeout: 0.12)
+    XCTAssertNil(data)
+    XCTAssertFalse(child.isRunning)
+    XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - start, 1.5)
+  }
+
+  func testUnrelatedLocalhostTrafficDoesNotMaskAnIncompleteSample() throws {
+    let header = ",interface,bytes_in,bytes_out,\n"
+    let incomplete = header + header + "App.42,,125000,1100,\n"
+    let local = "Local.43,,2400,100,\ntcp4 127.0.0.1:5000<->127.0.0.1:5001,lo0,2400,100,\n"
+    XCTAssertNil(NetworkRanking.parse(incomplete + local, seconds: 1, proxyPorts: [1082]))
+    let complete = incomplete + "tcp4 192.0.2.2:3222<->192.0.2.3:443,en0,125000,1100,\n"
+    let sample = try XCTUnwrap(NetworkRanking.parse(complete + local + "Gone.44,,8,0,\n", seconds: 1))
+    XCTAssertEqual(sample.download.map(\.id), [42])
+    XCTAssertEqual(sample.upload.map(\.id), [42])
+  }
+
+  func testOnlyNonzeroSummaryWithoutDetailsFallsBack() async throws {
+    let header = ",interface,bytes_in,bytes_out,\n"
+    let totals = header + header + "App.42,,125000,1100,\n"
+    var calls = 0
+    let sample = await NetworkRanking.sample(seconds: 2, ports: [1082]) { seconds, ports in
+      calls += 1
+      if !ports.isEmpty { return NetworkRanking.parse(totals, seconds: seconds, proxyPorts: ports) }
+      let summary = ",bytes_in,bytes_out,\n"
+      return NetworkRanking.parse(summary + summary + "App.42,125000,1100,", seconds: seconds)
+    }
+    XCTAssertEqual(calls, 2)
+    XCTAssertEqual(sample?.externalOnly, true)
+    XCTAssertEqual(sample?.download.first?.value, 125)
+    XCTAssertEqual(sample?.upload.first?.value, 1.1)
+    let socket = "tcp4 127.0.0.1:5000<->127.0.0.1:5001,"
+    XCTAssertNil(NetworkRanking.parse(totals + socket + ",125000,1100,", seconds: 1))
+    XCTAssertNil(NetworkRanking.parse(totals + socket + "en0,,,", seconds: 1))
+    let local = try XCTUnwrap(NetworkRanking.parse(totals + socket + "lo0,125000,1100,", seconds: 1))
+    XCTAssertTrue(local.download.isEmpty && local.upload.isEmpty)
+    XCTAssertNotNil(NetworkRanking.parse(header + header + "App.42,,0,0,", seconds: 1))
+  }
+}
+
+extension MetricTests {
+  func testSensorDiscoveryRecoversFromOpenReadAndPartialEnumeration() {
+    var opens = 0, counts = 0, powerInfo = 0
+    #if arch(arm64)
+      let cpu: UInt32 = 0x5470_3031, gpu: UInt32 = 0x5467_3031 // Tp01, Tg01
+    #else
+      let cpu: UInt32 = 0x5443_3044, gpu: UInt32 = 0x5447_3044 // TC0D, TG0D
+    #endif
+    let sampler = SystemSampler {
+      opens += 1
+      if opens < 2 { return nil }
+      return SMCReader { op, key, index, _ in
+        var response = [UInt32](repeating: 0, count: 20)
+        switch op {
+        case .read where key == 0x234b_4559:
+          counts += 1
+          if counts == 1 { return nil }
+          response[12] = UInt32(2).bigEndian
+        case .index:
+          if index == 1 && counts == 2 { return nil }
+          response[0] = index == 0 ? cpu : gpu
+        case .info:
+          if key == 0x5053_5452 {
+            powerInfo += 1
+            if powerInfo == 1 { return nil }
+          }
+          response[7] = 4
+          response[8] = 0x666c_7420
+        case .read:
+          response[12] = Float(key == cpu ? 45 : key == gpu ? 53 : 36).bitPattern
+        }
+        return response
+      }
+    }
+    let metrics: Set<Metric> = [.power, .cpuTemp, .gpuTemp]
+    for time in 0...9 { XCTAssertTrue(sampler.sample(metrics, at: Double(time)).isEmpty) }
+    XCTAssertEqual(opens, 2)
+    XCTAssertEqual(counts, 1)
+    XCTAssertEqual(powerInfo, 1)
+    let partial = sampler.sample(metrics, at: 10)
+    XCTAssertEqual(partial[.cpuTemp]?.value, 45)
+    XCTAssertNil(partial[.gpuTemp])
+    XCTAssertEqual(partial[.power]?.value, 36)
+    XCTAssertEqual(sampler.sample(metrics, at: 19)[.cpuTemp]?.value, 45)
+    XCTAssertEqual(counts, 2)
+    XCTAssertEqual(sampler.sample(metrics, at: 20)[.gpuTemp]?.value, 53)
+    XCTAssertEqual(sampler.sample(metrics, at: 99)[.cpuTemp]?.value, 45)
+    XCTAssertEqual(counts, 3)
+    XCTAssertEqual(powerInfo, 2)
+  }
+
+  func testRepeatedSensorFailureBacksOffAndNewSessionRetriesImmediately() {
+    var attempts = 0
+    let sampler = SystemSampler { attempts += 1; return nil }
+    for time in 0...600 { _ = sampler.sample([.cpuTemp], at: Double(time)) }
+    XCTAssertEqual(attempts, 7) // 0, 5, 15, 35, 75, 155, 315
+    _ = sampler.sample([], at: 601)
+    _ = sampler.sample([.power], at: 602)
+    XCTAssertEqual(attempts, 8)
+  }
+}

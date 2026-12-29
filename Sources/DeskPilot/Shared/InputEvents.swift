@@ -42,6 +42,26 @@ enum EditableText {
 }
 
 enum InputEvents {
+  // All synthetic pointer input shares one origin, including events posted at
+  // the HID tap, which will reach the session tap again.
+  private static let pointerMarker: Int64 = 0x44_5057_4845_454c
+  static func tagPointer(_ event: CGEvent) {
+    event.setIntegerValueField(.eventSourceUserData, value: pointerMarker)
+  }
+  static func isSyntheticPointer(_ event: CGEvent) -> Bool {
+    event.getIntegerValueField(.eventSourceUserData) == pointerMarker
+  }
+  static func contextClick(at point: CGPoint, post: (CGEvent) -> Void) {
+    guard let down = CGEvent(mouseEventSource: nil, mouseType: .rightMouseDown,
+                             mouseCursorPosition: point, mouseButton: .right),
+          let up = CGEvent(mouseEventSource: nil, mouseType: .rightMouseUp,
+                           mouseCursorPosition: point, mouseButton: .right) else { return }
+    for event in [down, up] {
+      tagPointer(event)
+      post(event)
+    }
+  }
+
   static func send(_ combo: Combo, down: Bool) {
     guard combo.code < 128,
       let event = CGEvent(
@@ -82,11 +102,7 @@ enum InputEvents {
     } else if s == .clearInput {
       EditableText.clear()
     } else if s == .context, let point = CGEvent(source: nil)?.location {
-      for type in [CGEventType.rightMouseDown, .rightMouseUp] {
-        CGEvent(
-          mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .right)?
-          .post(tap: .cghidEventTap)
-      }
+      contextClick(at: point) { $0.post(tap: .cghidEventTap) }
     } else if s == .desktop {
       tap(Combo(103, 0))
     } else if s == .mission {

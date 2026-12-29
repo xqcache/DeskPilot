@@ -108,8 +108,28 @@ import FinderSync
   }
   @objc func performAction(_ sender: NSMenuItem) {
     guard let request = actions[sender.tag] else { return }
-    send(request) { response in
-      if response == nil || response?.failure != nil { DispatchQueue.main.async { NSSound.beep() } }
+    perform(request)
+  }
+  private func perform(_ request: Request) {
+    send(request) { [weak self] response in
+      guard let response else { DispatchQueue.main.async { NSSound.beep() }; return }
+      guard let failure = response.failure else { return }
+      DispatchQueue.main.async {
+        let alert = NSAlert()
+        alert.messageText = "DeskPilot"
+        alert.informativeText = failure
+        guard let directories = response.retryDirectories, !directories.isEmpty else {
+          alert.addButton(withTitle: L("好"))
+          alert.runModal()
+          return
+        }
+        alert.addButton(withTitle: L("仅重试失败目录"))
+        alert.addButton(withTitle: L("取消"))
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        var retry = request
+        retry.retryDirectories = directories
+        self?.perform(retry)
+      }
     }
   }
 }

@@ -38,7 +38,7 @@ enum InputAction: Codable, Equatable {
     case .none: return L("未设置")
     case .key(let k): return k.label
     case .system(let s): return s.rawValue.uiText
-    case .rule(let r): return r.name
+    case .rule(let r): return r.enabled ? r.name : r.name + " · " + L("已禁用")
     }
   }
   var repeatable: Bool {
@@ -51,7 +51,9 @@ enum InputAction: Codable, Equatable {
   var valid: Bool {
     switch self {
     case .key(let c): return c.code < 128 && c.modifiers & ~Combo.mask == 0
-    case .rule(let r): return r.enabled && !r.name.trimmed.isEmpty && r.combo == nil
+    case .rule(let r):
+      return (r.enabled || r.kind == .shell || r.kind == .appleScript)
+        && !r.name.trimmed.isEmpty && r.combo == nil
     default: return true
     }
   }

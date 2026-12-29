@@ -13,10 +13,14 @@ final class Store: ObservableObject {
   private let file: URL
   private var observers: [NSObjectProtocol] = []
   let runner = Runner()
-  init(file: URL = Configuration.url, keys: KeyRegistry = HotKeys()) {
+  init(file: URL = Configuration.url, keys: KeyRegistry = HotKeys(), paused: Bool = false) {
+    self.paused = paused
     self.file = file
     self.keys = keys
-    do { rules = try Configuration.load(file).rules } catch {
+    do {
+      if file == Configuration.url { try PrivateFiles.secure(file, create: false) }
+      rules = try Configuration.load(file).rules
+    } catch {
       readOnly = true
       message = L("配置读取失败，已保留原文件。\(error.localizedDescription)")
     }
@@ -73,7 +77,7 @@ final class Store: ObservableObject {
     keys.retainOnly(used)
     errors = issues
   }
-  static func validate(_ rule: Rule, among existing: [Rule]) -> String? {
+  static func validate(_ rule: Rule, among existing: [Rule], checkAvailability: Bool = true) -> String? {
     if rule.name.trimmed.isEmpty { return L("请输入名称。") }
     guard let combo = rule.combo, combo.valid else { return L("请录制带有 ⌘、⌥ 或 ⌃ 的组合键。") }
     if let conflict = existing.first(where: {
@@ -81,7 +85,7 @@ final class Store: ObservableObject {
     }) {
       return L("此组合键已分配给“\(conflict.name)”。")
     }
-    return rule.problem
+    return checkAvailability && rule.enabled ? rule.problem : rule.definitionProblem
   }
   func save(_ rule: Rule) -> String? {
     if let error = Self.validate(rule, among: rules) { return error }
@@ -97,6 +101,13 @@ final class Store: ObservableObject {
     return commit(updated)
   }
   func delete(_ rule: Rule) -> String? { commit(rules.filter { $0.id != rule.id }) }
+  // Only the confirmed restore transaction may lift the read-only state.
+  func didRestore(_ items: [Rule]) {
+    readOnly = false
+    message = ""
+    rules = items
+    reconcile()
+  }
   func replace(_ items: [Rule]) -> String? { commit(items) }
   private func commit(_ updated: [Rule]) -> String? {
     defer { reconcile() }

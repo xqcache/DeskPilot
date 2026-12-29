@@ -42,7 +42,13 @@ import Security
       let req = try JSONDecoder().decode(Request.self, from: data)
       discovery = req.action == nil
       warmup = discovery && req.warmup == true
-      let tree = try MenuTree.load()
+      let probe = AppLanguage.isMenuProbe
+      if probe && !discovery { throw Issue(L("该菜单已停用。")) }
+      if !probe && FinderPause.active() {
+        finish(Response(failure: discovery ? nil : L("已暂停")))
+        return
+      }
+      let tree = try probe ? MenuTree() : MenuTree.load()
       if warmup {
         finish(Response())
         report(menu: false, failed: false)
@@ -72,14 +78,19 @@ import Security
       }
       try item.validate(tree.entries)
       let targets = try MenuEntry.targets(req.paths, dirs: item.directories || item.ext != nil)
+      if req.retryDirectories != nil, item.ext == nil { throw Issue(L("该菜单已停用。")) }
       if item.action == .copyPath {
         try MenuEntry.copyPaths(targets, to: .general)
         finish(Response())
         return
       }
       if item.ext != nil {
-        let files = try targets.map { try item.create(in: $0) }
-        FinderReveal.show(files, app: FinderReceipt.containingApp) { finish(Response()) }
+        let result = try item.createFiles(in: targets, retry: req.retryDirectories)
+        let response = Response(failure: result.message,
+          retryDirectories: result.failed.isEmpty ? nil : result.failed.map(\.path))
+        guard !result.files.isEmpty else { finish(response); return }
+        let app = result.failed.isEmpty ? FinderReceipt.containingApp : nil
+        FinderReveal.show(result.files, app: app) { finish(response) }
         return
       }
       var rule = item.rule

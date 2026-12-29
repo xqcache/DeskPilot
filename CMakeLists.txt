@@ -46,6 +46,7 @@ file(GLOB shared_sources CONFIGURE_DEPENDS "${pilot_sources}/Shared/*.swift")
 function(check_feature name)
     add_test(NAME "Isolation.${name}"
         COMMAND xcrun swiftc -typecheck -whole-module-optimization -parse-as-library
+                -target "${CMAKE_HOST_SYSTEM_PROCESSOR}-apple-macosx14.0"
                 -module-name "Check${name}" Rule.swift StatisticsDB.swift ${shared_sources} ${ARGN}
         WORKING_DIRECTORY "${pilot_sources}")
 endfunction()
@@ -64,7 +65,13 @@ check_feature(PinPlacement PinPlacement.swift PinFrame.swift PinBorder.swift)
 add_test(NAME SwiftTests
     COMMAND "${CMAKE_COMMAND}" -E env "DESKPILOT_TEST_APP=${app}"
         swift test --configuration "${config}" --scratch-path "${out}/swiftpm"
+            --skip QuickWindowSmokeTests
     WORKING_DIRECTORY "${src}")
+add_test(NAME SwiftWindows
+    COMMAND /bin/bash "${src}/Tools/check-windows.sh" "${config}" "${out}" "${app}"
+    WORKING_DIRECTORY "${src}")
+set_tests_properties(SwiftWindows PROPERTIES DEPENDS SwiftTests SKIP_RETURN_CODE 77 TIMEOUT 180)
+add_test(NAME ReleaseNotes COMMAND python3 "${src}/Tests/ReleaseNotesTests.py")
 add_test(NAME FinderXPC
     COMMAND "${CMAKE_COMMAND}" -E env "APP_OUTPUT=${app}" ./test-xpc.sh "${config}"
     WORKING_DIRECTORY "${src}")

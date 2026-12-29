@@ -48,6 +48,8 @@ final class RemoteTests: XCTestCase {
     defer { try? FileManager.default.removeItem(at: dir) }
     let url = dir.appending(path: "test.sqlite3")
     let usage = RemoteUsage(storage, url: url)
+    usage.setRecording(true)
+    usage.flush()
     func date(_ year: Int, _ month: Int, _ day: Int) -> Date {
       UsagePeriod.calendar.date(from: DateComponents(year: year, month: month, day: day, hour: 12))!
     }
@@ -60,6 +62,8 @@ final class RemoteTests: XCTestCase {
     usage.voice(samples: 0, started: today)
     usage.flush()
     let restored = RemoteUsage(storage, url: url)
+    restored.setRecording(true)
+    restored.flush()
     XCTAssertEqual(restored.totals(.day, at: today).sessions, 1)
     XCTAssertEqual(restored.totals(.week, at: today).sessions, 3)
     XCTAssertEqual(restored.totals(.week, at: today).duration, "1 分 30 秒")
@@ -103,10 +107,10 @@ final class RemoteTests: XCTestCase {
     var stream = RemoteStream()
     XCTAssertTrue(stream.configure([11, 1, 0, 2, 3, 0, 120, 0, 0]))
     XCTAssertTrue(stream.begin([4, 1, 2, 1]))
-    var gestures = RemoteGestures()
+    var gestures = RemoteGestures(focus: { .local(1) })
     let prefs = RemotePreferences()
     XCTAssertEqual(prefs.shortcut.code, 63)
-    XCTAssertEqual(gestures.update([.voice], at: 10, app: "", prefs: prefs), [.dictate])
+    XCTAssertEqual(gestures.update([.voice], at: 10, app: "", prefs: prefs).map(\.action), [.dictate])
     XCTAssertEqual(stream.receive(Data(repeating: 0, count: 120)).count, 240)
     var edges = RemoteKeyEdges()
     edges.arm([96], now: 0)
@@ -409,12 +413,12 @@ final class RemoteTests: XCTestCase {
   }
   func testOneHundredVoiceSessions() {
     var d = RemoteStream()
-    var g = RemoteGestures()
+    var g = RemoteGestures(focus: { .local(1) })
     let p = RemotePreferences()
     XCTAssertTrue(d.configure([11, 1, 0, 2, 3, 0, 120]))
     for i in 0..<100 {
       let t = Double(i) * 100
-      XCTAssertEqual(g.update([.voice], at: t, app: "", prefs: p), [.dictate])
+      XCTAssertEqual(g.update([.voice], at: t, app: "", prefs: p).map(\.action), [.dictate])
       XCTAssertTrue(g.speaking)
       XCTAssertTrue(g.update([.voice], at: t + 10, app: "", prefs: p).isEmpty)
       XCTAssertTrue(d.begin([4, 1, 2, UInt8(i)]))
@@ -435,13 +439,13 @@ final class RemoteTests: XCTestCase {
     let keys = report.filter { p.bindings.handlesShared($0, app: app) }
     XCTAssertEqual(keys, [.back])
     XCTAssertFalse(p.bindings.handlesShared(.left, app: app))
-    var gesture = RemoteGestures()
+    var gesture = RemoteGestures(focus: { .local(1) })
     let backspace = KeyPlan(.key(Combo(51, 0)), twice: .system(.clearInput))
     XCTAssertTrue(gesture.update(keys, at: 0, app: app, prefs: p).isEmpty)
     XCTAssertTrue(gesture.update(keys, at: 2000, app: app, prefs: p).isEmpty)
     XCTAssertTrue(gesture.update([], at: 2100, app: app, prefs: p).isEmpty)
     XCTAssertTrue(gesture.advance(2349, p).isEmpty)
-    XCTAssertEqual(gesture.advance(2350, p), [backspace.tap])
+    XCTAssertEqual(gesture.advance(2350, p).map(\.action), [backspace.tap])
     XCTAssertNil(gesture.next)
 
     let escape = KeyPlan(.key(Combo(53, 0)))
@@ -459,10 +463,10 @@ final class RemoteTests: XCTestCase {
     XCTAssertFalse(clear.repeatable)
     for key in RemoteKey.allCases {
       if key != .back { p.change(key, app: "", plan: RemoteKey.back.defaults) }
-      var g = RemoteGestures()
+      var g = RemoteGestures(focus: { .local(1) })
       XCTAssertTrue(g.update([key], at: 0, app: "", prefs: p).isEmpty)
       XCTAssertTrue(g.update([], at: 30, app: "", prefs: p).isEmpty)
-      XCTAssertEqual(g.update([key], at: 110, app: "", prefs: p), [clear])
+      XCTAssertEqual(g.update([key], at: 110, app: "", prefs: p).map(\.action), [clear])
       XCTAssertTrue(g.update([], at: 160, app: "", prefs: p).isEmpty)
       XCTAssertTrue(g.advance(999, p).isEmpty)
       XCTAssertNil(g.next)
@@ -472,14 +476,14 @@ final class RemoteTests: XCTestCase {
     XCTAssertEqual(saved.mapping(.menu, app: "").twice, clear)
   }
   func testSwitchingAppsCancelsDelayedTextActions() {
-    var g = RemoteGestures()
+    var g = RemoteGestures(focus: { .local(1) })
     let p = RemotePreferences()
     _ = g.update([.back], at: 0, app: "A", prefs: p)
     _ = g.update([], at: 30, app: "A", prefs: p)
-    g.cancelTextGestures()
+    g.cancelTargetedGestures()
     XCTAssertNil(g.next)
     XCTAssertTrue(g.update([.back], at: 60, app: "B", prefs: p).isEmpty)
-    g.cancelTextGestures()
+    g.cancelTargetedGestures()
     XCTAssertTrue(g.update([], at: 80, app: "C", prefs: p).isEmpty)
     XCTAssertNil(g.next)
   }
@@ -512,28 +516,28 @@ final class RemoteTests: XCTestCase {
       EditableText.accepts(role: kAXTextFieldRole, subrole: nil, enabled: false, writable: true))
   }
   func testRepeatsAndRelease() {
-    var g = RemoteGestures()
+    var g = RemoteGestures(focus: { .local(1) })
     let p = RemotePreferences()
-    XCTAssertEqual(g.update([.up], at: 0, app: "", prefs: p), [.key(Combo(126, 0))])
+    XCTAssertEqual(g.update([.up], at: 0, app: "", prefs: p).map(\.action), [.key(Combo(126, 0))])
     XCTAssertTrue(g.advance(349, p).isEmpty)
-    XCTAssertEqual(g.advance(350, p), [.key(Combo(126, 0))])
+    XCTAssertEqual(g.advance(350, p).map(\.action), [.key(Combo(126, 0))])
     XCTAssertEqual(g.next, 430)
     XCTAssertTrue(g.update([], at: 429, app: "", prefs: p).isEmpty)
     XCTAssertNil(g.next)
     for i in 1...1000 {
       let t = Double(i) * 500
-      XCTAssertEqual(g.update([.louder], at: t, app: "", prefs: p), [.system(.louder)])
+      XCTAssertEqual(g.update([.louder], at: t, app: "", prefs: p).map(\.action), [.system(.louder)])
       XCTAssertTrue(g.update([], at: t + 45, app: "", prefs: p).isEmpty)
       XCTAssertNil(g.next)
     }
   }
   func testDoubleAndLongPress() {
     var p = RemotePreferences()
-    var g = RemoteGestures()
+    var g = RemoteGestures(focus: { .local(1) })
     p.global[RemoteKey.ok.rawValue] = KeyPlan(
       .system(.play), twice: .system(.next), hold: .system(.mute))
     func event(_ down: Bool, _ t: Double) -> [RemoteAction] {
-      g.update(down ? [.ok] : [], at: t, app: "", prefs: p)
+      g.update(down ? [.ok] : [], at: t, app: "", prefs: p).map(\.action)
     }
     XCTAssertTrue(event(true, 0).isEmpty)
     XCTAssertTrue(event(false, 60).isEmpty)
@@ -541,11 +545,11 @@ final class RemoteTests: XCTestCase {
     XCTAssertTrue(event(false, 200).isEmpty)
     XCTAssertNil(g.next)
     XCTAssertTrue(event(true, 300).isEmpty)
-    XCTAssertEqual(g.advance(750, p), [.system(.mute)])
+    XCTAssertEqual(g.advance(750, p).map(\.action), [.system(.mute)])
     XCTAssertTrue(event(false, 800).isEmpty)
     XCTAssertTrue(event(true, 900).isEmpty)
     XCTAssertTrue(event(false, 950).isEmpty)
-    XCTAssertEqual(g.advance(1200, p), [.system(.play)])
+    XCTAssertEqual(g.advance(1200, p).map(\.action), [.system(.play)])
   }
   func testScopesAndBackups() throws {
     let old = try JSONEncoder().encode(Preferences())
@@ -584,7 +588,7 @@ final class RemoteTests: XCTestCase {
       name: "脚本", kind: .shell, fromFile: true, file: "/nonexistent/DeskPilot/test.sh")
     p.change(.ok, app: "", plan: KeyPlan(.rule(missing)))
     XCTAssertTrue(p.valid)
-    XCTAssertFalse(p.restorable)
+    XCTAssertTrue(p.restorable)
     XCTAssertEqual(p.mapping(.up, app: "").tap, .key(Combo(126, 0)))
     p.change(.ok, app: "", plan: KeyPlan(hold: .dictate))
     XCTAssertFalse(p.valid)
@@ -710,5 +714,86 @@ final class RemoteTests: XCTestCase {
     let duplicate = try JSONDecoder().decode(
       RemotePreferences.self, from: JSONSerialization.data(withJSONObject: fields))
     XCTAssertFalse(duplicate.valid)
+  }
+}
+
+extension RemoteTests {
+  func testFocusIsRecheckedAtRemoteDispatch() throws {
+    let close = RemoteAction.key(Combo(13, Combo.cmd))
+    var prefs = RemotePreferences()
+    prefs.change(.ok, app: "A", plan: KeyPlan(hold: close))
+    var g = RemoteGestures(focus: { .local(4) })
+    _ = g.update([.ok], at: 0, app: "A", prefs: prefs)
+    let pending = try XCTUnwrap(g.advance(800, prefs).first)
+    XCTAssertNil(pending.resolve { .local(5) })
+    XCTAssertNil(pending.resolve { nil })
+    XCTAssertEqual(pending.resolve { .local(4) }, close)
+    let volume = try XCTUnwrap(g.update([.louder], at: 1000, app: "A", prefs: prefs).first)
+    XCTAssertEqual(volume.resolve { nil }, .system(.louder))
+  }
+
+  func testDelayedRemoteActionsStayWithOriginalWindow() {
+    var destination: RemoteGestures.Focus? = .local(1)
+    let close = RemoteAction.key(Combo(13, Combo.cmd))
+    var prefs = RemotePreferences()
+    prefs.change(.back, app: "A", plan: KeyPlan(close, twice: .key(Combo(3, Combo.cmd))))
+    prefs.change(.ok, app: "A", plan: KeyPlan(hold: close))
+    var g = RemoteGestures(focus: { destination })
+    _ = g.update([.back], at: 0, app: "A", prefs: prefs)
+    _ = g.update([], at: 10, app: "A", prefs: prefs)
+    g.cancelTargetedGestures()
+    XCTAssertTrue(g.advance(500, prefs).isEmpty)
+    _ = g.update([.ok], at: 600, app: "A", prefs: prefs)
+    destination = .local(2)
+    XCTAssertTrue(g.advance(1200, prefs).isEmpty)
+    XCTAssertTrue(g.update([], at: 1210, app: "A", prefs: prefs).isEmpty)
+    _ = g.update([.back], at: 1300, app: "A", prefs: prefs)
+    _ = g.update([], at: 1310, app: "A", prefs: prefs)
+    destination = .local(3)
+    XCTAssertTrue(g.update([.back], at: 1320, app: "A", prefs: prefs).isEmpty)
+    _ = g.update([], at: 1330, app: "A", prefs: prefs)
+    XCTAssertEqual(g.advance(1700, prefs).map(\.action), [close])
+    _ = g.update([.up], at: 1800, app: "A", prefs: prefs)
+    destination = nil
+    XCTAssertTrue(g.advance(2300, prefs).isEmpty)
+    XCTAssertNil(g.next)
+    _ = g.update([.louder], at: 2400, app: "A", prefs: prefs)
+    g.cancelTargetedGestures()
+    XCTAssertEqual(g.advance(2900, prefs).map(\.action), [.system(.louder)])
+  }
+}
+
+extension RemoteTests {
+  func testUsageIsOptInAndDoesNotRecordAcrossDisable() throws {
+    let suite = "DeskPilot-private-" + UUID().uuidString
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    let folder = FileManager.default.temporaryDirectory.appending(path: suite)
+    let url = folder.appending(path: "remote.db")
+    defer {
+      defaults.removePersistentDomain(forName: suite)
+      try? FileManager.default.removeItem(at: folder)
+    }
+    let usage = RemoteUsage(defaults, url: url)
+    XCTAssertFalse(RemotePreferences().recordUsage)
+    usage.press([.ok])
+    usage.voice(samples: 1, started: Date())
+    usage.flush()
+    XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+    usage.setRecording(true)
+    usage.press([.ok])
+    usage.setRecording(false)
+    usage.press([.ok])
+    usage.voice(samples: 1, started: Date())
+    usage.setRecording(true)
+    usage.press([.voice])
+    usage.flush()
+    let saved = usage.totals(.all, at: Date())
+    XCTAssertEqual(saved.count, 2)
+    XCTAssertEqual(saved.samples, 0)
+    let memory = RemoteUsage(nil, url: folder.appending(path: "preview.db"))
+    memory.setRecording(true)
+    memory.press([.voice])
+    memory.flush()
+    XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appending(path: "preview.db").path))
   }
 }

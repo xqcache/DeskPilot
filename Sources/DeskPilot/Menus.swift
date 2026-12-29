@@ -98,7 +98,7 @@ struct MenuEntry: Identifiable, Codable, Equatable {
       Self(name: "在 VS Code 中打开", rule: Rule(appID: "com.microsoft.VSCode")), g,
     ] + formats.prefix(3).map { Self(parent: g.id, name: title($0), ext: $0) } + [copyPath]
   }()
-  func validate(_ list: [Self]) throws {
+  func validate(_ list: [Self], checkAvailability: Bool = true) throws {
     switch customIcon {
     case .symbol(let name, _) where name.isEmpty || name.count > 128: throw Issue(L("系统图标名称无效。"))
     case .picture(let data) where MenuIcon.pictureImage(data, size: 16) == nil:
@@ -122,7 +122,7 @@ struct MenuEntry: Identifiable, Codable, Equatable {
       guard Self.formats.contains(ext), !base.trimmed.isEmpty,
         base.rangeOfCharacter(from: CharacterSet(charactersIn: "/:\0")) == nil
       else { throw Issue(L("请检查文件类型和文件名。")) }
-    } else if let issue = rule.problem {
+    } else if let issue = checkAvailability ? rule.problem : rule.definitionProblem {
       throw Issue(issue)
     }
   }
@@ -172,6 +172,37 @@ struct MenuEntry: Identifiable, Codable, Equatable {
       return prefix + "    " + path
     }.joined(separator: "\n")
   }
+  struct Creation {
+    var files = [URL]()
+    var failed = [URL]()
+    var errors = [String]()
+    var message: String? {
+      guard !failed.isEmpty else { return nil }
+      var rows = [L("已创建 \(files.count) 个文件，\(failed.count) 个目录创建失败。")]
+      rows += errors.prefix(5)
+      if errors.count > 5 { rows.append(L("另有 \(errors.count - 5) 个目录创建失败。")) }
+      return rows.joined(separator: "\n")
+    }
+  }
+
+  // Keep the original selection for scene validation, including multiple-only
+  // actions. A retry can narrow these targets but cannot add a new directory.
+  func createFiles(in directories: [URL], retry: [String]? = nil) throws -> Creation {
+    let selected = Set(retry ?? directories.map(\.path))
+    guard !selected.isEmpty, selected.isSubset(of: directories.map(\.path)) else {
+      throw Issue(L("路径不可用。"))
+    }
+    var result = Creation()
+    for dir in directories where selected.contains(dir.path) {
+      do { result.files.append(try create(in: dir)) }
+      catch {
+        result.failed.append(dir)
+        result.errors.append("\(dir.path) · \(error.localizedDescription)")
+      }
+    }
+    return result
+  }
+
   func create(in dir: URL) throws -> URL {
     guard let ext, Self.formats.contains(ext), !base.trimmed.isEmpty,
       base.rangeOfCharacter(from: CharacterSet(charactersIn: "/:\0")) == nil
@@ -200,6 +231,7 @@ struct MenuTree: Codable, Equatable {
     enabled = try values.decode(Bool.self, forKey: .enabled)
     entries = try values.decode([MenuEntry].self, forKey: .entries)
     let savedVersion = try values.decodeIfPresent(Int.self, forKey: .version) ?? 1
+    guard (1...version).contains(savedVersion) else { throw CocoaError(.fileReadCorruptFile) }
     // A saved v2 menu may intentionally have removed or renamed this item.
     if savedVersion < 2, !entries.contains(where: {
       $0.id == MenuEntry.copyPath.id || $0.action == .copyPath || $0.name == MenuEntry.copyPath.name
@@ -247,19 +279,16 @@ struct MenuTree: Codable, Equatable {
     entries.swapAt(a, b)
   }
   static let url = URL.applicationSupportDirectory.appending(path: "DeskPilot/menu.json")
-  static func load() throws -> Self {
-    guard FileManager.default.fileExists(atPath: url.path) else { return Self() }
-    let tree = try JSONDecoder().decode(Self.self, from: Data(contentsOf: url))
+  static func load(_ url: URL = url) throws -> Self {
+    guard let data = try PrivateFiles.read(url) else { return Self() }
+    let tree = try JSONDecoder().decode(Self.self, from: data)
     guard Set(tree.entries.map(\.id)).count == tree.entries.count,
       !tree.entries.contains(where: { $0.group && $0.parent != nil })
     else { throw Issue(L("菜单数据损坏。")) }
     return tree
   }
-  func save() throws {
-    try FileManager.default.createDirectory(
-      at: Self.url.deletingLastPathComponent(), withIntermediateDirectories: true,
-      attributes: [.posixPermissions: 0o700])
-    try JSONEncoder().encode(self).write(to: Self.url, options: .atomic)
+  func save(_ url: URL = Self.url) throws {
+    try PrivateFiles.write(JSONEncoder().encode(self), to: url)
   }
 }
 
@@ -318,3 +347,30 @@ private let blankWord = Data(
   base64Encoded:
     "UEsDBBQAAAAIAMVhkV10JJxTuwAAAD4BAAATAAAAW0NvbnRlbnRfVHlwZXNdLnhtbJWQuQ7CMAyGX6XKiqgRAwNquwArMPACVuq2EbkUuxxvT8o1sDHa//FZrk73SFzcnPVcq0EkrgFYD+SQyxDJZ6ULyaHkMfUQUZ+xJ1guFivQwQt5mcvUoZpqSx2OVordLa/ZBF+rRJZVsXkZJ1atMEZrNErW4eLbH8r8TShz8unhwUSeZYOCpjpcKCXTUnHEJHt0uQ6uIbXQBj26jCgn41+80HVG0zc/tcUUNDEb3ztbfhWHxn/ugOfbmgdQSwMEFAAAAAgAxWGRXWF7L0OJAAAA8gAAAAsAAABfcmVscy8ucmVsc43POw4CIRAG4KsQDrCzWlgYoLLZ1ngBAsMjLo8MGPX2UlisxsJy5p98f0accdU9ltxCrI090pqb5KH3egRoJmDSbSoV80hcoaT7GMlD1eaqPcJ+ng9AW4MrsTXZYiWnxe44uzwr/mMX56LBUzG3hLn/qPi6GLImj13yeyEL9r2eBstBCfh4Ub0AUEsDBBQAAAAIAMVhkV05qW7iYAAAAHcAAAARAAAAd29yZC9kb2N1bWVudC54bWxFjTEOgCAMAL9ifIA1Dg4E+QsCooltCcWgv1cH43S53HC6Ks/uwEClOXEnUXVq11KSAhC3BrTScQr0tIUz2vJojlA5+5TZBZGNIu4w9P0IaDdqja5qZn+9TGA0fAr/ytxQSwECFAMUAAAACADFYZFddCScU7sAAAA+AQAAEwAAAAAAAAAAAAAAgAEAAAAAW0NvbnRlbnRfVHlwZXNdLnhtbFBLAQIUAxQAAAAIAMVhkV1hey9DiQAAAPIAAAALAAAAAAAAAAAAAACAAewAAABfcmVscy8ucmVsc1BLAQIUAxQAAAAIAMVhkV05qW7iYAAAAHcAAAARAAAAAAAAAAAAAACAAZ4BAAB3b3JkL2RvY3VtZW50LnhtbFBLBQYAAAAAAwADALkAAAAtAgAAAAA="
 )!
+
+// The launcher is a separate process. Keep the pause state in a kernel lock,
+// not in menu.json. A crash or forced quit releases the descriptor immediately.
+final class FinderPause {
+  private let descriptor: Int32
+  private static let name = "finder-pause.lock"
+  init(directory: URL = PrivateFiles.directory) throws {
+    try PrivateFiles.prepare(directory)
+    let fd = open(directory.appending(path: Self.name).path,
+                  O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0o600)
+    guard fd >= 0 else { throw PrivateFiles.failure() }
+    guard flock(fd, LOCK_EX | LOCK_NB) == 0 else {
+      let error = PrivateFiles.failure()
+      close(fd)
+      throw error
+    }
+    descriptor = fd
+  }
+  deinit { close(descriptor) }
+
+  static func active(in directory: URL = PrivateFiles.directory) -> Bool {
+    let fd = open(directory.appending(path: name).path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+    guard fd >= 0 else { return errno != ENOENT }
+    defer { close(fd) }
+    return flock(fd, LOCK_SH | LOCK_NB) != 0
+  }
+}

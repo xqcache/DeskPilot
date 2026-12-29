@@ -3,7 +3,7 @@ import SwiftUI
 struct MouseSettings: View {
   @ObservedObject var model: Model
   @ObservedObject var devices: MouseDevices
-  @StateObject private var batteries = BatteryMonitor()
+  @ObservedObject var batteries: BatteryMonitor
   @State var tab = 0
   @State var scope = MouseScope()
   @State var selected = 3
@@ -55,9 +55,6 @@ struct MouseSettings: View {
       default: MouseStats(model: model, devices: devices)
       }
     }.toggleStyle(PilotSwitch()).buttonStyle(.plain)
-      .onAppear {
-        if !model.smoke { devices.rescan() }
-      }
       .onChange(of: tab) { _, new in
         if new != 0 || !learning {
           devices.testing = false

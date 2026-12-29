@@ -122,7 +122,9 @@ struct Rule: Identifiable, Equatable, Codable {
     }
     return NSWorkspace.shared.urlForApplication(withBundleIdentifier: appID)
   }
-  var problem: String? {
+  // Stored definitions may point to a currently unmounted volume. Keep syntax
+  // validation independent from the checks needed to run a command now.
+  var definitionProblem: String? {
     switch kind {
     case .builtin: return nil
     case .app:
@@ -130,26 +132,31 @@ struct Rule: Identifiable, Equatable, Codable {
       if needsCustom && customWindow.trimmed.isEmpty { return L("请填写该应用的新建窗口脚本。") }
     case .shell, .appleScript:
       if fromFile {
-        var directory: ObjCBool = false
-        guard file.expanded.hasPrefix("/"),
-          FileManager.default.fileExists(atPath: file.expanded, isDirectory: &directory),
-          !directory.boolValue, FileManager.default.isReadableFile(atPath: file.expanded)
+        guard file.expanded.hasPrefix("/"), !file.contains("\0")
         else { return L("请选择可读取的脚本文件，或填写绝对路径。") }
       }
       if !fromFile && script.trimmed.isEmpty { return L("请填写命令或脚本。") }
       if kind == .shell {
-        var isDir: ObjCBool = false
         if !["/bin/zsh", "/bin/bash", "/bin/sh"].contains(shell) { return L("请选择 Shell。") }
-        if !directory.expanded.hasPrefix("/")
-          || !FileManager.default.fileExists(atPath: directory.expanded, isDirectory: &isDir)
-          || !isDir.boolValue
-        {
+        if !directory.expanded.hasPrefix("/") || directory.contains("\0") {
           return L("工作目录不存在。")
         }
       }
     }
     return nil
   }
+  var availabilityProblem: String? {
+    guard kind == .shell || kind == .appleScript else { return nil }
+    var folder: ObjCBool = false
+    if fromFile && (!FileManager.default.fileExists(atPath: file.expanded, isDirectory: &folder)
+      || folder.boolValue || !FileManager.default.isReadableFile(atPath: file.expanded)) {
+      return L("请选择可读取的脚本文件，或填写绝对路径。")
+    }
+    if kind == .shell && (!FileManager.default.fileExists(atPath: directory.expanded, isDirectory: &folder)
+      || !folder.boolValue) { return L("工作目录不存在。") }
+    return nil
+  }
+  var problem: String? { definitionProblem ?? availabilityProblem }
   static func defaults() -> [Rule] {
     [
       Rule(
@@ -173,24 +180,23 @@ struct Configuration: Codable {
   var rules: [Rule]
   static var url: URL { URL.applicationSupportDirectory.appending(path: "DeskPilot/rules.json") }
   static func load(_ url: URL = url) throws -> Configuration {
-    if !FileManager.default.fileExists(atPath: url.path) {
+    guard let data = try PrivateFiles.read(url) else {
       let c = Configuration(rules: Rule.defaults())
       try c.save(url)
       return c
     }
-    let c = try JSONDecoder().decode(Configuration.self, from: Data(contentsOf: url))
+    let c = try JSONDecoder().decode(Configuration.self, from: data)
     guard c.version == 1, Set(c.rules.map(\.id)).count == c.rules.count else {
       throw CocoaError(.fileReadCorruptFile)
     }
     return c
   }
-  func save(_ url: URL = url) throws {
-    try FileManager.default.createDirectory(
-      at: url.deletingLastPathComponent(), withIntermediateDirectories: true,
-      attributes: [.posixPermissions: 0o700])
+  func encoded() throws -> Data {
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-    try encoder.encode(self).write(to: url, options: .atomic)
-    try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+    return try encoder.encode(self)
+  }
+  func save(_ url: URL = url) throws {
+    try PrivateFiles.write(encoded(), to: url)
   }
 }

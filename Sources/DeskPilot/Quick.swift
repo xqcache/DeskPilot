@@ -224,7 +224,7 @@ struct Quick: View {
               .contextMenu { Button(L("打开\(page.rawValue.uiText)设置")) { model.show(page) } }
           }
           tile(L("防止休眠"), "cup.and.saucer.fill", $model.keepAwake)
-            .disabled(model.suspended != nil)
+            .disabled(model.isPaused)
             .help(L("阻止系统自动休眠，关闭此开关或退出 DeskPilot 时结束"))
           tile(L("滚轮缩放"), "plus.magnifyingglass", $model.prefs.zoom).disabled(!model.prefs.mouse)
           ForEach([Page.finder, .keys]) { page in
@@ -309,8 +309,8 @@ struct Quick: View {
           model.toggleAll()
         } label: {
           Label(
-            model.suspended == nil ? L("暂停全部") : L("恢复全部"),
-            systemImage: model.suspended == nil ? "pause.fill" : "play.fill"
+            !model.isPaused ? L("暂停全部") : L("恢复全部"),
+            systemImage: !model.isPaused ? "pause.fill" : "play.fill"
           )
           .font(.system(size: 11, weight: .medium)).foregroundStyle(.primary)
           .padding(.horizontal, 5).padding(.vertical, 3)

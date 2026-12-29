@@ -44,7 +44,14 @@ final class StatusController: NSObject, ObservableObject {
   private var pop: NSPopover?
   private var revision = 0
   private var busy = false
-  private var sleeping = false
+  @Published private(set) var isPaused = false
+  private var systemSleeping = false
+  private var sleeping: Bool { systemSleeping || isPaused }
+  func setPaused(_ value: Bool) {
+    guard value != isPaused else { return }
+    isPaused = value
+    updateActivity()
+  }
   private let queue = DispatchQueue(label: "DeskPilot.Status.Sampling", qos: .utility)
   private var sampler: SystemSampler?
   private weak var model: Model?
@@ -163,7 +170,7 @@ final class StatusController: NSObject, ObservableObject {
       center.addObserver(self, selector: #selector(sleep), name: NSWorkspace.willSleepNotification, object: nil)
       center.addObserver(self, selector: #selector(wake), name: NSWorkspace.didWakeNotification, object: nil)
     } else {
-      sleeping = false
+      systemSleeping = false
     }
   }
   func preview(_ history: History, energy: EnergyHistory = EnergyHistory()) {
@@ -171,19 +178,23 @@ final class StatusController: NSObject, ObservableObject {
     self.energy = energy
   }
   @objc private func sleep() {
-    sleeping = true
-    resetDashboard()
-    batteries.pause(true)
-    drives.pause(true)
-    close()
-    schedule()
+    systemSleeping = true
+    updateActivity()
   }
   @objc private func wake() {
-    sleeping = false
-    batteries.pause(false)
-    drives.pause(false)
-    history = History()
-    updateButtons()
+    systemSleeping = false
+    updateActivity()
+  }
+  private func updateActivity() {
+    batteries.pause(sleeping)
+    drives.pause(sleeping)
+    if sleeping {
+      resetDashboard()
+      close()
+    } else {
+      history = History()
+      updateButtons()
+    }
     schedule()
   }
   func stop() {

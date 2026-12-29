@@ -44,7 +44,6 @@ final class Wheel {
   private var x = SmoothScroller(), y = SmoothScroller()
   private var lastTime = 0.0, rx = 0.0, ry = 0.0, steps = 0.0
   private var owner = "", lastZoom = 0.0
-  private let marker: Int64 = 0x44_5057_4845_454c
 
   var runRule: ((Rule) -> Void)?
   var pause: (() -> Void)?
@@ -102,7 +101,7 @@ final class Wheel {
     }
     if p.mouse && config.record { usage.load() }
     if !p.mouse { devices.testing = false }
-    if p.mouse && CGPreflightListenEventAccess() { devices.start() }
+    devices.setMonitoring(p.mouse && CGPreflightListenEventAccess())
     devices.configure(config, active: p.mouse && AXIsProcessTrusted())
     guard p.mouse || p.media, AXIsProcessTrusted() else {
       detach()
@@ -180,10 +179,12 @@ final class Wheel {
           let event = CGEvent(
             mouseEventSource: nil, mouseType: type, mouseCursorPosition: p.origin,
             mouseButton: button)
-          event?.setIntegerValueField(.eventSourceUserData, value: self.marker)
-          event?.post(tap: .cgSessionEventTap)
+          guard let event else { return }
+          InputEvents.tagPointer(event)
+          event.post(tap: .cgSessionEventTap)
         }
       } else if case .run(.rule(let rule)) = a {
+        guard rule.enabled else { return }
         if rule.kind == .builtin && rule.builtin == .pin {
           guard await target.focus(), self.epoch == token else { return }
         }
@@ -311,7 +312,7 @@ final class Wheel {
   func handle(
     _ type: CGEventType, _ e: CGEvent, targetAt: (CGPoint) -> MouseTarget = { MouseTarget.at($0) }
   ) -> Bool {
-    guard e.getIntegerValueField(.eventSourceUserData) != marker else { return false }
+    guard !InputEvents.isSyntheticPointer(e) else { return false }
     if type == .keyDown {
       guard prefs.mouse else { return false }
       let code = e.getIntegerValueField(.keyboardEventKeycode)
@@ -495,7 +496,7 @@ final class Wheel {
       reset()
       return nil
     }
-    ev.setIntegerValueField(.eventSourceUserData, value: marker)
+    InputEvents.tagPointer(ev)
     return ev
   }
   // ScrollToZoom, STZStateManager.c and CGEventSPI.h, adapted to Swift.
@@ -511,6 +512,7 @@ final class Wheel {
       e.setIntegerValueField(hid, value: 8)
       e.setIntegerValueField(phase, value: step)
       e.setDoubleValueField(zoom, value: step == 2 ? min(0.65, max(-0.65, amount * 0.08)) : 0)
+      InputEvents.tagPointer(e)
       e.post(tap: .cgSessionEventTap)
     }
     return true

@@ -208,3 +208,61 @@ final class IntegrationTests: XCTestCase {
     XCTAssertEqual(Arm64DDC.checksum(chk: 0x6e, data: &bytes, start: 0, end: 2), 0xfd)
   }
 }
+
+extension IntegrationTests {
+  @MainActor func testDisplayChangesRetainOnlySameScreens() {
+    let monitors = Monitors()
+    let a = Monitors.Display(id: 4001, name: "A", identity: "first")
+    let b = Monitors.Display(id: 4002, name: "B", identity: "second")
+    monitors.scan(hardware: false, screens: [a, b])
+    monitors.list[0].maxBright = 90
+    monitors.list[0].maxVolume = 30
+    monitors.list[0].software = false
+    monitors.list[0].dim = 65
+    monitors.scan(hardware: false, screens: [b, a])
+    XCTAssertEqual(monitors.list[0].maxBright, 90)
+    XCTAssertEqual(monitors.list[0].maxVolume, 30)
+    XCTAssertFalse(monitors.list[0].software)
+    XCTAssertEqual(monitors.list[0].dim, 65)
+    monitors.list[1].dim = 75
+    let replacement = Monitors.Display(id: a.id, name: "A", identity: "third")
+    monitors.scan(hardware: false, screens: [replacement, b])
+    XCTAssertEqual(monitors.list[0].dim, 100)
+    XCTAssertEqual(monitors.list[0].maxBright, 0)
+    XCTAssertTrue(monitors.list[0].software)
+    XCTAssertEqual(monitors.list[1].dim, 75)
+    monitors.setPaused(true)
+    monitors.scan(hardware: false, screens: [b])
+    XCTAssertTrue(monitors.list.isEmpty)
+    monitors.setPaused(false)
+    monitors.scan(hardware: false, screens: [Monitors.Display(id: 4003, name: "B", identity: b.identity)])
+    XCTAssertEqual(monitors.list.first?.dim, 75)
+    monitors.reset()
+  }
+}
+
+extension IntegrationTests {
+  func testFinderBatchRetryCreatesOnlyFailedTargets() throws {
+    let root = try folder()
+    let a = root.appending(path: "A", directoryHint: .isDirectory)
+    let b = root.appending(path: "B", directoryHint: .isDirectory)
+    let fm = FileManager.default
+    for dir in [a, b] { try fm.createDirectory(at: dir, withIntermediateDirectories: false) }
+    let targets = try MenuEntry.targets([a.path, b.path, a.path], dirs: true)
+    let item = MenuEntry(name: "TXT", scenes: [.multiple], ext: "txt")
+    try fm.removeItem(at: b)
+    let first = try item.createFiles(in: targets)
+    XCTAssertEqual(first.files.count, 1)
+    XCTAssertEqual(first.failed.map(\.path), [b.path])
+    XCTAssertTrue(first.message?.contains(b.path) == true)
+    try fm.createDirectory(at: b, withIntermediateDirectories: false)
+    let retry = try item.createFiles(in: targets, retry: first.failed.map(\.path))
+    XCTAssertNil(retry.message)
+    XCTAssertEqual(retry.files.count, 1)
+    for dir in [a, b] {
+      XCTAssertEqual(try fm.contentsOfDirectory(atPath: dir.path), [item.base + ".txt"])
+    }
+    XCTAssertThrowsError(try item.createFiles(in: targets, retry: [root.path]))
+    XCTAssertThrowsError(try item.createFiles(in: targets, retry: []))
+  }
+}

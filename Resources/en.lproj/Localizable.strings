@@ -1291,3 +1291,13 @@
 "{0}动作" = "{0} Action";
 "终端" = "Terminal";
 "访达" = "Finder";
+"配置读取失败，已暂停写入。请在「通用」恢复备份。" = "Settings could not be read. Saving is paused. Restore a backup in General.";
+"以下规则的路径暂不可用，将保留并停用。" = "The following rules will be kept disabled until you restore their paths and enable them.";
+"已恢复，已停用 {0} 条路径不可用的规则。" = "Restored. Rules disabled because their paths were unavailable: {0}.";
+"无法暂停访达增强，模块状态未更改。" = "Finder could not be paused. Module states are unchanged.";
+"恢复失败，原始配置保存在 {0}" = "Restore failed. Your original settings are saved in {0}";
+"记录遥控器使用统计" = "Record remote usage";
+"已创建 {0} 个文件，{1} 个目录创建失败。" = "Files created: {0}. Folders that failed: {1}.";
+"另有 {0} 个目录创建失败。" = "Additional folders that failed: {0}.";
+"仅重试失败目录" = "Retry Failed Folders Only";
+"可用路径已变更，请重新选择备份并确认。" = "Available paths have changed. Select the backup again and confirm the new list.";

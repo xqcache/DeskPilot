@@ -7,9 +7,9 @@ extension Preferences {
     var g = MouseProfile(
       smooth: smooth, vertical: vertical, horizontal: horizontal, reverse: reverse, speed: speed,
       rate: rate, dead: dead, duration: duration,
-      accelerate: MouseBoost(rawValue: accelerate?.rawValue ?? L("无")),
-      swap: MouseBoost(rawValue: swap?.rawValue ?? L("无")),
-      bypass: MouseBoost(rawValue: bypass?.rawValue ?? L("无")), trigger: trigger, zoomMode: zoomMode,
+      accelerate: MouseBoost(rawValue: accelerate?.rawValue ?? MouseBoost.none.rawValue),
+      swap: MouseBoost(rawValue: swap?.rawValue ?? MouseBoost.none.rawValue),
+      bypass: MouseBoost(rawValue: bypass?.rawValue ?? MouseBoost.none.rawValue), trigger: trigger, zoomMode: zoomMode,
       power: power, invertZoom: invertZoom, continuous: continuous, inertia: inertia, mapping: side)
     for (n, a) in [(3, back), (4, forward)] {
       let value: MouseAction

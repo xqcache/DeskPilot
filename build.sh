@@ -105,7 +105,7 @@ for arch in "${archs[@]}"; do
   swiftc -target "$arch-apple-macosx14.0" "${flags[@]}" -parse-as-library -application-extension -Xlinker -e -Xlinker _NSExtensionMain \
     Finder/{Bridge,Extension}.swift Sources/DeskPilot/{MenuIcon,SceneKind,Shared/Localization}.swift -o "$stage/$arch/DeskFinder"
   swiftc -target "$arch-apple-macosx14.0" "${flags[@]}" -parse-as-library Finder/{Bridge,Service}.swift \
-    Sources/DeskPilot/{Rule,Runner,Menus,MenuIcon,SceneKind,FinderReveal,Shared/Issue,Shared/Localization}.swift -o "$stage/$arch/Launcher"
+    Sources/DeskPilot/{Rule,Runner,Menus,MenuIcon,SceneKind,FinderReveal,Shared/Issue,Shared/Localization,Shared/PrivateFiles,Shared/ProcessIO}.swift -o "$stage/$arch/Launcher"
 done
 for part in DeskFinder Launcher; do
   lipo -create "$stage"/*/"$part" -output "$stage/$part"

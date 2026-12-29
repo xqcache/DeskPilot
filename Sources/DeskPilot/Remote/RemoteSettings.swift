@@ -134,7 +134,7 @@ struct RemoteSettings: View {
       case 1: RemoteMapping(model: model, remote: remote)
       case 2: if details { diagnostics } else { voice }
       case 3: if details { drivers } else { advanced }
-      case 4: RemoteUsageView(usage: remote.usage)
+      case 4: RemoteUsageView(usage: remote.usage, record: $model.remotePrefs.recordUsage)
       default: devices
       }
     }.padding(.top, 8).buttonStyle(Pill(small: true)).toggleStyle(PilotSwitch())
@@ -148,7 +148,7 @@ struct RemoteSettings: View {
         remote.testKeys = false
         remote.micTest = false
       }
-      .onAppear { if !model.smoke { remote.refresh() } }
+      .onAppear { if !model.smoke && !model.isPaused { remote.refresh() } }
       .sheet(isPresented: $adding) { RemoteSearch(remote: remote) }
       .alert(
         L("忘记此遥控器？"), isPresented: Binding(get: { forget != nil }, set: { if !$0 { forget = nil } }),

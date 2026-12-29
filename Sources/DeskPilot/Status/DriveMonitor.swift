@@ -50,19 +50,14 @@ enum DriveProbe {
   // Use fixed executables and diskutil's physical BSD identifiers only. Never
   // execute a path supplied by settings or request elevation.
   private static func run(_ path: String, _ args: [String]) -> Data? {
-    let process = Process(), pipe = Pipe()
+    let process = Process()
     process.executableURL = URL(fileURLWithPath: path)
     process.arguments = args
-    process.standardOutput = pipe
-    process.standardError = FileHandle.nullDevice
-    process.standardInput = FileHandle.nullDevice
-    do { try process.run() } catch { return nil }
-    let timeout = DispatchWorkItem { if process.isRunning { process.terminate() } }
-    DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 5, execute: timeout)
-    defer { timeout.cancel() }
-    let data = pipe.fileHandleForReading.readDataToEndOfFile()
-    process.waitUntilExit()
-    return data.isEmpty ? nil : data
+    // smartctl can report a health warning in its exit status and still
+    // provide a usable JSON report.
+    guard let output = try? ProcessIO().run(process, timeout: 5).stdout,
+          !output.truncated, !output.data.isEmpty else { return nil }
+    return output.data
   }
 
   private static func plist(_ args: String...) -> Row? {

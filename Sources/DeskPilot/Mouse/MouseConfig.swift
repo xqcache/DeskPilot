@@ -27,7 +27,7 @@ enum MouseAction: Codable, Equatable {
   }
   var valid: Bool {
     guard case .run(let action) = self else { return true }
-    if case .rule(let r) = action { return action.valid && r.problem == nil }
+    if case .rule(let r) = action { return action.valid && r.definitionProblem == nil }
     return action.valid
   }
   var repeatable: Bool {

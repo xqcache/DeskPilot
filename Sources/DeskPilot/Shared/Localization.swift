@@ -25,7 +25,16 @@ enum AppLanguage: String, CaseIterable {
     }
     return .standard
   }()
+  // The signed read-only XPC test runs the packaged launcher inside a
+  // separate probe extension. It must never read the user's menus or language.
+  static let isMenuProbe: Bool = {
+    guard Bundle.main.bundleIdentifier == "local.xqliang.DeskPilot.Menu.Launcher" else { return false }
+    let host = Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
+      .deletingLastPathComponent()
+    return host.pathExtension == "appex" && Bundle(url: host)?.bundleIdentifier == "local.xqliang.DeskProbe"
+  }()
   static var selection: Self {
+    if isMenuProbe { return .chinese }
     if CommandLine.arguments.contains("--render") {
       return Self(rawValue: ProcessInfo.processInfo.environment["DESKPILOT_PREVIEW_LANGUAGE"] ?? "") ?? .chinese
     }

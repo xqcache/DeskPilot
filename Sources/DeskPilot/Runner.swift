@@ -64,81 +64,34 @@ struct TaskSpec {
   }
 }
 
-// Drain both pipes concurrently, even when the retained preview is full.
-private final class Preview: @unchecked Sendable {
-  private(set) var data = Data()
-  private(set) var truncated = false
-  func drain(_ stream: FileHandle, capture: Bool) {
-    while let block = try? stream.read(upToCount: 8192), !block.isEmpty {
-      guard capture else { continue }
-      let available = 65536 - data.count
-      data.append(block.prefix(available))
-      if block.count > available { truncated = true }
-    }
-  }
+private extension ProcessIO.Output {
   var text: String {
     String(decoding: data, as: UTF8.self).trimmed + (truncated ? L("\n… 输出已截断") : "")
   }
 }
 
 final class Job: @unchecked Sendable {
-  private let process = Process()
-  private let lock = NSLock()
-  private var stopped = false
-  private var cancelled: Bool {
-    lock.lock()
-    defer { lock.unlock() }
-    return stopped
-  }
+  private let io = ProcessIO()
+  func stop() { io.stop() }
 
-  func stop() {
-    lock.lock()
-    stopped = true
-    lock.unlock()
-    if process.isRunning {
-      process.terminate()
-      DispatchQueue.global().asyncAfter(deadline: .now() + 1) { [self] in
-        if process.isRunning { kill(process.processIdentifier, SIGKILL) }
-      }
-    }
-  }
   func run(_ spec: TaskSpec, capture: Bool, done: @escaping (Bool, String) -> Void) {
-    DispatchQueue.global(qos: .userInitiated).async { [self] in
-      let out = Pipe()
-      let err = Pipe()
-      let input = Pipe()
+    DispatchQueue.global(qos: .userInitiated).async { [io] in
+      let process = Process()
       process.executableURL = URL(fileURLWithPath: spec.executable)
       process.arguments = spec.arguments
       process.currentDirectoryURL = URL(fileURLWithPath: spec.directory)
-      process.standardInput = spec.input == nil ? FileHandle.nullDevice : input.fileHandleForReading
-      process.standardOutput = out
-      process.standardError = err
       let result: (Bool, String)
       do {
-        try process.run()
-        if cancelled { process.terminate() }
-        let stdout = Preview()
-        let stderr = Preview()
-        let group = DispatchGroup()
-        for (buf, pipe) in [(stdout, out), (stderr, err)] {
-          DispatchQueue.global().async(group: group) {
-            buf.drain(pipe.fileHandleForReading, capture: capture)
-          }
-        }
-        if let source = spec.input {
-          try? input.fileHandleForWriting.write(contentsOf: Data(source.utf8))
-          try? input.fileHandleForWriting.close()
-        }
-        process.waitUntilExit()
-        group.wait()
-        let status = process.terminationStatus
-        let headline = cancelled ? L("已停止") : L("退出码 \(status)")
-        result = (
-          !cancelled && status == 0,
-          [headline, stdout.text, stderr.text].filter { !$0.isEmpty }.joined(separator: "\n")
-        )
+        let out = try io.run(process, input: spec.input.map { Data($0.utf8) },
+                             limit: capture ? 65_536 : 0, captureErrors: capture)
+        let text = [L("退出码 \(out.status)"), out.stdout.text, out.stderr.text]
+          .filter { !$0.isEmpty }.joined(separator: "\n")
+        result = (out.status == 0, text)
       } catch { result = (false, error.localizedDescription) }
-      DispatchQueue.main.async { done(result.0, result.1) }
+      DispatchQueue.main.async {
+        if io.cancelled { done(false, L("已停止")) }
+        else { done(result.0, result.1) }
+      }
     }
   }
 }

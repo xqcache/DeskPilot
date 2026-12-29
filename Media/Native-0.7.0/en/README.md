@@ -59,7 +59,7 @@ Select a thumbnail for the full image. All examples use demo data.
 | Remote buttons | [![Remote buttons](thumbs/remote-buttons.webp)](remote-buttons.webp) | [![Remote buttons](thumbs/remote-buttons-dark.webp)](remote-buttons-dark.webp) |
 | Voice input | [![Voice input](thumbs/voice-input.webp)](voice-input.webp) | [![Voice input](thumbs/voice-input-dark.webp)](voice-input-dark.webp) |
 | Advanced remote settings | [![Advanced remote settings](thumbs/advanced-remote-settings.webp)](advanced-remote-settings.webp) | [![Advanced remote settings](thumbs/advanced-remote-settings-dark.webp)](advanced-remote-settings-dark.webp) |
-| Remote usage | [![Remote usage](thumbs/remote-usage.webp)](remote-usage.webp) | [![Remote usage](thumbs/remote-usage-dark.webp)](remote-usage-dark.webp) |
+| Remote usage · optional recording | [![Remote usage](thumbs/remote-usage.webp)](remote-usage.webp) | [![Remote usage](thumbs/remote-usage-dark.webp)](remote-usage-dark.webp) |
 
 ## Finder & File Associations
 

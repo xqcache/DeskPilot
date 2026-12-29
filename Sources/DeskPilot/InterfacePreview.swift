@@ -53,6 +53,8 @@ extension Pilot {
     m.prefs.pin = true
     m.prefs.side = true
     m.remotePrefs.enabled = true
+    m.remotePrefs.recordUsage = true
+    m.remote.usage.setRecording(true)
     let demo = RemoteDevice(id: UUID(), name: L("小米蓝牙语音遥控器"), modelNumber: "RC003")
     m.remote.active = demo
     m.remote.saved = [demo, RemoteDevice(id: UUID(), name: "Xiaomi Bluetooth Remote 2")]
@@ -261,7 +263,8 @@ extension Pilot {
               let scope = MouseScope(
                 model: "1133:45108", app: i == 3 || i == 5 || i == 8 ? "com.microsoft.VSCode" : "")
               let root = MouseSettings(
-                model: m, devices: m.wheel.devices, tab: i == 8 ? 3 : i, scope: scope,
+                model: m, devices: m.wheel.devices, batteries: m.wheel.devices.batteries,
+                tab: i == 8 ? 3 : i, scope: scope,
                 selected: i == 8 ? 3 : 2, layout: i == 8 ? 1 : 0
               )
               .frame(width: 738, height: 580, alignment: .topLeading).padding(20)
@@ -338,6 +341,10 @@ extension Pilot {
           "鼠标高级设置", "菜单栏增强",
         ].contains(entry.0.replacingOccurrences(of: "-dark", with: ""))
       }
+    }
+    if let requested = ProcessInfo.processInfo.environment["DESKPILOT_PREVIEW_ONLY"] {
+      let names = Set(requested.split(separator: ",").map(String.init))
+      shots.removeAll { !names.contains($0.0) }
     }
     func next(_ i: Int) {
       guard i < shots.count else {

@@ -18,7 +18,11 @@ final class SystemSampler {
   private var coreGroups = CoreGroups()
   private var previousCPU: [UInt32]?
   private var sensors: SMCReader?
-  private var triedSensors = false
+  private var connectionRetry = SensorRetry()
+  private let openSensors: () -> SMCReader?
+  init(openSensors: @escaping () -> SMCReader? = { SMCReader() }) {
+    self.openSensors = openSensors
+  }
   private var physical = Set<UInt32>()
   private var scanAt = 0.0
   private func traffic(at time: Double) -> [UInt32: Traffic]? {
@@ -177,19 +181,25 @@ final class SystemSampler {
       previousTraffic = nil
     }
     if enabled.contains(where: \.thermal) || enabled.contains(.power) {
-      if !triedSensors {
-        sensors = SMCReader()
-        triedSensors = true
+      if sensors == nil, time >= connectionRetry.next {
+        sensors = openSensors()
+        if sensors == nil { connectionRetry.failed(at: time) }
       }
-      if enabled.contains(.power), let watts = sensors?.watts() {
+      if enabled.contains(.power), let watts = sensors?.watts(at: time) {
         readings[.power] = Reading(value: watts)
       }
       for metric in enabled where metric.thermal {
-        readings[metric] = Reading.temperature(sensors?.temperatures(gpu: metric == .gpuTemp) ?? [])
+        readings[metric] = Reading.temperature(sensors?.temperatures(gpu: metric == .gpuTemp, at: time) ?? [])
+      }
+      if sensors?.disconnected == true {
+        sensors = nil
+        connectionRetry.failed(at: time)
+      } else if sensors != nil {
+        connectionRetry = SensorRetry()
       }
     } else {
       sensors = nil
-      triedSensors = false
+      connectionRetry = SensorRetry()
     }
     return readings
   }

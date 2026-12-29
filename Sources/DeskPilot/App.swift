@@ -81,7 +81,20 @@ final class Model: ObservableObject {
     }
   }
   var languageChanged: (() -> Void)?
-  @Published var page = Page.home
+  @Published var page = Page.home {
+    didSet { if page != oldValue { updateMouseInspector() } }
+  }
+  // NSHostingController retains the settings view across close and hide.
+  // Its onDisappear alone cannot reliably release live device callbacks.
+  private var settingsVisible = false
+  func setSettingsVisible(_ visible: Bool) {
+    guard settingsVisible != visible else { return }
+    settingsVisible = visible
+    updateMouseInspector()
+  }
+  private func updateMouseInspector() {
+    if !smoke { wheel.devices.inspect(settingsVisible && page == .mouse) }
+  }
   @Published var selected: TargetApp?
   @Published var apps = [TargetApp]()
   @Published var front: TargetApp?
@@ -95,27 +108,47 @@ final class Model: ObservableObject {
   @Published var finderNotice = ""
   @Published var finderReceipt: FinderReceipt?
   @Published var message = ""
-  @Published private(set) var suspended: Set<Page>?
+  let storage: SettingsStorage
+  @Published private(set) var isPaused = false
+  private var finderPause: FinderPause?
   private var resumeAwake = false
   func toggleAll() {
-    if let suspended {
-      self.suspended = nil
+    if isPaused {
+      isPaused = false
+      finderPause = nil
       if resumeAwake { keepAwake = true }
       resumeAwake = false
-      for page in suspended { enabled(page).wrappedValue = true }
+      if smoke { keys.paused = !prefs.keys; return }
+      pins.paused = false
+      monitors.setPaused(false)
+      wheel.devices.setPaused(false)
+      apply(nil)
+      statusController.setPaused(false)
+      refresh()
     } else {
-      let active = Set(Page.modules.filter { enabled($0).wrappedValue })
-      guard !active.isEmpty || keepAwake else { return }
+      if !smoke {
+        do { finderPause = try FinderPause(directory: storage.directory) }
+        catch { message = L("无法暂停访达增强，模块状态未更改。"); return }
+      }
+      isPaused = true
       resumeAwake = keepAwake
       if keepAwake { keepAwake = false }
-      suspended = active
-      for page in active { enabled(page).wrappedValue = false }
+      keys.paused = true
+      guard !smoke else { return }
+      wheel.apply(MouseRuntime())
+      wheel.devices.setPaused(true)
+      pins.paused = true
+      pins.stop(reveal: true)
+      monitors.setPaused(true)
+      remote.configure(RemotePreferences())
+      statusController.setPaused(true)
     }
   }
   @Published var prefs = Preferences() {
     didSet {
       if !smoke {
-        UserDefaults.standard.set(try? JSONEncoder().encode(prefs), forKey: "preferences")
+        do { try storage.save(prefs) }
+        catch { message = L("保存失败。") + error.localizedDescription }
       }
       apply(oldValue)
     }
@@ -140,7 +173,7 @@ final class Model: ObservableObject {
     get { prefs.bar ?? BarPreferences() }
     set { prefs.bar = newValue }
   }
-  let remote = RemoteControl()
+  let remote: RemoteControl
   var remotePrefs: RemotePreferences {
     get { prefs.remote ?? RemotePreferences() }
     set { prefs.remote = newValue }
@@ -207,25 +240,16 @@ final class Model: ObservableObject {
 
   init(smoke: Bool, previewDirectory: URL? = nil) {
     self.smoke = smoke
+    remote = RemoteControl(preview: smoke)
+    storage = SettingsStorage()
     if smoke {
       let url = (previewDirectory ?? URL(fileURLWithPath: CommandLine.arguments.last!)).appending(path: "rules.json")
       keys = Store(file: url, keys: InactiveKeys())
     } else {
-      keys = Store()
-      if let data = UserDefaults.standard.data(forKey: "preferences"),
-        var p = try? JSONDecoder().decode(Preferences.self, from: data)
-      {
-        p.migrateMouse()
-        prefs = p
-      }
-      if prefs.mouseConfig == nil {
-        prefs.side = true
-        prefs.migrateMouse()
-      }
-      do {
-        tree = try MenuTree.load()
-        if !FileManager.default.fileExists(atPath: MenuTree.url.path) { try tree.save() }
-      } catch { message = error.localizedDescription }
+      let persisted = storage.loadPreferences()
+      keys = Store(file: storage.rules, paused: !persisted.keys)
+      prefs = persisted
+      tree = storage.loadMenu()
       keys.runner.internalAction = { [weak self] in self?.run($0) }
       wheel.media = { [weak self] key, down in self?.monitors.adjust(key, execute: down) ?? false }
       wheel.runRule = { [weak self] r in self?.keys.runner.perform(r) }
@@ -242,6 +266,7 @@ final class Model: ObservableObject {
     }
   }
   @discardableResult func run(_ action: Builtin) -> String? {
+    guard !isPaused || action == .quick else { return L("已暂停") }
     switch action {
     case .quick: openQuick(.shortcut)
     case .smooth:
@@ -268,12 +293,13 @@ final class Model: ObservableObject {
   func refresh() {
     guard !smoke else { return }
     access = AXIsProcessTrusted()
-    if remotePrefs.enabled { remote.refresh() }
+    if remotePrefs.enabled && !isPaused { remote.refresh() }
     if access { PinPlacement.recover(excluding: Set(pins.pinned.keys)) }
     screenPreflight = CGPreflightScreenCaptureAccess()
     refreshFinder()
     keys.refreshLogin()
     refreshApplications()
+    guard !isPaused else { return }
     if prefs.pin && screenPreflight { pins.refresh() } else if !screenPreflight { pins.stop() }
     if !access || !wheel.active { wheel.apply(prefs.mouseRuntime) }
   }
@@ -295,7 +321,7 @@ final class Model: ObservableObject {
         prefs.theme == "深色"
         ? NSAppearance(named: .darkAqua) : prefs.theme == "浅色" ? NSAppearance(named: .aqua) : nil
     }
-    if smoke { return }
+    if smoke || isPaused { return }
     if old == nil || old?.bar != prefs.bar {
       statusController.configure(barPrefs, model: self)
       if var previous = old {
@@ -327,7 +353,7 @@ final class Model: ObservableObject {
     var next = tree
     change(&next)
     do {
-      if !smoke { try next.save() }
+      if !smoke { try storage.save(next) }
       tree = next
       message = ""
     } catch { message = L("保存失败。") + error.localizedDescription }
@@ -426,7 +452,7 @@ private final class InactiveKeys: KeyRegistry {
     if CommandLine.arguments.dropFirst().first == "--check-mouse" {
       let input = MouseDevices()
       print("accessibility", AXIsProcessTrusted(), "monitor", CGPreflightListenEventAccess())
-      input.start()
+      input.inspect(true)
       DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
         print("status", input.status)
         for d in input.connected {
@@ -510,7 +536,7 @@ private final class InactiveKeys: KeyRegistry {
     if model.prefs.display { model.monitors.scan(hardware: false) }
   }
   private func beginSelection() {
-    guard model.prefs.pin, !model.pins.picker.active else { return }
+    guard !model.isPaused, model.prefs.pin, !model.pins.picker.active else { return }
     guard model.screen, CGPreflightScreenCaptureAccess() else {
       show(.privacy)
       return
@@ -692,10 +718,16 @@ private final class InactiveKeys: KeyRegistry {
     if NSApp.isHidden { NSApp.unhide(nil) }
     if window?.isMiniaturized == true { window?.deminiaturize(nil) }
     window?.makeKeyAndOrderFront(nil)
+    model.setSettingsVisible(true)
     NSApp.activate(ignoringOtherApps: true)
+  }
+  func windowDidChangeOcclusionState(_ notification: Notification) {
+    guard let changed = notification.object as? NSWindow, changed === window else { return }
+    model.setSettingsVisible(changed.isVisible && changed.occlusionState.contains(.visible))
   }
   func windowWillClose(_ notification: Notification) {
     guard let closing = notification.object as? NSWindow, closing === window else { return }
+    model.setSettingsVisible(false)
     model.wheel.devices.testing = false
     model.remote.testKeys = false
     model.remote.micTest = false
@@ -705,7 +737,6 @@ private final class InactiveKeys: KeyRegistry {
     NSApp.setActivationPolicy(.accessory)
   }
   func applicationWillTerminate(_ notification: Notification) {
-    if model?.suspended != nil { model.toggleAll() }
     model?.keepAwake = false
     model?.statusController.stop()
     model?.remote.stop()

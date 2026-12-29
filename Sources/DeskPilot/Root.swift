@@ -64,11 +64,14 @@ struct Root: View {
                 Toggle(L("启用\(page.rawValue.uiText)"), isOn: binding).toggleStyle(PilotSwitch())
               }
             }.frame(height: 55)
-            if !model.message.isEmpty {
+            if model.storage.blocked || model.keys.readOnly {
+              Text(L("配置读取失败，已暂停写入。请在「通用」恢复备份。"))
+                .foregroundStyle(.orange).padding(.vertical, 8)
+            } else if !model.message.isEmpty {
               Text(model.message).foregroundStyle(.orange).padding(.vertical, 8).textSelection(
                 .enabled)
             }
-            if !model.smoke, !editingDefaults, let issue = problem(page) {
+            if !model.smoke, !model.isPaused, !editingDefaults, let issue = problem(page) {
               warning(issue).padding(.vertical, 8)
             }
             content
@@ -201,8 +204,8 @@ struct Root: View {
       }.scrollIndicators(.hidden)
       Divider().padding(.horizontal, 10).padding(.top, 9)
       HStack {
-        Circle().fill(model.suspended == nil ? .green : .orange).frame(width: 7, height: 7)
-        Text(model.suspended == nil ? L("后台运行中") : L("已暂停"))
+        Circle().fill(!model.isPaused ? .green : .orange).frame(width: 7, height: 7)
+        Text(!model.isPaused ? L("后台运行中") : L("已暂停"))
         Spacer()
         Text(version)
       }
@@ -225,7 +228,9 @@ struct Root: View {
       } else {
         RuleLists(model: model, store: store)
       }
-    case .mouse: MouseSettings(model: model, devices: model.wheel.devices, tab: model.mouseTab)
+    case .mouse:
+      MouseSettings(model: model, devices: model.wheel.devices,
+                    batteries: model.wheel.devices.batteries, tab: model.mouseTab)
     case .display: DisplaySettings(model: model, monitors: monitors, permissions: { go(.privacy) })
     case .pin: PinSettings(model: model, pins: pins, permissions: { go(.privacy) })
     case .remote: RemoteSettings(model: model, remote: model.remote)
@@ -243,7 +248,7 @@ struct Root: View {
         VStack(alignment: .leading, spacing: 12) {
           Text("DeskPilot").font(.system(size: 24, weight: .bold))
           HStack {
-            Circle().fill(model.suspended == nil ? Color.green : Color.orange).frame(
+            Circle().fill(!model.isPaused ? Color.green : Color.orange).frame(
               width: 8, height: 8)
             Text(L("\(Page.modules.filter{model.enabled($0).wrappedValue}.count) 个功能已启用")).fontWeight(
               .medium)
@@ -262,8 +267,8 @@ struct Root: View {
         Text(L("功能")).font(.sectionTitle)
         Spacer()
         Button(
-          model.suspended == nil ? L("暂停全部") : L("恢复全部"),
-          systemImage: model.suspended == nil ? "pause.fill" : "play.fill"
+          !model.isPaused ? L("暂停全部") : L("恢复全部"),
+          systemImage: !model.isPaused ? "pause.fill" : "play.fill"
         ) { model.toggleAll() }.buttonStyle(Pill(small: true))
       }.frame(height: 64)
       LazyVGrid(columns: [GridItem(.flexible(), spacing: 16), GridItem(.flexible())], spacing: 14) {

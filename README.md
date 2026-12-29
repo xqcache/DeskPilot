@@ -66,6 +66,8 @@ GitHub Actions builds are ad hoc signed and have not been notarized by Apple. ma
 
 Under **Finder → Context Menu → Create File**, choose **Add File Type**. The available formats are TXT, Markdown, DOCX, JSON, HTML, Swift, Python and Shell. The folder icon adapts to Finder’s appearance and selection, and each format has a color icon. Choose **By File Type** to restore an icon you customized.
 
+If some folders fail during a batch, Finder shows the files it created. Choose **Retry Failed Folders Only** after fixing the folder permissions or reconnecting the drive. Existing files stay in place.
+
 ### Copy paths in Finder
 
 Right-click one or more items and choose **Copy Path**. Each full path goes on its own line. Paths with spaces are quoted, for example `"/Users/demo/My Files/Guide.md"`. You can rename the action, change where it appears or disable it. To add it back, choose **Add Menu Item → Action Type → Copy Path**.
@@ -82,21 +84,29 @@ Choose **Pick Window**, then click the window you want to pin. The red and yello
 
 In **Bluetooth → Select Devices**, select devices that report battery levels. New devices appear only in the panel by default. Use **Menu Bar → Bluetooth Batteries** to choose where each one appears.
 
+### Pause and back up DeskPilot
+
+- **Overview → Pause All** suspends input handling, Finder actions and sampling for this session. **Resume All** applies your current settings. Quitting while paused preserves your module switches.
+- **General → Backup** includes shortcut and Finder rules, module preferences, language, panel order and custom file extensions. Usage history stays on this Mac. If a script or working directory is offline, review the disabled rules before restoring. Re-enable them after checking their paths.
+- If DeskPilot cannot read a configuration, it protects the affected data against ordinary saves. Restore a trusted backup in **General**. Recovery copies of damaged originals are stored in `~/Library/Application Support/DeskPilot/Recovery/`.
+
 ### Identify resource usage
 
-Click the CPU or GPU gauge to see current, average and peak temperatures and core counts. Switch between usage and temperature while keeping the process list visible. The current temperature averages available sensors. The 60-second maximum is the hottest individual reading. With multiple GPUs, the core count comes from the busiest GPU when available.
+Click the CPU or GPU gauge to see current, average and peak temperatures and core counts. Switch between usage and temperature while keeping the process list visible. The current temperature averages available sensors. The 60-second maximum is the hottest individual reading. With multiple GPUs, the core count comes from the busiest GPU when available. DeskPilot retries temporary sensor failures automatically.
 
 GPU process estimates use driver-reported GPU time. The list shows five processes and expands to ten. Parallel workloads can make the sum differ from total GPU utilization.
 
 Open **Disk → Select Drives** to see temperature, space and SMART health. The disk gauge shows the hottest selected drive. Use **Menu Bar → Drive Temperature** for individual menu bar items. Drives refresh every 30 seconds while the Mac is awake. Install smartmontools with `brew install smartmontools` for temperature and health. Some USB bridges do not pass these readings through.
 
-Click network speed to see which processes are uploading or downloading. Proxy and VPN forwarding are shown separately when identifiable. If connection details time out, the panel switches to external traffic totals and local proxy traffic may appear under the proxy process. GPU and network rankings sample only while their details are open. Recent results can be reused for five seconds within a panel session and are cleared when it closes.
+Click network speed to see which processes are uploading or downloading. Proxy and VPN forwarding are shown separately when identifiable. If connection details time out or active processes have no usable connection rows, the panel switches to external traffic totals and local proxy traffic may appear under the proxy process. GPU and network rankings sample only while their details are open. Recent results can be reused for five seconds within a panel session and are cleared when it closes.
 
 ### Dictate with a Xiaomi remote
 
 Pair the remote in macOS Bluetooth settings, then connect it under **Remote → Devices**. In **Voice Input**, choose a virtual microphone and a push-to-talk key (fn by default). Select the same microphone and key in a compatible input method such as WeType. DeskPilot decodes and routes audio locally without saving recordings. The selected input method handles transcription.
 
 If needed, install `Optional/DeskPilotMic.pkg` from the DMG. Installation requires administrator approval and a restart. The uninstaller is `Optional/Uninstall-DeskPilotMic.pkg`. These packages are not notarized. Other remote models and firmware versions may behave differently.
+
+Go to [**Remote → Usage**](Media/Native-0.7.0/en/remote-usage.webp) and turn on **Record remote usage** to count button presses and audio duration. It is off by default. Turning it off keeps existing history. Delayed shortcuts are canceled if the original app or window loses focus.
 
 ## Build from source
 
@@ -117,6 +127,8 @@ cmake --build --preset release --target dmg
 ```
 
 Build products are in `build/release/`. Use the `debug` preset for development or `./build.sh` to build just the app. Keep local signing keys and P12 backups private.
+
+To include the five interactive checks, run `DESKPILOT_WINDOW_TEST=1 cmake --build --preset release --target check` on a Mac with a graphical login and Metal. The tests verify the Magic Lamp shapes halfway through both animations. Release CI reports these checks separately and lists any skip explicitly. Release notes come from the matching file in [ReleaseNotes](ReleaseNotes/) and are checked against the app and driver versions before packaging.
 
 ## Privacy and licensing
 

@@ -36,7 +36,7 @@ final class RemoteControl: ObservableObject {
   @Published var micTest = false { didSet { if micTest != oldValue { reset() } } }
   private let link = RemoteLink(), hid = RemoteHID()
   let voice = VoiceSession()
-  let usage = RemoteUsage(CommandLine.arguments.contains("--render") ? nil : .standard)
+  let usage: RemoteUsage
   private var started: Date?
   private var delivered: Int64 = 0
   private var options = RemotePreferences(), gestures = RemoteGestures()
@@ -48,7 +48,8 @@ final class RemoteControl: ObservableObject {
   var runRule: ((Rule) -> Void)?
   private let registry = "remoteDevices"
   private var now: Double { ProcessInfo.processInfo.systemUptime * 1000 }
-  init() {
+  init(preview: Bool = false) {
+    usage = RemoteUsage(preview ? nil : .standard)
     voice.onSourceTimeout = { [weak self] in
       self?.error = L("未能切换到目标输入法，请确认输入法已启用后再试。")
       self?.finish(abort: true)
@@ -91,6 +92,8 @@ final class RemoteControl: ObservableObject {
     guard p != options else { return }
     let old = options
     options = p
+    if !p.recordUsage { started = nil }
+    usage.setRecording(p.enabled && p.valid && p.recordUsage)
     guard p.enabled else {
       stop()
       return
@@ -116,7 +119,7 @@ final class RemoteControl: ObservableObject {
         nc.addObserver(
           forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
         ) { [weak self] _ in
-          self?.gestures.cancelTextGestures()
+          self?.gestures.cancelTargetedGestures()
         })
       for event in [
         NSWorkspace.willSleepNotification, NSWorkspace.sessionDidResignActiveNotification,
@@ -157,6 +160,7 @@ final class RemoteControl: ObservableObject {
     }
   }
   func stop() {
+    usage.setRecording(false)
     for token in observers { NSWorkspace.shared.notificationCenter.removeObserver(token) }
     observers.removeAll()
     link.stop(shutdown: true)
@@ -268,16 +272,17 @@ final class RemoteControl: ObservableObject {
     if requested && wasSpeaking && !gestures.speaking { finish(abort: false) }
     run(actions)
   }
-  private func run(_ actions: [RemoteAction]) {
+  private func run(_ actions: [RemoteGestures.Delivery]) {
     timer?.cancel()
     guard !testKeys, keysReady, !recording(), AXIsProcessTrusted() else {
       reset()
       return
     }
-    for a in actions {
-      switch a {
+    for delivery in actions {
+      guard let action = delivery.resolve() else { continue }
+      switch action {
       case .none: break
-      case .rule(let r): runRule?(r)
+      case .rule(let r): if r.enabled { runRule?(r) }
       case .system(let s): InputEvents.perform(s)
       case .key(let k): InputEvents.tap(k)
       case .dictate: begin()
@@ -364,7 +369,7 @@ final class RemoteControl: ObservableObject {
       do {
         try voice.begin(options, monitor: micTest)
         delivered = 0
-        started = micTest ? nil : Date()
+        started = micTest || !usage.recording ? nil : Date()
         speaking = true
       } catch {
         self.error = error.localizedDescription

@@ -678,6 +678,7 @@ final class Mirror: NSObject, SCStreamOutput, SCStreamDelegate, NSWindowDelegate
 }
 
 final class Pins: ObservableObject {
+  var paused = false
   @Published var windows: [SCWindow] = []
   @Published var pinned = [CGWindowID: Mirror]()
   @Published var issue = ""
@@ -705,7 +706,7 @@ final class Pins: ObservableObject {
   let picker = WindowPicker()
 
   func select(_ target: PickTarget, _ prefs: Preferences) {
-    guard prefs.pin else { return }
+    guard !paused, prefs.pin else { return }
     if target.unpin {
       pinned.removeValue(forKey: target.source)?.stop(reveal: true)
       return
@@ -744,6 +745,7 @@ final class Pins: ObservableObject {
     return result
   }
   func top(_ pid: pid_t, _ prefs: Preferences) {
+    guard !paused else { return }
     let token = epoch
     let ids =
       (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
@@ -773,6 +775,7 @@ final class Pins: ObservableObject {
     }
   }
   func refresh() {
+    guard !paused else { return }
     refreshID += 1
     let request = refreshID
     guard CGPreflightScreenCaptureAccess() else {
@@ -797,6 +800,7 @@ final class Pins: ObservableObject {
     }
   }
   func toggle(_ w: SCWindow, _ prefs: Preferences) {
+    guard !paused else { return }
     let id = w.windowID
     if let pin = pinned.removeValue(forKey: id) {
       pin.stop(reveal: true)

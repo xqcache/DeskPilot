@@ -12,6 +12,7 @@ struct Request: Codable {
   // reclassify and validate their paths in the service.
   var scene: String?
   var warmup: Bool?
+  var retryDirectories: [String]?
 }
 struct Choice: Codable {
   var id: UUID
@@ -25,4 +26,5 @@ struct Choice: Codable {
 struct Response: Codable {
   var choices: [Choice] = []
   var failure: String?
+  var retryDirectories: [String]?
 }

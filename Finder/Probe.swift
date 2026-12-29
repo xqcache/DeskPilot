@@ -23,6 +23,10 @@ import Foundation
         "XPC menu OK: \(result.choices.count) top-level, \(result.choices.flatMap(\.children).count) child actions"
       )
       let all = result.choices + result.choices.flatMap(\.children)
+      guard result.choices.count == 3, all.count == 6, all.filter({ $0.fileType != nil }).count == 3 else {
+        print("Expected an isolated default menu")
+        exit(5)
+      }
       let images = all.compactMap(\.iconPNG)
       guard images.allSatisfy({ MenuIcon.pictureImage($0, size: 16) != nil }) else {
         print("Unreadable menu image")

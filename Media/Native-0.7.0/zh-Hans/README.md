@@ -59,7 +59,7 @@
 | 遥控器按键映射 | [![遥控器按键映射](thumbs/Remote-1.webp)](Remote-1.webp) | [![遥控器按键映射](thumbs/Remote-1-dark.webp)](Remote-1-dark.webp) |
 | 语音输入 | [![语音输入](thumbs/Remote-2.webp)](Remote-2.webp) | [![语音输入](thumbs/Remote-2-dark.webp)](Remote-2-dark.webp) |
 | 遥控器高级设置 | [![遥控器高级设置](thumbs/Remote-3.webp)](Remote-3.webp) | [![遥控器高级设置](thumbs/Remote-3-dark.webp)](Remote-3-dark.webp) |
-| 遥控器使用统计 | [![遥控器使用统计](thumbs/Remote-4.webp)](Remote-4.webp) | [![遥控器使用统计](thumbs/Remote-4-dark.webp)](Remote-4-dark.webp) |
+| 遥控器使用统计 · 可选开启 | [![遥控器使用统计](thumbs/Remote-4.webp)](Remote-4.webp) | [![遥控器使用统计](thumbs/Remote-4-dark.webp)](Remote-4-dark.webp) |
 
 ## 访达与文件关联
 
