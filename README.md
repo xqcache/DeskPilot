@@ -128,7 +128,7 @@ cmake --build --preset release --target dmg
 
 Build products are in `build/release/`. Use the `debug` preset for development or `./build.sh` to build just the app. Keep local signing keys and P12 backups private.
 
-To include the five interactive checks, run `DESKPILOT_WINDOW_TEST=1 cmake --build --preset release --target check` on a Mac with a graphical login and Metal. The tests verify the Magic Lamp shapes halfway through both animations. Release CI reports these checks separately and lists any skip explicitly. Release notes come from the matching file in [ReleaseNotes](ReleaseNotes/) and are checked against the app and driver versions before packaging.
+To include the five interactive checks, run `DESKPILOT_WINDOW_TEST=1 cmake --build --preset release --target check` on a Mac with a graphical login and Metal. The tests verify the Magic Lamp shapes halfway through both animations. Release CI reports these checks separately. In automatic mode, GitHub-hosted Intel VMs skip them because their virtual GPU cannot load the Metal shader. Strict mode still requires all five checks to pass. Release notes come from the matching file in [ReleaseNotes](ReleaseNotes/) and are checked against the app and driver versions before packaging.
 
 ## Privacy and licensing
 

@@ -134,7 +134,7 @@ cmake --build --preset release --target dmg
 
 打包结果位于 `build/release/`。亦可使用 `debug` 预设或 `./build.sh` 单独构建应用。本机签名身份仅用于开发，请勿提交或共享私钥、P12 备份等信息。
 
-在已登录图形桌面且支持 Metal 的 Mac 上，运行 `DESKPILOT_WINDOW_TEST=1 cmake --build --preset release --target check` 可执行 5 项窗口测试，包含主卡片和详情卡片神奇效果的中段轮廓检查。Release 构建会单列窗口测试结果和跳过原因。发布前会从 [ReleaseNotes](ReleaseNotes/) 读取对应版本的说明，并核对应用与驱动版本。
+在已登录图形桌面且支持 Metal 的 Mac 上，运行 `DESKPILOT_WINDOW_TEST=1 cmake --build --preset release --target check` 可执行 5 项窗口测试，包含主卡片和详情卡片神奇效果的中段轮廓检查。Release 构建会单列窗口测试结果。GitHub 托管的 Intel 虚拟机无法加载 Metal 着色器，自动模式会注明原因并跳过这组测试。严格模式仍要求 5 项全部通过。发布前会从 [ReleaseNotes](ReleaseNotes/) 读取对应版本的说明，并核对应用与驱动版本。
 
 ## 隐私与许可
 

@@ -21,6 +21,12 @@ case "$mode" in
   auto|1) ;;
   *) echo "Expected DESKPILOT_WINDOW_TEST=0, 1 or auto" >&2; exit 2 ;;
 esac
+# GitHub's hosted Intel VMs can return a placeholder MTLDevice. Loading a
+# metallib on that device aborts inside MTLLoader before Swift can catch it.
+# Keep strict runs and real Intel Macs on the full test path.
+if [[ "$mode" == auto && "${RUNNER_ENVIRONMENT:-}" == github-hosted && "${RUNNER_ARCH:-}" == X64 ]]; then
+  skip "GitHub-hosted Intel VM has no usable Metal GPU for loading the dashboard shader"
+fi
 if swift -e '
   import AppKit
   import Metal
