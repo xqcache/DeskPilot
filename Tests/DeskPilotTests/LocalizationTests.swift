@@ -41,7 +41,7 @@ final class LocalizationTests: XCTestCase {
       XCTAssertEqual(tokens(key), tokens(value), key)
     }
     if let app = ProcessInfo.processInfo.environment["DESKPILOT_TEST_APP"] {
-      let ext = app + "/Contents/PlugIns/DeskFinder.appex"
+      let ext = app + "/Contents/Library/LoginItems/DeskPilotFinder.app/Contents/PlugIns/DeskFinder.appex"
       for path in [app, ext, ext + "/Contents/XPCServices/Launcher.xpc"] {
         let root = URL(fileURLWithPath: path).appendingPathComponent("Contents/Resources")
         XCTAssertEqual(try Data(contentsOf: root.appendingPathComponent("en.lproj/Localizable.strings")), data)

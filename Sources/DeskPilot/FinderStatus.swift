@@ -1,4 +1,5 @@
 import AppKit
+import CoreServices
 import FinderSync
 import Foundation
 
@@ -8,9 +9,11 @@ enum FinderRegistration: Equatable {
   case unknown, missing, otherCopy
   case current(Bool?)
 
-  static let identifier = "local.xqliang.DeskPilot.Menu"
+  static let identifier = "local.xqliang.DeskPilot.FinderHost.Menu"
+  static let hostIdentifier = "local.xqliang.DeskPilot.FinderHost"
   static var bundledURL: URL? {
-    Bundle.main.builtInPlugInsURL?.appendingPathComponent("DeskFinder.appex")
+    Bundle.main.bundleURL.appendingPathComponent(
+      "Contents/Library/LoginItems/DeskPilotFinder.app/Contents/PlugIns/DeskFinder.appex")
   }
   static func parse(_ report: String, expected: URL) -> Self {
     guard
@@ -93,6 +96,14 @@ enum FinderRegistration: Equatable {
       FileManager.default.isExecutableFile(
         atPath: expected.appendingPathComponent("Contents/MacOS/DeskFinder").path)
     else { return .missing }
+    // Finder Sync must be registered against its own icon-bearing app. Register
+    // the nested host with Launch Services without launching it or creating a login item.
+    let host = expected.deletingLastPathComponent().deletingLastPathComponent()
+      .deletingLastPathComponent()
+    guard Bundle(url: host)?.bundleIdentifier == hostIdentifier else { return .missing }
+    if register || (repairMissing && parse(tool(["-m", "-v", "-i", identifier]) ?? "", expected: expected) == .missing) {
+      _ = LSRegisterURL(host as CFURL, true)
+    }
     return resolve(
       expected: expected, register: register, repairMissing: repairMissing,
       run: tool, pause: { Thread.sleep(forTimeInterval: 0.35) })

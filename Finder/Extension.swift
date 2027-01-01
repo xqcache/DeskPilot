@@ -6,15 +6,42 @@ import FinderSync
   private var nextTag = 1
   private var client: NSXPCConnection?
   private var cached: [SceneKind: (date: Date, items: [Choice])] = [:]
+  private var volumeObservers: [NSObjectProtocol] = []
   override init() {
     super.init()
-    let root = URL(fileURLWithPath: "/", isDirectory: true)
-    FIFinderSyncController.default().directoryURLs = [
-      root, URL(fileURLWithPath: "/Volumes", isDirectory: true),
-    ]
+    let center = NSWorkspace.shared.notificationCenter
+    for name in [
+      NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification,
+      NSWorkspace.didRenameVolumeNotification,
+    ] {
+      volumeObservers.append(center.addObserver(forName: name, object: nil, queue: .main) {
+        [weak self] _ in self?.refreshVolumeRoots()
+      })
+    }
+    refreshVolumeRoots()
     send(Request(paths: [], background: true, warmup: true)) { _ in }
   }
-  deinit { client?.invalidate() }
+  // Finder tracks individual file-system roots. Watching /Volumes alone does not
+  // reliably cover the contents of separately mounted drives. No directory scan
+  // or file access is needed; registering roots only controls menu presentation.
+  private func refreshVolumeRoots() {
+    var roots: Set<URL> = [
+      URL(fileURLWithPath: "/", isDirectory: true),
+      URL(fileURLWithPath: "/Volumes", isDirectory: true),
+    ]
+    let volumes = FileManager.default.mountedVolumeURLs(
+      includingResourceValuesForKeys: nil, options: [.skipHiddenVolumes]) ?? []
+    for volume in volumes where volume.isFileURL {
+      roots.insert(URL(fileURLWithPath: volume.standardizedFileURL.path, isDirectory: true))
+    }
+    let controller = FIFinderSyncController.default()
+    if controller.directoryURLs != roots { controller.directoryURLs = roots }
+  }
+  deinit {
+    let center = NSWorkspace.shared.notificationCenter
+    volumeObservers.forEach { center.removeObserver($0) }
+    client?.invalidate()
+  }
   // All requests originate on the menu thread. Replies must never wait for
   // that thread as Finder asks for a menu synchronously.
   private func connection() -> NSXPCConnection {

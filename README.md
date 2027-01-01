@@ -64,13 +64,15 @@ GitHub Actions builds are ad hoc signed and have not been notarized by Apple. ma
 
 ### Create files in Finder
 
+Finder context menus also follow mounted external volumes. Connecting, ejecting or renaming a visible volume refreshes the monitored roots automatically. File operations still require the usual macOS permissions. Monitored drives use a separate neutral drive icon from the embedded Finder extension host, without altering the DeskPilot app icon. Existing installations may need to enable the new Finder extension once in System Settings.
+
 Under **Finder → Context Menu → Create File**, choose **Add File Type**. The available formats are TXT, Markdown, DOCX, JSON, HTML, Swift, Python and Shell. The folder icon adapts to Finder’s appearance and selection, and each format has a color icon. Choose **By File Type** to restore an icon you customized.
 
 If some folders fail during a batch, Finder shows the files it created. Choose **Retry Failed Folders Only** after fixing the folder permissions or reconnecting the drive. Existing files stay in place.
 
 ### Copy paths in Finder
 
-Right-click one or more items and choose **Copy Path**. Each full path goes on its own line. Paths with spaces are quoted, for example `"/Users/demo/My Files/Guide.md"`. You can rename the action, change where it appears or disable it. To add it back, choose **Add Menu Item → Action Type → Copy Path**.
+Right-click an empty area to copy the current folder path, or right-click one or more items and choose **Copy Path**. All four menu contexts are enabled by default; saved preferences are preserved. Each full path goes on its own line. Paths with spaces are quoted, for example `"/Users/demo/My Files/Guide.md"`. You can rename the action, change where it appears or disable it. To add it back, choose **Add Menu Item → Action Type → Copy Path**.
 
 ### Customize the quick panel
 

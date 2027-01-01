@@ -25,7 +25,7 @@ file(GLOB_RECURSE inputs CONFIGURE_DEPENDS
     "Resources/Artwork/*.png" "Resources/Artwork/*.svg" "Resources/Notices/*.txt")
 file(GLOB signing_files CONFIGURE_DEPENDS ".signing-identity" ".local-signing/DeskPilot.cer")
 list(APPEND inputs Package.swift build.sh LICENSE
-    Finder/Bridge.swift Finder/Extension.swift Finder/Service.swift)
+    Finder/Bridge.swift Finder/Extension.swift Finder/Service.swift Finder/Host.swift)
 # Removing an input must also invalidate the previously signed application.
 file(GENERATE OUTPUT "${out}/bundle-inputs.txt" CONTENT "${inputs};${signing_files}\n")
 add_custom_command(OUTPUT "${app}"

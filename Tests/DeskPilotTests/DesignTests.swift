@@ -113,7 +113,7 @@ final class DesignTests: XCTestCase {
     }
   }
   func testFinderRegistrationRequiresTheCurrentCopy() {
-    let url = URL(fileURLWithPath: "/Applications/Desk Pilot.app/Contents/PlugIns/DeskFinder.appex")
+    let url = URL(fileURLWithPath: "/Applications/Desk Pilot.app/Contents/Library/LoginItems/DeskPilotFinder.app/Contents/PlugIns/DeskFinder.appex")
     let id = FinderRegistration.identifier
     let listing = "+    \(id)(0.4.0)    \(url.path)"
     let current = FinderRegistration.parse(listing, expected: url)
@@ -130,7 +130,7 @@ final class DesignTests: XCTestCase {
     XCTAssertTrue(FinderRegistration.unknown.enabled(system: true))
   }
   func testFinderRegistrationRecovery() {
-    let url = URL(fileURLWithPath: "/Applications/Desk Pilot.app/Contents/PlugIns/DeskFinder.appex")
+    let url = URL(fileURLWithPath: "/Applications/Desk Pilot.app/Contents/Library/LoginItems/DeskPilotFinder.app/Contents/PlugIns/DeskFinder.appex")
     let missing = "  (no matches)\n"
     let current =
       "    \(FinderRegistration.identifier)(0.4.9)\tUUID\t2026-12-18 13:41:40 +0000\t\(url.path)\n (1 plug-in)\n"

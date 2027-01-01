@@ -22,7 +22,7 @@ struct MenuEntry: Identifiable, Codable, Equatable {
   // an upgraded user has saved their menu for the first time.
   static let copyPath = Self(
     id: UUID(uuidString: "5B557994-0D31-49AF-91CA-C4A2F4CC4329")!,
-    name: "复制路径", scenes: [.file, .folder, .multiple], action: .copyPath)
+    name: "复制路径", scenes: Set(SceneKind.allCases), action: .copyPath)
 
   static let formats = FileMenuIcon.formats.map(\.rawValue)
   var fileIcon: FileMenuIcon? { customIcon == nil ? defaultFileIcon : nil }
@@ -87,7 +87,7 @@ struct MenuEntry: Identifiable, Codable, Equatable {
     return cache
   }()
   var detail: String {
-    if action == .copyPath { return L("将所选项目的完整路径复制到剪贴板") }
+    if action == .copyPath { return L("将当前目录或所选项目的完整路径复制到剪贴板") }
     if let ext { return L("创建文件 · .") + ext }
     return rule.kind.title + " · " + (directories ? L("所在目录") : L("所选项目"))
   }
@@ -111,7 +111,7 @@ struct MenuEntry: Identifiable, Codable, Equatable {
       throw Issue(L("所属分组无效。"))
     }
     if action == .copyPath {
-      guard !group, ext == nil, !directories else { throw Issue(L("复制路径只能用于所选项目。")) }
+      guard !group, ext == nil, !directories else { throw Issue(L("复制路径不支持分组、创建文件或路径转换。")) }
       return
     }
     if group {
@@ -313,10 +313,15 @@ struct FinderReceipt: Codable {
     let xpc = Bundle.main.bundleURL
     let ext = xpc.deletingLastPathComponent().deletingLastPathComponent()
       .deletingLastPathComponent()
-    let app = ext.deletingLastPathComponent().deletingLastPathComponent()
+    let host = ext.deletingLastPathComponent().deletingLastPathComponent()
       .deletingLastPathComponent()
-    guard ext.lastPathComponent == "DeskFinder.appex", app.pathExtension == "app",
-      Bundle(url: app)?.bundleIdentifier == "local.xqliang.DeskPilot"
+    let app = host.deletingLastPathComponent().deletingLastPathComponent()
+      .deletingLastPathComponent().deletingLastPathComponent()
+    guard ext.lastPathComponent == "DeskFinder.appex",
+      Bundle(url: host)?.bundleIdentifier == "local.xqliang.DeskPilot.FinderHost",
+      Bundle(url: app)?.bundleIdentifier == "local.xqliang.DeskPilot",
+      ext.standardizedFileURL == app.appendingPathComponent(
+        "Contents/Library/LoginItems/DeskPilotFinder.app/Contents/PlugIns/DeskFinder.appex").standardizedFileURL
     else { return nil }
     return app
   }

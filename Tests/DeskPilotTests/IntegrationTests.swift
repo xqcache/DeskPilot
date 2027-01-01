@@ -29,11 +29,12 @@ final class IntegrationTests: XCTestCase {
     var tree = MenuTree()
     for scene in SceneKind.allCases {
       let items = tree.children(nil, scene).filter { $0.action == .copyPath }
-      XCTAssertEqual(items.map(\.name), scene == .background ? [] : ["复制路径"])
+      XCTAssertEqual(items.map(\.name), ["复制路径"])
     }
     var item = MenuEntry.copyPath
     XCTAssertNoThrow(try item.validate(tree.entries))
     XCTAssertFalse(item.canFollowApp)
+    XCTAssertEqual(item.describe(.background), "/Users/demo/Documents/DeskPilot")
     XCTAssertEqual(item.describe(.file), "\"/Users/demo/Documents/DeskPilot/使用 说明.md\"")
     XCTAssertEqual(item.describe(.folder), "/Users/demo/Documents/DeskPilot/子目录")
     XCTAssertEqual(item.describe(.multiple).split(separator: "\n").count, 3)
@@ -41,6 +42,16 @@ final class IntegrationTests: XCTestCase {
     XCTAssertThrowsError(try item.validate(tree.entries))
     tree.enabled = false
     XCTAssertFalse(tree.visible(.file).contains { $0.action == .copyPath })
+  }
+
+  // A previously saved off switch is a deliberate preference, not a default.
+  func testCopyPathBackgroundPreferenceSurvivesReload() throws {
+    var tree = MenuTree()
+    let index = try XCTUnwrap(tree.entries.firstIndex { $0.id == MenuEntry.copyPath.id })
+    tree.entries[index].scenes.remove(.background)
+    let saved = try JSONDecoder().decode(MenuTree.self, from: JSONEncoder().encode(tree))
+    XCTAssertFalse(saved.visible(.background).contains { $0.action == .copyPath })
+    XCTAssertTrue(saved.visible(.file).contains { $0.action == .copyPath })
   }
 
   func testCopyPathMigrationPreservesExistingMenusAndDeletion() throws {

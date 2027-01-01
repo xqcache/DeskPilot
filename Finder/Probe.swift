@@ -23,7 +23,7 @@ import Foundation
         "XPC menu OK: \(result.choices.count) top-level, \(result.choices.flatMap(\.children).count) child actions"
       )
       let all = result.choices + result.choices.flatMap(\.children)
-      guard result.choices.count == 3, all.count == 6, all.filter({ $0.fileType != nil }).count == 3 else {
+      guard result.choices.count == 4, all.count == 7, all.filter({ $0.fileType != nil }).count == 4 else {
         print("Expected an isolated default menu")
         exit(5)
       }

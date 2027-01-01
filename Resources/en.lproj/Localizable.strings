@@ -252,7 +252,7 @@
 "未找到图标" = "No symbols found";
 "新建文档" = "Untitled";
 "创建 " = "Create ";
-"将所选项目的完整路径复制到剪贴板" = "Copy full paths to the clipboard";
+"将当前目录或所选项目的完整路径复制到剪贴板" = "Copy full paths of the current folder or selected items to the clipboard";
 "创建文件 · ." = "Create File · .";
 "所在目录" = "Containing Folder";
 "所选项目" = "Selected Items";
@@ -263,7 +263,7 @@
 "访达菜单不支持内部动作。" = "Finder menus don’t support built-in actions.";
 "请填写名称并选择显示位置。" = "Enter a name and select where to show it.";
 "所属分组无效。" = "Invalid parent group.";
-"复制路径只能用于所选项目。" = "Copy Path requires a selection.";
+"复制路径不支持分组、创建文件或路径转换。" = "Copy Path does not support grouping, file creation, or path conversion.";
 "分组名称重复。" = "This group name is taken.";
 "请检查文件类型和文件名。" = "Check the file type and name.";
 "没有可复制的路径。" = "No paths to copy.";

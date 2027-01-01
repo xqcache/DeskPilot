@@ -37,10 +37,11 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 verify_app() {
-  local bundle="$1" ext part plist bin
-  ext="$bundle/Contents/PlugIns/DeskFinder.appex"
+  local bundle="$1" host ext part plist bin
+  host="$bundle/Contents/Library/LoginItems/DeskPilotFinder.app"
+  ext="$bundle/Contents/Library/LoginItems/DeskPilotFinder.app/Contents/PlugIns/DeskFinder.appex"
   codesign --verify --deep --strict --all-architectures "$bundle"
-  for part in "$bundle" "$ext" "$ext/Contents/XPCServices/Launcher.xpc"; do
+  for part in "$bundle" "$host" "$ext" "$ext/Contents/XPCServices/Launcher.xpc"; do
     plist="$part/Contents/Info.plist"
     bin="$(plutil -extract CFBundleExecutable raw "$plist")"
     if [[ "$(plutil -extract CFBundleShortVersionString raw "$plist")" != "$version" ||

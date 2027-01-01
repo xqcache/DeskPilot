@@ -18,8 +18,8 @@ DeskPilot 0.6.7 在 macOS 上渲染的 55 组原生界面。设备、进程和�
 
 | 界面 | 浅色 | 深色 |
 | --- | --- | --- |
-| CPU与高占用进程 | [![CPU与高占用进程 · 浅色](thumbs/Quick-cpu.webp)](Quick-cpu.webp) | [![CPU与高占用进程 · 深色](thumbs/Quick-cpu-dark.webp)](Quick-cpu-dark.webp) |
-| GPU 使用率与进程排行 | [![GPU 使用率与进程排行 · 浅色](thumbs/Quick-gpu.webp)](Quick-gpu.webp) | [![GPU 使用率与进程排行 · 深色](thumbs/Quick-gpu-dark.webp)](Quick-gpu-dark.webp) |
+| CPU 核心、温度与进程排行 | [![CPU 核心、温度与进程排行 · 浅色](thumbs/Quick-cpu.webp)](Quick-cpu.webp) | [![CPU 核心、温度与进程排行 · 深色](thumbs/Quick-cpu-dark.webp)](Quick-cpu-dark.webp) |
+| GPU 核心、温度与进程排行 | [![GPU 核心、温度与进程排行 · 浅色](thumbs/Quick-gpu.webp)](Quick-gpu.webp) | [![GPU 核心、温度与进程排行 · 深色](thumbs/Quick-gpu-dark.webp)](Quick-gpu-dark.webp) |
 | 内存与常驻进程 | [![内存与常驻进程 · 浅色](thumbs/Quick-memory.webp)](Quick-memory.webp) | [![内存与常驻进程 · 深色](thumbs/Quick-memory-dark.webp)](Quick-memory-dark.webp) |
 | 系统盘空间和内外置硬盘温度 | [![系统盘空间和内外置硬盘温度 · 浅色](thumbs/Quick-disk.webp)](Quick-disk.webp) | [![系统盘空间和内外置硬盘温度 · 深色](thumbs/Quick-disk-dark.webp)](Quick-disk-dark.webp) |
 | CPU温度 | [![CPU温度 · 浅色](thumbs/Quick-cpuTemp.webp)](Quick-cpuTemp.webp) | [![CPU温度 · 深色](thumbs/Quick-cpuTemp-dark.webp)](Quick-cpuTemp-dark.webp) |
